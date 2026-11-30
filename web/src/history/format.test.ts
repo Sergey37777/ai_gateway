@@ -27,6 +27,11 @@ test("formatDate: сегодня — только время, иначе дат�
   expect(formatDate(new Date(2026, 10, 3, 9, 5).toISOString(), now)).toBe("3 нояб., 09:05");
 });
 
+test("formatDate: другой год — с годом (импортированные диалоги)", () => {
+  const now = new Date(2026, 10, 4, 20, 0);
+  expect(formatDate(new Date(2024, 2, 1, 13, 0).toISOString(), now)).toBe("1 мар. 2024 г., 13:00");
+});
+
 test("statusLabel по статусам", () => {
   expect(statusLabel({ ...JOB, status: "queued", queue_position: 2 })).toBe("В очереди: 2-я");
   expect(statusLabel({ ...JOB, status: "queued", queue_position: null })).toBe("В очереди");

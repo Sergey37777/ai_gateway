@@ -1,3 +1,4 @@
+import { fileURLToPath } from "node:url";
 import { expect, test } from "@playwright/test";
 
 /**
@@ -41,4 +42,29 @@ test("диалоги: сохранение, перезагрузка, поиск
   await search.fill("");
   await search.fill("котик");
   await expect(panel.getByText("Ничего не нашлось по запросу «котик»")).toBeVisible();
+});
+
+test("импорт экспорта Claude: диалог в списке, открывается; повтор не плодит дубль", async ({
+  page,
+}) => {
+  const fixture = fileURLToPath(new URL("fixtures/claude-export.json", import.meta.url));
+  await page.goto("/#chat");
+  const panel = page.getByRole("tabpanel", { name: "Чат" });
+  page.on("dialog", (dialog) => {
+    void dialog.accept();
+  });
+  await panel.getByLabel("Файл экспорта").setInputFiles(fixture);
+  await expect(panel.getByText("Импортирован 1 диалог")).toBeVisible();
+  const link = panel.getByRole("link", { name: /Импорт из Claude e2e/ });
+  await expect(link).toBeVisible();
+  // исходная дата — диалог в списке со своей датой, а не «сегодня»
+  await expect(link).toContainText("2024");
+
+  await link.click();
+  await expect(panel.getByRole("heading", { name: "Импорт из Claude e2e" })).toBeVisible();
+  await expect(panel.getByText("Сколько лап у кошки?", { exact: true })).toBeVisible();
+  await expect(panel.getByText("У кошки четыре лапы.")).toBeVisible();
+
+  await panel.getByLabel("Файл экспорта").setInputFiles(fixture);
+  await expect(panel.getByText("Импортировано 0 диалогов, уже были в истории: 1")).toBeVisible();
 });

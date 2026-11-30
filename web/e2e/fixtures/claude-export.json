@@ -1,0 +1,19 @@
+[
+  {
+    "uuid": "e2e-claude-1",
+    "name": "Импорт из Claude e2e",
+    "created_at": "2024-03-01T10:00:00.000000Z",
+    "updated_at": "2024-03-02T10:00:00.000000Z",
+    "account": { "uuid": "acc" },
+    "chat_messages": [
+      { "sender": "human", "content": [{ "type": "text", "text": "Сколько лап у кошки?" }] },
+      {
+        "sender": "assistant",
+        "content": [
+          { "type": "thinking", "thinking": "Простой вопрос" },
+          { "type": "text", "text": "У кошки четыре лапы." }
+        ]
+      }
+    ]
+  }
+]
