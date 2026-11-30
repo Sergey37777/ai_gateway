@@ -4,7 +4,7 @@ import uuid
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Body, Depends, Query
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field
+from pydantic import AfterValidator, AwareDatetime, BaseModel, ConfigDict, Field
 from starlette.responses import Response
 
 from ai_gateway.api.deps import get_conversations
@@ -22,6 +22,7 @@ from ai_gateway.conversations import (
     ConversationStore,
     DocumentLink,
     ImagePart,
+    ImportOrigin,
     ListItem,
     ListQuery,
     Message,
@@ -109,11 +110,30 @@ class DocumentIn(_Strict):
     context: str
 
 
+class ImportedIn(_Strict):
+    """Импортированный диалог (этап 6.3): источник, исходный id и исходные даты."""
+
+    source: Annotated[str, Field(pattern=r"^[a-z0-9_-]{1,32}$")]
+    id: Annotated[Text, Field(min_length=1, max_length=200)]
+    created_at: AwareDatetime
+    updated_at: AwareDatetime
+
+    def to_origin(self) -> ImportOrigin:
+        # исходные часы могли «уйти назад» — изменение не раньше создания
+        return ImportOrigin(
+            source=self.source,
+            id=self.id,
+            created_at=self.created_at,
+            updated_at=max(self.created_at, self.updated_at),
+        )
+
+
 class CreateIn(_Strict):
     title: str
     settings: SettingsIn
     messages: list[MessageIn]
     document: DocumentIn | None = None
+    imported: ImportedIn | None = None
 
 
 class PatchIn(_Strict):
@@ -264,7 +284,15 @@ async def create(body: CreateIn, store: Store) -> dict[str, object]:
     title = _title(body.title)
     messages = [_message(m) for m in body.messages]
     link = None if body.document is None else _link(body.document)
-    conversation = await store.create(title, body.settings.to_settings(), messages, link)
+    if link is not None and body.imported is not None:
+        raise GatewayError(
+            400,
+            "invalid_request_error",
+            "Импортированный диалог не может быть вопросом к документу",
+            param="imported",
+        )
+    imported = None if body.imported is None else body.imported.to_origin()
+    conversation = await store.create(title, body.settings.to_settings(), messages, link, imported)
     return conversation_json(conversation)
 
 

@@ -82,7 +82,9 @@ class TranscriptionResultRow(Base):
 
 
 CONVERSATION_SEARCH = "to_tsvector('russian'::regconfig, title)"
-MESSAGE_SEARCH = "to_tsvector('russian'::regconfig, text)"
+# у tsvector предел — 1 МБ на уникальные лексемы (в байтах UTF-8): в поиск идёт начало текста,
+# не больше 300 000 знаков (до 3 байт на знак); импорт приносит длинные сообщения
+MESSAGE_SEARCH = "to_tsvector('russian'::regconfig, left(text, 300000))"
 # поля ответа — только у assistant, картинки — только у user
 MESSAGE_ROLE_FIELDS = (
     "(role = 'user' AND status IS NULL AND reasoning IS NULL AND error IS NULL "
@@ -125,6 +127,14 @@ class DocumentRow(Base):
     search: Mapped[str] = mapped_column(TSVECTOR, Computed(DOCUMENT_SEARCH, persisted=True))
 
 
+# импортированный диалог (этап 6.3): источник и исходный id заданы вместе, пара уникальна
+CONVERSATION_IMPORT = (
+    "(import_source IS NULL AND import_id IS NULL) "
+    "OR (import_source IS NOT NULL AND import_id IS NOT NULL)"
+)
+IMPORT_UNIQUE = "ux_conversations_import"
+
+
 class ConversationRow(Base):
     """Диалог чата (этап 5); сообщения — `ConversationMessageRow`."""
 
@@ -134,6 +144,8 @@ class ConversationRow(Base):
         Index("ix_conversations_search", "search", postgresql_using="gin"),
         Index("ix_conversations_document", "document_id", "updated_at", "id"),
         CheckConstraint(CONVERSATION_DOCUMENT, name="ck_conversations_document"),
+        CheckConstraint(CONVERSATION_IMPORT, name="ck_conversations_import"),
+        Index(IMPORT_UNIQUE, "import_source", "import_id", unique=True),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
@@ -150,6 +162,8 @@ class ConversationRow(Base):
     )
     quote: Mapped[str | None] = mapped_column(Text)
     context: Mapped[str | None] = mapped_column(Text)
+    import_source: Mapped[str | None] = mapped_column(Text)
+    import_id: Mapped[str | None] = mapped_column(Text)
 
 
 class ConversationMessageRow(Base):

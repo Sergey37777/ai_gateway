@@ -24,6 +24,7 @@ from ai_gateway.conversations import (
     Conversation,
     ConversationMeta,
     DocumentLink,
+    ImportOrigin,
     Message,
     from_out_of_range,
 )
@@ -40,6 +41,7 @@ from ai_gateway.documents import (
 )
 from ai_gateway.errors import (
     conversation_conflict,
+    conversation_exists,
     conversation_not_found,
     database_unavailable,
     document_conflict,
@@ -478,6 +480,8 @@ class InMemoryConversationStore:
         # документы для проверки привязки вопросов (этап 6)
         self.documents = documents
         self.conversations: dict[uuid.UUID, Conversation] = {}
+        # (source, id) импортированного диалога (этап 6.3) → его id; удаление пару освобождает
+        self.imported: dict[tuple[str, str], uuid.UUID] = {}
         self.available = True
         self._tick = 0
 
@@ -496,12 +500,16 @@ class InMemoryConversationStore:
         settings: ChatSettings,
         messages: Sequence[Message],
         document: DocumentLink | None = None,
+        imported: ImportOrigin | None = None,
     ) -> Conversation:
         self._check()
         if document is not None and (
             self.documents is None or document.id not in self.documents.documents
         ):
             raise document_not_found("document.id")
+        if imported is not None:
+            if (imported.source, imported.id) in self.imported:
+                raise conversation_exists()
         now = self._now()
         meta = ConversationMeta(
             id=uuid.uuid4(),
@@ -509,14 +517,16 @@ class InMemoryConversationStore:
             settings=settings,
             revision=0,
             message_count=len(messages),
-            created_at=now,
-            updated_at=now,
+            created_at=now if imported is None else imported.created_at,
+            updated_at=now if imported is None else imported.updated_at,
             document_id=None if document is None else document.id,
             quote=None if document is None else document.quote,
             context=None if document is None else document.context,
         )
         conversation = Conversation(meta=meta, messages=tuple(messages))
         self.conversations[meta.id] = conversation
+        if imported is not None:
+            self.imported[(imported.source, imported.id)] = meta.id
         return conversation
 
     async def get(self, cid: uuid.UUID) -> Conversation | None:
@@ -593,6 +603,7 @@ class InMemoryConversationStore:
 
     async def delete(self, cid: uuid.UUID) -> bool:
         self._check()
+        self.imported = {k: v for k, v in self.imported.items() if v != cid}
         return self.conversations.pop(cid, None) is not None
 
 

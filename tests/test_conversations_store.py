@@ -5,6 +5,7 @@ SQL-варианты помечены `postgres` и по умолчанию не
 
 import asyncio
 import uuid
+from datetime import UTC, datetime
 
 import pytest
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -15,6 +16,7 @@ from ai_gateway.conversations import (
     ConversationStore,
     DocumentLink,
     ImagePart,
+    ImportOrigin,
     ListQuery,
     SqlConversationStore,
     Usage,
@@ -277,3 +279,40 @@ async def test_delete_document_cascades_questions(linked):
     )
     assert await documents.delete(doc.meta.id) is True
     assert await conversations.get(asked.meta.id) is None
+
+
+# --- импорт (этап 6.3) -----------------------------------------------------------------
+
+CREATED = datetime(2024, 3, 1, 10, tzinfo=UTC)
+UPDATED = datetime(2024, 3, 2, 9, 30, tzinfo=UTC)
+
+
+def origin(source: str = "chatgpt", cid: str = "conv-1") -> ImportOrigin:
+    return ImportOrigin(source=source, id=cid, created_at=CREATED, updated_at=UPDATED)
+
+
+async def test_create_imported_dates_and_unique(store):
+    created = await store.create("Старый", SETTINGS, [question(), answer()], imported=origin())
+    assert (created.meta.created_at, created.meta.updated_at) == (CREATED, UPDATED)
+    got = await store.get(created.meta.id)
+    assert got is not None
+    assert (got.meta.created_at, got.meta.updated_at) == (CREATED, UPDATED)
+    with pytest.raises(GatewayError) as error:
+        await store.create("Повтор", SETTINGS, [question()], imported=origin())
+    assert error.value.status_code == 409
+    assert error.value.code == "conversation_exists"
+    await store.create("Claude", SETTINGS, [question()], imported=origin("claude"))
+    # импортированный диалог встаёт в список по своей дате — после свежих
+    fresh = await store.create("Новый", SETTINGS, [question()])
+    page = await store.list(ListQuery())
+    assert page.items[0].meta.id == fresh.meta.id
+
+
+@pytest.mark.postgres
+async def test_long_message_saved_and_found(sql_store):
+    # tsvector не больше 1 МБ: длинное сообщение (вложение из экспорта) не должно ронять запись
+    # уникальные слова: повтор одного слова tsvector не раздувает
+    text = "Распознавание речи. " + " ".join(f"w{i:x}q" for i in range(300_000))
+    created = await sql_store.create("Длинный", SETTINGS, [question(text)])
+    page = await sql_store.list(ListQuery(q="распознавание"))
+    assert [i.meta.id for i in page.items] == [created.meta.id]

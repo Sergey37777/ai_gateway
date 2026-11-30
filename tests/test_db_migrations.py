@@ -222,3 +222,28 @@ async def test_downgrade_0002_drops_documents(pg_engine, postgres_url):
         assert [row[0] for row in titles] == ["обычный"]
     await asyncio.to_thread(migrate, postgres_url)
     assert "documents" in await _tables(pg_engine)
+
+
+async def test_conversation_import_columns_and_unique(pg_engine):
+    assert {"import_source", "import_id"} <= await _columns(pg_engine, "conversations")
+    insert = text(
+        "INSERT INTO conversations (id, title, settings, import_source, import_id) "
+        "VALUES (:id, 'x', '{}'::jsonb, :source, :iid)"
+    )
+    async with pg_engine.begin() as connection:
+        await connection.execute(insert, {"id": uuid.uuid4(), "source": "claude", "iid": "a"})
+    with pytest.raises(IntegrityError):
+        async with pg_engine.begin() as connection:
+            await connection.execute(insert, {"id": uuid.uuid4(), "source": "claude", "iid": "a"})
+    # источник без id (и наоборот) — нарушение CHECK
+    with pytest.raises(IntegrityError):
+        async with pg_engine.begin() as connection:
+            await connection.execute(insert, {"id": uuid.uuid4(), "source": "claude", "iid": None})
+
+
+async def test_downgrade_0003_drops_import_columns(pg_engine, postgres_url):
+    await asyncio.to_thread(downgrade, postgres_url, "0003")
+    assert not {"import_source", "import_id"} & await _columns(pg_engine, "conversations")
+    assert "search" in await _columns(pg_engine, "conversation_messages")
+    await asyncio.to_thread(migrate, postgres_url)
+    assert {"import_source", "import_id"} <= await _columns(pg_engine, "conversations")

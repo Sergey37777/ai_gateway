@@ -315,3 +315,77 @@ async def test_list_bad_document_uuid_400(make_client):
     r = await client.get(URL, params={"document": "не-uuid"})
     assert r.status_code == 400
     assert r.json()["error"]["param"] == "document"
+
+
+# --- импорт (этап 6.3) -----------------------------------------------------------------
+
+IMPORTED: dict[str, Any] = {
+    "source": "chatgpt",
+    "id": "conv-1",
+    "created_at": "2024-03-01T10:00:00Z",
+    "updated_at": "2024-03-02T12:30:00+03:00",
+}
+
+
+async def test_create_imported_keeps_dates(make_client):
+    client = await make_client()
+    body = await create(client, imported=IMPORTED)
+    assert body["created_at"] == "2024-03-01T10:00:00Z"
+    assert body["updated_at"] == "2024-03-02T09:30:00Z"
+    got = (await client.get(f"{URL}/{body['id']}")).json()
+    assert got["created_at"] == body["created_at"]
+
+
+async def test_create_imported_twice_conflict(make_client):
+    client = await make_client()
+    await create(client, imported=IMPORTED)
+    payload = {"title": "x", "settings": SETTINGS, "messages": [user()], "imported": IMPORTED}
+    r = await client.post(URL, json=payload)
+    assert r.status_code == 409, r.text
+    assert r.json()["error"]["code"] == "conversation_exists"
+    # тот же id из другого источника — другой диалог
+    await create(client, imported={**IMPORTED, "source": "claude"})
+
+
+async def test_create_imported_with_document_rejected(make_client):
+    client = await make_client()
+    did = await make_document(client)
+    payload = {
+        "title": "x",
+        "settings": SETTINGS,
+        "messages": [user()],
+        "imported": IMPORTED,
+        "document": {"id": did, "quote": "q", "context": "c"},
+    }
+    r = await client.post(URL, json=payload)
+    assert r.status_code == 400, r.text
+    assert r.json()["error"]["param"] == "imported"
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"created_at": "2024-03-01T10:00:00"},
+        {"source": "Chat GPT"},
+        {"source": ""},
+        {"id": ""},
+        {"id": "x" * 201},
+        {"id": "a\x00b"},
+    ],
+)
+async def test_create_imported_validation(make_client, change):
+    client = await make_client()
+    payload = {
+        "title": "x",
+        "settings": SETTINGS,
+        "messages": [user()],
+        "imported": {**IMPORTED, **change},
+    }
+    r = await client.post(URL, json=payload)
+    assert r.status_code == 400, r.text
+
+
+async def test_create_imported_updated_before_created(make_client):
+    client = await make_client()
+    body = await create(client, imported={**IMPORTED, "updated_at": "2024-01-01T00:00:00Z"})
+    assert body["updated_at"] == body["created_at"] == "2024-03-01T10:00:00Z"

@@ -15,13 +15,20 @@ from typing import Literal, Protocol, cast, get_args
 from sqlalchemy import ColumnElement, delete, exists, func, literal, or_, select, tuple_
 from sqlalchemy import cast as cast_
 from sqlalchemy.dialects.postgresql import REGCONFIG
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from ai_gateway.db.models import ConversationMessageRow, ConversationRow, DocumentRow
+from ai_gateway.db.models import (
+    IMPORT_UNIQUE,
+    ConversationMessageRow,
+    ConversationRow,
+    DocumentRow,
+)
 from ai_gateway.db.session import SNIPPET_OPTIONS, session_scope
 from ai_gateway.errors import (
     GatewayError,
     conversation_conflict,
+    conversation_exists,
     conversation_not_found,
     document_not_found,
 )
@@ -89,6 +96,16 @@ class DocumentLink:
 
 
 @dataclass(frozen=True, slots=True)
+class ImportOrigin:
+    """Откуда импортирован диалог (этап 6.3): пара `source + id` уникальна, даты — исходные."""
+
+    source: str
+    id: str
+    created_at: datetime
+    updated_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
 class ConversationMeta:
     id: uuid.UUID
     title: str
@@ -140,8 +157,9 @@ class ConversationStore(Protocol):
         settings: ChatSettings,
         messages: Sequence[Message],
         document: DocumentLink | None = None,
+        imported: ImportOrigin | None = None,
     ) -> Conversation:
-        """Нет документа из `document` — 404 `document_not_found`."""
+        """Нет документа из `document` — 404 `document_not_found`; повтор `imported` — 409."""
         ...
 
     async def get(self, cid: uuid.UUID) -> Conversation | None: ...
@@ -302,6 +320,7 @@ class SqlConversationStore:
         settings: ChatSettings,
         messages: Sequence[Message],
         document: DocumentLink | None = None,
+        imported: ImportOrigin | None = None,
     ) -> Conversation:
         cid = uuid.uuid4()
         async with self._session() as session:
@@ -323,9 +342,19 @@ class SqlConversationStore:
                 quote=None if document is None else document.quote,
                 context=None if document is None else document.context,
             )
+            if imported is not None:
+                row.import_source = imported.source
+                row.import_id = imported.id
+                row.created_at = imported.created_at
+                row.updated_at = imported.updated_at
             session.add(row)
             # диалог вставляется раньше сообщений (внешний ключ)
-            await session.flush()
+            try:
+                await session.flush()
+            except IntegrityError as exc:
+                if IMPORT_UNIQUE in str(exc.orig):
+                    raise conversation_exists() from exc
+                raise
             session.add_all(_message_row(cid, i, m) for i, m in enumerate(messages))
             await session.flush()
             await session.refresh(row)

@@ -74,6 +74,11 @@ def conversation_conflict() -> GatewayError:
     )
 
 
+def conversation_exists() -> GatewayError:
+    """409: диалог с этими `source + id` уже импортирован (этап 6.3)."""
+    return GatewayError(409, "conversation_exists", "Диалог уже импортирован")
+
+
 def document_not_found(param: str | None = None) -> GatewayError:
     return GatewayError(404, "document_not_found", "Документ не найден", param=param)
 
