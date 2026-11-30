@@ -568,3 +568,75 @@ test("переименование и удаление", async () => {
   });
   expect(screen.queryByText("Старый ответ")).not.toBeInTheDocument();
 });
+
+function claudeExport(): File {
+  const data = [
+    {
+      uuid: "claude-1",
+      name: "Старый диалог из Claude",
+      created_at: "2024-03-01T10:00:00Z",
+      updated_at: "2024-03-02T10:00:00Z",
+      chat_messages: [
+        { sender: "human", text: "Привет из прошлого" },
+        { sender: "assistant", text: "Здравствуйте" },
+      ],
+    },
+  ];
+  return new File([JSON.stringify(data)], "conversations.json", { type: "application/json" });
+}
+
+test("импорт экспорта Claude: подтверждение, создание, итог и список", async () => {
+  const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+  const { user, api } = setup();
+  await user.upload(screen.getByLabelText("Файл экспорта"), claudeExport());
+  expect(await screen.findByText("Импортирован 1 диалог")).toBeInTheDocument();
+  expect(confirm).toHaveBeenCalledWith("В файле 1 диалог из Claude. Импортировать?");
+  expect(api.createConversation).toHaveBeenCalledWith({
+    title: "Старый диалог из Claude",
+    settings: {
+      model: "qwen3-0.6b",
+      system_prompt: "",
+      temperature: null,
+      max_tokens: null,
+      reasoning_effort: null,
+    },
+    messages: [
+      { role: "user", text: "Привет из прошлого", images: [] },
+      {
+        role: "assistant",
+        text: "Здравствуйте",
+        reasoning: "",
+        status: "done",
+        error: null,
+        usage: null,
+        model: null,
+      },
+    ],
+    imported: {
+      source: "claude",
+      id: "claude-1",
+      created_at: "2024-03-01T10:00:00.000Z",
+      updated_at: "2024-03-02T10:00:00.000Z",
+    },
+  });
+  // список перечитан с сервера — импортированный диалог в нём
+  expect(await screen.findByRole("link", { name: /Старый диалог из Claude/ })).toBeInTheDocument();
+});
+
+test("импорт: отказ в подтверждении ничего не создаёт; чужой файл — ошибка", async () => {
+  vi.spyOn(window, "confirm").mockReturnValue(false);
+  const { user, api } = setup();
+  await user.upload(screen.getByLabelText("Файл экспорта"), claudeExport());
+  await waitFor(() => {
+    expect(window.confirm).toHaveBeenCalled();
+  });
+  expect(screen.getByRole("button", { name: "Импорт…" })).toBeEnabled();
+  expect(api.createConversation).not.toHaveBeenCalled();
+  await user.upload(
+    screen.getByLabelText("Файл экспорта"),
+    new File(['{"a": 1}'], "other.json", { type: "application/json" }),
+  );
+  expect(
+    await screen.findByText("other.json: Не похоже на экспорт ChatGPT или Claude"),
+  ).toBeInTheDocument();
+});

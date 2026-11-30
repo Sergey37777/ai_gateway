@@ -80,6 +80,14 @@ export interface TranscriptionPage {
   next: string | null;
 }
 
+/** Откуда импортирован диалог (этап 6.3): исходный id и даты (ISO-8601 с поясом). */
+export interface ImportedOrigin {
+  source: string;
+  id: string;
+  created_at: string;
+  updated_at: string;
+}
+
 /** Настройки диалога в API (`/api/conversations`). */
 export interface ApiChatSettings {
   model: string;

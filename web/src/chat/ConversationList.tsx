@@ -4,6 +4,7 @@ import {
   useRef,
   useState,
   type Dispatch,
+  type ReactNode,
   type SetStateAction,
 } from "react";
 import { listConversations as defaultList } from "../api/conversations";
@@ -25,6 +26,8 @@ interface Props {
   onNew: () => void;
   /** Смена значения перечитывает список с сервера (показ вкладки, создание, удаление). */
   reloadKey: number;
+  /** Под кнопкой «Новый чат»: импорт диалогов (этап 6.3). */
+  actions?: ReactNode;
   /** Подмена API в тестах. */
   deps?: Deps;
 }
@@ -38,6 +41,7 @@ export function ConversationList({
   onItemsChange,
   onNew,
   reloadKey,
+  actions,
   deps,
 }: Props) {
   const list = deps?.listConversations ?? defaultList;
@@ -111,6 +115,7 @@ export function ConversationList({
       <button type="button" className="chat-new-button" onClick={onNew}>
         Новый чат
       </button>
+      {actions}
       <input
         type="search"
         className="chat-search"

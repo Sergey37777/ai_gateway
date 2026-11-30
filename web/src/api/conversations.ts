@@ -14,6 +14,7 @@ import type {
   ConversationMeta,
   ConversationPage,
   DocumentLink,
+  ImportedOrigin,
   TailResult,
 } from "./types";
 
@@ -237,6 +238,8 @@ export async function createConversation(body: {
   settings: ApiChatSettings;
   messages: ApiMessage[];
   document?: DocumentLink;
+  /** Импортированный диалог (этап 6.3): повтор `source + id` — 409 `conversation_exists`. */
+  imported?: ImportedOrigin;
 }): Promise<Conversation> {
   const conversation = parseConversation(await json(BASE, jsonInit("POST", body)));
   if (conversation === null) throw invalid();

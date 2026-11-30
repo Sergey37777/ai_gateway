@@ -1076,6 +1076,31 @@ button.segment-time:hover .timestamp {
   width: 100%;
 }
 
+/* импорт диалогов (этап 6.3) */
+.chat-import {
+  display: grid;
+  gap: 8px;
+}
+
+.chat-import-notes,
+.chat-import-errors {
+  margin: 0;
+  padding: 8px 12px 8px 28px;
+  border-radius: var(--r-s);
+  font-size: 13px;
+}
+
+.chat-import-notes {
+  background: var(--signal-soft);
+}
+
+.chat-import-errors {
+  background: var(--danger-soft);
+  color: var(--danger);
+  max-height: 200px;
+  overflow-y: auto;
+}
+
 .chat-list {
   margin: 0;
   padding: 4px 0;

@@ -10,7 +10,6 @@ import { isClaudeExport, parseClaude } from "./claude";
 import type { ImportSource, Parsed } from "./common";
 
 export const MAX_EXPORT_MB = 1024;
-export const EXPORT_ACCEPT = ".json,.zip,application/json,application/zip";
 
 const MB = 1024 * 1024;
 const NOT_EXPORT = "Не похоже на экспорт ChatGPT или Claude";

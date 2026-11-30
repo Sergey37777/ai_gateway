@@ -10,6 +10,7 @@ import { ChatSettings } from "./ChatSettings";
 import { Composer } from "./Composer";
 import { ConversationHeader } from "./ConversationHeader";
 import { ConversationList } from "./ConversationList";
+import { ImportButton } from "./ImportButton";
 import { MessageList } from "./MessageList";
 import { fromApiMessages, fromApiSettings, toApiSettings } from "./persist";
 import { buildRequest, type ChatSettings as RequestSettings } from "./request";
@@ -297,6 +298,15 @@ export function ChatScreen({ config, onDirtyChange, conversationId, visible, dep
             window.location.hash = "chat";
           }}
           reloadKey={reloadKey}
+          actions={
+            <ImportButton
+              settings={apiSettings}
+              create={api.createConversation}
+              onDone={() => {
+                setReloadKey((key) => key + 1);
+              }}
+            />
+          }
           deps={{ listConversations: api.listConversations }}
         />
       </aside>
