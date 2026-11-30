@@ -125,8 +125,9 @@ function title(value: string): string {
 export function finish(input: FinishInput, now: Date): ImportedConversation | null {
   const cleaned = input.drafts.map((draft) => ({
     ...draft,
-    text: draft.text.trim(),
-    reasoning: draft.reasoning.trim(),
+    // NUL PostgreSQL не хранит: сервер отклонил бы диалог целиком
+    text: draft.text.replaceAll("\u0000", "").trim(),
+    reasoning: draft.reasoning.replaceAll("\u0000", "").trim(),
   }));
   // сначала склейка (рассуждения + текст ответа), потом выброс пустых и снова склейка соседей
   const messages = merge(merge(cleaned).filter((draft) => draft.text !== "")).map(toMessage);

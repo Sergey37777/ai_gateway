@@ -70,6 +70,15 @@ describe("finish", () => {
     expect(result?.messages).toEqual([{ role: "user", text: "Раз\n\nДва", images: [] }]);
   });
 
+  test("NUL из любого текста удаляется — сервер его не примет", () => {
+    const result = finish(
+      base([draft("user", "a\u0000b"), draft("assistant", "c\u0000d", { reasoning: "e\u0000f" })]),
+      NOW,
+    );
+    expect(result?.messages.map((m) => m.text)).toEqual(["ab", "cd"]);
+    expect(result?.messages[1]).toMatchObject({ reasoning: "ef" });
+  });
+
   test("без сообщений — null", () => {
     expect(finish(base([draft("assistant", "", { reasoning: "только мысли" })]), NOW)).toBeNull();
   });
