@@ -1,0 +1,165 @@
+# AGENTS.md
+
+This file provides guidance to Codex when working with code in this repository.
+
+## Статус проекта
+
+`ai_gateway` — локальный роутер моделей с **OpenAI-совместимым API**. Этапы 1 (шлюз + Whisper),
+2 (Ollama + `/v1/chat/completions`) и 3 (Web UI на React в `web/`) готовы; пословные таймкоды в UI
+(3.1), **этап 4** — фоновые задачи и история распознаваний в PostgreSQL, **этап 5** — диалоги
+чата в истории — и **этап 6** — документы (чтение, правка, вопросы к модели); **6.1** — правка
+документа моделью и загрузка архивов; **6.2** — загрузка PDF и DOCX (конвертация в Markdown); **6.3** — импорт диалогов из экспорта ChatGPT
+и Claude. Спецификации —
+`docs/superpowers/specs/2026-11-04-ai-gateway-stage{1,2,3,4}-design.md`, `…-word-timestamps-design.md`,
+`2026-11-08-ai-gateway-stage5-design.md`, `2026-11-15-ai-gateway-stage6-documents-design.md`,
+`2026-11-17-ai-gateway-stage6.1-edits-archives-design.md`, `2026-11-17-ai-gateway-stage6.2-pdf-docx-design.md` и
+`2026-11-30-ai-gateway-stage6.3-chat-import-design.md`; они источник истины по API, форматам ответов, кодам ошибок и тестам.
+Если код расходится со спецификацией — сначала уточнить у пользователя, а не молча менять одно
+под другое.
+
+Roadmap (решения по будущим этапам — `docs/roadmap.md`): дальше — прототип и разметка спикеров. Не реализовывать функциональность следующих этапов без запроса.
+
+Документация, комментарии и сообщения коммитов — на русском.
+
+## Документация
+
+- `docs/` **не в git** (в `.gitignore`), хранится только локально — не коммитить и не ссылаться
+  на него в коде/README как на часть репозитория.
+- Спеки итераций: `docs/superpowers/specs/`, планы: `docs/superpowers/plans/`.
+  Прогресс отмечается чекбоксами в плане: выполненный шаг — `- [x]`.
+
+## Окружения
+
+- **Разработка:** macOS без GPU — сервис запускается вне Docker на CPU
+  (`AIGW_DEVICE=cpu`, `AIGW_MODELS_FILE=models.dev.yaml` с моделями `tiny`/`base`).
+- **Продакшн:** Windows + NVIDIA, Docker Desktop (WSL2), 16 ГБ VRAM, которые шлюз делит с Ollama.
+  Отсюда `.gitattributes` с `eol=lf` — не ломать.
+
+## Команды
+
+Стек: Python 3.12 (`.python-version`, uv ставит его сам), uv, FastAPI, faster-whisper, loguru, pytest.
+Зависимости — только через `uv add` / `uv add --dev`; `uv.lock` коммитится.
+
+```bash
+uv sync
+uv run uvicorn ai_gateway.main:app --reload              # локальный запуск (CPU)
+uv run pytest                                            # юнит- и API-тесты (без моделей и GPU)
+uv run pytest tests/test_lifecycle.py::test_name         # один тест
+uv run pytest -m postgres                                # хранилище/миграции на PostgreSQL (testcontainers)
+uv run pytest -m integration                             # реальный whisper `tiny` на CPU + PostgreSQL + OpenAI SDK
+docker compose -f compose.dev.yaml up -d                 # dev-PostgreSQL 17 на 127.0.0.1:55432 (для uvicorn и e2e)
+uv run ruff check . && uv run ruff format .
+uv run mypy                                              # strict, конфиг в pyproject.toml
+docker compose up --build                                # на целевой машине с GPU
+```
+
+Web UI (`web/`, Node 26+, npm; зависимости — только `npm install` в `web/`, `package-lock.json` коммитится):
+
+```bash
+cd web && npm ci
+npm run dev                  # Vite на :5173, /v1 /api /health /ui проксируются на шлюз :8000
+npm test                     # Vitest + Testing Library (jsdom), без сети
+npx vitest run src/chat      # часть тестов
+npm run lint                 # oxlint --type-aware + prettier --check
+npm run typecheck            # tsc -b (TypeScript 7)
+npm run test:e2e             # Playwright: сборка + реальный шлюз на :8765 (CPU, лимит 1 МиБ, БД aigw_e2e в dev-PostgreSQL)
+```
+
+## Архитектура
+
+Путь запроса: `api/*` → `ModelRegistry.resolve()` (имя/алиас → `ModelSpec`, например
+`whisper-1` → модель по умолчанию) → `ModelManager.acquire()` → бэкенд → `formatting.render()`.
+
+- **`backends/`** — бэкенды реализуют протоколы из `backends/base.py`
+  (`load`/`unload` + `transcribe`). Новый тип модели = новый класс + запись в `build_backend()`
+  (`backends/__init__.py`) + расширение `ModelSpec.backend` + записи в `models.yaml`; существующий код при этом не меняется.
+- **`lifecycle.py` / `ModelManager`** — единственное место, которое управляет VRAM:
+  ленивая загрузка под per-model lock, `asyncio.Semaphore(max_concurrency)` на модель,
+  фоновая выгрузка по TTL (`-1` — никогда, `0` — сразу после запроса). Счётчик `active`
+  увеличивается до ожидания семафора, чтобы sweep не выгрузил модель из-под очереди.
+  Часы инжектируются (`clock`) — тесты используют `FakeClock`, а не `sleep`.
+- Блокирующие вызовы (`load`, `transcribe`) идут через `asyncio.to_thread` — event loop
+  не блокировать.
+- **Ollama (этап 2)** — отдельный контейнер; её памятью управляет её `keep_alive`, шлюз
+  не пытается учитывать VRAM между процессами.
+- **Этап 4 — задачи и история:** `jobs.py` (`TranscriptionService.execute()` — единый исполнитель:
+  фоновые задачи берёт `Worker` по одной FIFO, синхронный `/v1/audio/transcriptions` идёт сразу через
+  `run_sync` под `asyncio.shield`), `store.py` (протокол `TranscriptionStore` + SQLAlchemy 2.0 async /
+  psycopg 3; в тестах — `InMemoryTranscriptionStore`), `db/` (ORM, движок, миграции Alembic внутри
+  пакета — применяются при старте), `files.py` (`AIGW_DATA_DIR`: `uploads/`, `audio/`),
+  `backends/opus.py` (Opus/WebM для плеера). **Прогресс и флаг отмены — в памяти процесса**
+  (`RunState`), не в БД. Бэкенд распознавания получает `TranscriptionHooks` (ход и остановка между
+  сегментами). Собственный API — `/api/transcriptions…`, не `/v1/`.
+- **Этап 5 — диалоги чата:** генерация по-прежнему идёт из браузера через `/v1/chat/completions`;
+  UI сохраняет диалог сам через `/api/conversations…`. `conversations.py` — протокол
+  `ConversationStore` + SQLAlchemy (в тестах — `InMemoryConversationStore`); главная операция —
+  `replace_tail` (замена сообщений с позиции `from` в одной транзакции, `SELECT … FOR UPDATE`,
+  проверка `revision` → 409). Общее для хранилищ (сессия → 503, курсор) — `db/session.py`.
+  В UI: `chat/persist.ts` (`planWrite` — что записать от снимка сохранённого),
+  `chat/useConversationSaver.ts` (очередь записей по одной), `ConversationList`/`ConversationHeader`.
+  Стрим ответа поверх reducer'а — `chat/useChatSession.ts` (общий для чата и вопросов к документу).
+- **Этап 6 — документы:** `documents.py` — `DocumentStore` + SQLAlchemy (текст целиком в колонке
+  `text`, запись `write_text` с `revision` → 409 `document_conflict`; в тестах —
+  `InMemoryDocumentStore`, связанный с `InMemoryConversationStore`), роутер `/api/documents…`,
+  лимит `AIGW_MAX_DOCUMENT_MB` (свой у охранника тела). Вопрос к документу — диалог этапа 5 с
+  `document_id`/`quote`/`context` (каскад при удалении документа; без `?document=` список диалогов
+  их не отдаёт). Контекст для модели собирает UI (`documents/context.ts`: весь документ или раздел
+  вокруг выделения в бюджете 24 000 знаков) и хранит снимок в диалоге. UI — `web/src/documents/`
+  (ленивый чанк): `DocumentView` (react-markdown + GFM + KaTeX + Mermaid по требованию +
+  `rehype-sanitize`, смещения исходника `data-src-*`), `SourceEditor` (CodeMirror 6),
+  `useDocumentSaver` (автосохранение), `QuestionPanel`/`QuestionThread`. Не называть файлы, которые
+  отличаются от соседних только регистром (`Outline.tsx` vs `outline.ts`): на Mac это один файл.
+- **Этап 6.1 — правки моделью и архивы (только UI):** модель по просьбе отвечает блоками
+  `<<<<<<< SEARCH / ======= / >>>>>>> REPLACE` (инструкция — `EDIT_INSTRUCTIONS` в
+  `documents/request.ts`); `documents/edits.ts` разбирает ответ, ищет фрагмент (точно, иначе
+  построчно без учёта пробелов), применяет и вычисляет статус по тексту документа (не хранится);
+  `EditableAnswer` рисует карточки с пословной разницей (`diff.ts`) через `renderAssistant` у
+  `MessageList`. «Применить» идёт тем же путём, что ручная правка (`useDocumentSaver`). Архивы
+  распаковывает браузер: `documents/archive.ts` (fflate для zip/gzip, свой разбор tar),
+  `documents/importFiles.ts` создаёт документы по одному через `POST /api/documents`.
+- **Этап 6.2 — PDF и DOCX (только UI):** при загрузке конвертируются в Markdown, оригинал не
+  хранится (`filename` → `.md`). `documents/convert/` — ленивые чанки: `pdfLayout.ts` (чистая
+  раскладка: колонки по пустой полосе, колонтитулы, абзацы, заголовки по кеглю/жирности),
+  `pdf.ts` (pdf.js + worker из бандла, `fontExtraProperties` ради имён шрифтов), `docx.ts`
+  (mammoth → hast → mdast → GFM; картинки выбрасываются, сноски → GFM). Подготовка любого файла —
+  `prepareBytes` в `upload.ts` (и для архивов); лимит исходника — `MAX_ARCHIVE_MB`. Тесты с pdf.js —
+  `// @vitest-environment node` и legacy-сборка; фикстуры собирает `convert/testFiles.ts`.
+- **Этап 6.3 — импорт диалогов:** `POST /api/conversations` принимает `imported: {source, id,
+  created_at, updated_at}` — исходные даты, пара `source + id` уникальна (`import_source`/`import_id`,
+  повтор → 409 `conversation_exists`). Разбор — в UI, ленивый чанк `chat/import/`: `read.ts` (json
+  или zip → только `conversations*.json`, формат по содержимому), `chatgpt.ts` (ветка дерева от
+  `current_node`), `claude.ts`, `common.ts` (склейка подряд идущих ролей — Ollama требует
+  чередования), `run.ts` (создание по одному: 409 — «уже были», сеть/5xx — остановка). Кнопка —
+  `ImportButton` в боковой панели чата. Новый формат — новый разборщик, сервер не меняется.
+  Поиск по сообщениям индексирует `left(text, 300000)` (предел `tsvector`).
+- **`errors.py`** — все ошибки отдаются в формате OpenAI `{"error": {message, type, param, code}}`
+  через `GatewayError`; OOM/ошибка загрузки модели → 503 `model_unavailable` + `Retry-After`.
+- Конфигурация: env с префиксом `AIGW_` (`config.py`, pydantic-settings) + реестр моделей
+  `models.yaml`, который валидируется при старте.
+- **Web UI** — SPA из `web/dist` (`AIGW_WEB_DIR`), монтируется в `web.py` на `/` **после** всех
+  роутеров; нет каталога — UI не раздаётся. UI берёт лимит, модели и языки из `GET /ui/config`
+  (без авторизации), распознаёт через XHR (ради прогресса загрузки), чатится через npm `openai`.
+  Видео больше `AIGW_MAX_UPLOAD_MB` браузер режет сам (ffmpeg.wasm, WORKERFS, `-c copy` → `.mka`).
+  Логика UI — в чистых модулях (`plan`, `exports`, `state`, `request`…), компоненты только связывают
+  её с DOM; API в компонентах подменяется через проп `deps`.
+
+## Стиль
+
+- Python: type hints везде, `mypy --strict` для всех модулей `src/`, без `Any` без причины
+  (если нужен — комментарий почему). Библиотеки без стабов (`faster_whisper`, `ctranslate2`, `av`)
+  изолированы в `backends/` — типизированные обёртки, наружу их типы не протекают.
+- TypeScript (UI): `strict` + `noUncheckedIndexedAccess` + `exactOptionalPropertyTypes`, без `any`;
+  JSON разбирается через type guard (`api/json.ts`), а не `as`. Линтер — oxlint с type-aware
+  правилами (typescript-eslint не поддерживает TS 7).
+- UI по LAN открывается по `http` (не secure context): без `crypto.randomUUID`, `navigator.clipboard`
+  только с fallback, микрофон — только на `localhost`/`https`.
+
+## Важные ограничения
+
+- uvicorn запускается **строго с одним воркером** — каждый воркер грузил бы свою копию модели в VRAM
+  (и воркер очереди, прогресс задач живут в этом же процессе).
+- PostgreSQL на Mac — только в контейнере (`postgres:17-alpine`, уже скачан); перед скачиванием
+  новых Docker-образов проверять `docker images`.
+- Docker-образ основан на `nvidia/cuda:12.x-cudnn-runtime-ubuntu24.04`: CTranslate2 требует
+  CUDA 12 + cuDNN 9. torch в зависимостях не нужен.
+- Совместимость с OpenAI SDK — ключевое требование: интеграционный тест ходит через `AsyncOpenAI`.
