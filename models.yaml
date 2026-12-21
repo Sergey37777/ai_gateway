@@ -13,7 +13,16 @@ models:
     backend: whisper
     model: large-v3-turbo
     ttl: 600
+  # разметка спикеров (этап 7) на CPU, без VRAM: titanet + порог 0.9 — выбор прототипа 7.0
+  # (DER на русских диалогах 7–9 %, ~4 мин на час записи); файлы — в AIGW_MODELS_DIR
+  speakers:
+    backend: sherpa-onnx
+    embedding: nemo_en_titanet_large.onnx
+    threshold: 0.9
+    num_threads: 8
+    ttl: 600
   # чат через Ollama: tools + reasoning, ~9 ГБ в q4; можно заменить на другую модель
   gemma4-12b:
     backend: ollama
     model: "gemma4:12b"
+default_diarization: speakers

@@ -39,7 +39,7 @@ class DiarizationSpec(BaseModel):
 
     `segmentation`/`embedding` — имена файлов моделей из релизов k2-fsa/sherpa-onnx; бэкенд
     скачивает их при первой загрузке. `threshold` — порог кластеризации, когда число спикеров
-    не задано.
+    не задано; 0.9 — лучший для titanet в прототипе 7.0 (у других моделей голоса он свой).
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -48,7 +48,7 @@ class DiarizationSpec(BaseModel):
     backend: Literal["sherpa-onnx"]
     segmentation: str = "sherpa-onnx-pyannote-segmentation-3-0"
     embedding: str = "nemo_en_titanet_large.onnx"
-    threshold: float = Field(default=0.5, gt=0.0, lt=2.0)
+    threshold: float = Field(default=0.9, gt=0.0, lt=2.0)
     num_threads: int = Field(default=4, ge=1)
     ttl: int = Field(ge=-1)
     max_concurrency: int = Field(default=1, ge=1)

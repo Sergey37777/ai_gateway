@@ -21,6 +21,6 @@ models:
   speakers:
     backend: sherpa-onnx
     embedding: wespeaker_en_voxceleb_resnet34_LM.onnx
-    threshold: 0.5
+    threshold: 0.75        # лучший для wespeaker в прототипе 7.0
     ttl: 120
 default_diarization: speakers

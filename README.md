@@ -351,8 +351,8 @@ models:
   speakers:
     backend: sherpa-onnx     # разметка спикеров (этап 7), onnxruntime на CPU
     embedding: nemo_en_titanet_large.onnx   # модель голоса из релизов k2-fsa/sherpa-onnx
-    threshold: 0.5           # порог кластеризации, когда число спикеров не задано
-    num_threads: 4
+    threshold: 0.9           # порог кластеризации, когда число спикеров не задано (подобран для titanet)
+    num_threads: 8           # потоки CPU
     ttl: 600
 default_diarization: speakers   # без этого ключа разметка выключена (UI её не предлагает)
 ```
