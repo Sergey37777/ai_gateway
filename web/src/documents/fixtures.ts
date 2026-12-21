@@ -15,6 +15,7 @@ export const CONFIG: UiConfig = {
   max_document_mb: 5,
   auth_required: false,
   default_transcription: "whisper-base",
+  default_diarization: null,
   models: [
     { id: "whisper-base", kind: "transcription" },
     { id: "gemma4-12b", kind: "chat" },

@@ -207,6 +207,7 @@ export function App() {
                     key={route.recordId}
                     id={route.recordId}
                     localFile={recentFiles.get(route.recordId) ?? null}
+                    diarization={configState.config.default_diarization !== null}
                     onDeleted={() => {
                       window.location.hash = "history";
                     }}

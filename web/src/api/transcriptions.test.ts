@@ -3,6 +3,7 @@ import { clearApiKey, onUnauthorized, setApiKey } from "./apiKey";
 import { ApiError } from "./errors";
 import {
   cancelTranscription,
+  clearSpeakers,
   createTranscription,
   deleteTranscription,
   getAudio,
@@ -10,7 +11,9 @@ import {
   getTranscription,
   listTranscriptions,
   parseJob,
+  renameSpeakers,
   renameTranscription,
+  requestDiarization,
   retryTranscription,
 } from "./transcriptions";
 import type { XhrLike } from "./xhr";
@@ -32,6 +35,7 @@ const JOB = {
   created_at: "2026-11-04T18:02:11Z",
   started_at: "2026-11-04T18:02:12Z",
   finished_at: null,
+  diarization: null,
 };
 
 class FakeXhr extends EventTarget implements XhrLike {
@@ -217,4 +221,100 @@ test("401 — вызывается обработчик ключа", async () =>
 test("сеть недоступна — понятная ошибка", async () => {
   fetchMock.mockRejectedValue(new TypeError("Failed to fetch"));
   await expect(getTranscription("x")).rejects.toThrow("Шлюз недоступен");
+});
+
+const DIARIZATION = {
+  status: "running",
+  error: null,
+  progress: 0.3,
+  num_speakers: 2,
+  speakers: null,
+};
+
+test("parseJob: разметка спикеров, её отсутствие и мусор", () => {
+  expect(parseJob({ ...JOB, diarization: DIARIZATION })?.diarization).toEqual(DIARIZATION);
+  // шлюз до этапа 7 поля не присылает
+  const { diarization: _omit, ...old } = JOB;
+  expect(parseJob(old)?.diarization).toBeNull();
+  expect(parseJob({ ...JOB, diarization: { ...DIARIZATION, status: "weird" } })).toBeNull();
+  const failed = {
+    ...DIARIZATION,
+    status: "failed",
+    error: { code: "diarization_failed", message: "плохо" },
+  };
+  expect(parseJob({ ...JOB, diarization: failed })?.diarization?.error?.message).toBe("плохо");
+});
+
+test("getResult разбирает разметку спикеров", async () => {
+  const body = {
+    text: "a b",
+    segments: [],
+    speakers: {
+      model: "speakers",
+      turns: [
+        { start: 0, end: 1, speaker: "S1" },
+        { start: 1, end: "x", speaker: "S2" },
+      ],
+      names: { S1: "Иван", S2: 5 },
+    },
+  };
+  fetchMock.mockResolvedValue(respond(200, body));
+  const result = await getResult("6f1c");
+  expect(result.speakers).toEqual({
+    model: "speakers",
+    turns: [{ start: 0, end: 1, speaker: "S1" }],
+    names: { S1: "Иван" },
+  });
+  fetchMock.mockResolvedValue(respond(200, { text: "a", segments: [] }));
+  expect((await getResult("6f1c")).speakers).toBeNull();
+});
+
+test("createTranscription: галочка разметки и число спикеров", async () => {
+  const xhr = new FakeXhr();
+  const promise = createTranscription(
+    new File(["x"], "a.wav"),
+    { model: "m", language: null, title: null, diarize: true, numSpeakers: 3 },
+    {},
+    () => xhr,
+  );
+  xhr.respond(202, JSON.stringify(JOB));
+  await promise;
+  expect(xhr.body?.get("diarize")).toBe("true");
+  expect(xhr.body?.get("num_speakers")).toBe("3");
+
+  const plain = new FakeXhr();
+  const second = createTranscription(
+    new File(["x"], "a.wav"),
+    { model: "m", language: null, title: null, diarize: false, numSpeakers: 3 },
+    {},
+    () => plain,
+  );
+  plain.respond(202, JSON.stringify(JOB));
+  await second;
+  expect(plain.body?.has("diarize")).toBe(false);
+  expect(plain.body?.has("num_speakers")).toBe(false);
+});
+
+test("requestDiarization, renameSpeakers, clearSpeakers", async () => {
+  fetchMock.mockResolvedValue(respond(202, { ...JOB, diarization: DIARIZATION }));
+  const job = await requestDiarization("6f1c", null);
+  expect(job.diarization?.status).toBe("running");
+  let [url, init] = fetchMock.mock.calls[0] ?? [];
+  expect(url).toBe("/api/transcriptions/6f1c/diarize");
+  expect(init?.method).toBe("POST");
+  expect(init?.body).toBe('{"num_speakers":null}');
+
+  fetchMock.mockResolvedValue(
+    respond(200, { model: "m", turns: [{ start: 0, end: 1, speaker: "S1" }], names: { S1: "Я" } }),
+  );
+  const speakers = await renameSpeakers("6f1c", { S1: "Я" });
+  expect(speakers.names).toEqual({ S1: "Я" });
+  [url, init] = fetchMock.mock.calls[1] ?? [];
+  expect(url).toBe("/api/transcriptions/6f1c/speakers");
+  expect(init?.method).toBe("PATCH");
+
+  fetchMock.mockResolvedValue(new Response(null, { status: 204 }));
+  await clearSpeakers("6f1c");
+  [url, init] = fetchMock.mock.calls[2] ?? [];
+  expect(init?.method).toBe("DELETE");
 });

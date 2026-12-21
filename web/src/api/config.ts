@@ -20,6 +20,9 @@ export async function fetchConfig(fetchFn: typeof fetch = fetch): Promise<UiConf
   return {
     ...data,
     max_document_mb: typeof data.max_document_mb === "number" ? data.max_document_mb : 5,
+    // шлюз до этапа 7 разметки спикеров не знал
+    default_diarization:
+      typeof data.default_diarization === "string" ? data.default_diarization : null,
   };
 }
 

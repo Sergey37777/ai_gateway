@@ -20,6 +20,7 @@ export function job(overrides: Partial<TranscriptionJob> = {}): TranscriptionJob
     created_at: "2026-11-04T18:02:00Z",
     started_at: "2026-11-04T18:02:01Z",
     finished_at: "2026-11-04T18:03:00Z",
+    diarization: null,
     ...overrides,
   };
 }

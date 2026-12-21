@@ -1,6 +1,6 @@
 /** Типы ответов шлюза, которые использует UI. */
 
-export type ModelKind = "transcription" | "chat";
+export type ModelKind = "transcription" | "chat" | "diarization";
 
 export interface UiModel {
   id: string;
@@ -19,6 +19,8 @@ export interface UiConfig {
   max_document_mb: number;
   auth_required: boolean;
   default_transcription: string;
+  /** Модель разметки спикеров (этап 7); `null` — разметка не настроена. */
+  default_diarization: string | null;
   models: UiModel[];
   languages: UiLanguage[];
 }
@@ -38,6 +40,20 @@ export interface Word {
   end: number;
 }
 
+/** Реплика разметки спикеров: метка `S1…Sn` по порядку первого появления. */
+export interface SpeakerTurn {
+  start: number;
+  end: number;
+  speaker: string;
+}
+
+/** Разметка спикеров записи (этап 7); `names` — имена, данные пользователем. */
+export interface SpeakerData {
+  model: string;
+  turns: SpeakerTurn[];
+  names: Record<string, string>;
+}
+
 /** Результат распознавания; `raw` — тело ответа как есть (для скачивания json). */
 export interface Transcription {
   text: string;
@@ -46,7 +62,20 @@ export interface Transcription {
   segments: Segment[];
   /** Пустой массив, если сервер слов не вернул. */
   words: Word[];
+  /** Разметка спикеров; `null` — её нет. */
+  speakers: SpeakerData | null;
   raw: string;
+}
+
+export type DiarizationStatus = "queued" | "running" | "done" | "failed";
+
+/** Состояние разметки спикеров записи; `num_speakers` — запрошено, `speakers` — найдено. */
+export interface DiarizationState {
+  status: DiarizationStatus;
+  error: { code: string; message: string } | null;
+  progress: number | null;
+  num_speakers: number | null;
+  speakers: number | null;
 }
 
 /** Статус распознавания в истории (`/api/transcriptions`). */
@@ -71,6 +100,8 @@ export interface TranscriptionJob {
   created_at: string;
   started_at: string | null;
   finished_at: string | null;
+  /** Разметка спикеров; `null` — не запрашивалась. */
+  diarization: DiarizationState | null;
   /** Фрагмент текста с «совпадениями» — только в результатах поиска. */
   snippet?: string;
 }

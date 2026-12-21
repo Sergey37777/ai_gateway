@@ -19,6 +19,7 @@ const JOB: TranscriptionJob = {
   created_at: "2026-11-04T18:02:00Z",
   started_at: null,
   finished_at: null,
+  diarization: null,
 };
 
 test("formatDate: сегодня — только время, иначе дата и время", () => {

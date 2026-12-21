@@ -14,6 +14,7 @@ const CONFIG: UiConfig = {
   max_document_mb: 5,
   auth_required: false,
   default_transcription: "whisper-base",
+  default_diarization: null,
   models: [
     { id: "whisper-tiny", kind: "transcription" },
     { id: "whisper-base", kind: "transcription" },
@@ -42,6 +43,7 @@ const JOB: TranscriptionJob = {
   created_at: "2026-11-04T18:00:00Z",
   started_at: null,
   finished_at: null,
+  diarization: null,
 };
 
 type CreateFn = (
@@ -218,4 +220,60 @@ test("запись, законченная во время другой опер
   expect(
     screen.getByText("Дождитесь окончания текущей загрузки или отмените её"),
   ).toBeInTheDocument();
+});
+
+function setupWithDiarization(createTranscription: CreateFn) {
+  const user = userEvent.setup();
+  render(
+    <TranscribeScreen
+      config={{ ...CONFIG, default_diarization: "speakers" }}
+      onDirtyChange={vi.fn<(dirty: boolean) => void>()}
+      onCreated={vi.fn<(job: TranscriptionJob, file: File) => void>()}
+      deps={{ createTranscription }}
+    />,
+  );
+  return user;
+}
+
+test("разметка не настроена — галочки нет", () => {
+  setup({});
+  expect(screen.queryByLabelText("Разметить спикеров")).toBeNull();
+});
+
+test("галочка разметки и число спикеров уходят в запрос и запоминаются", async () => {
+  window.localStorage.clear();
+  const createTranscription = vi.fn<CreateFn>(() => Promise.resolve(JOB));
+  const user = setupWithDiarization(createTranscription);
+  expect(screen.queryByLabelText("Спикеров")).toBeNull();
+  await user.click(screen.getByLabelText("Разметить спикеров"));
+  await user.selectOptions(screen.getByLabelText("Спикеров"), "4");
+  await user.upload(
+    screen.getByLabelText("Аудио или видео файл"),
+    new File(["x"], "a.wav", { type: "audio/wav" }),
+  );
+  await waitFor(() => {
+    expect(createTranscription).toHaveBeenCalled();
+  });
+  expect(createTranscription.mock.calls[0]?.[1]).toEqual({
+    model: "whisper-base",
+    language: null,
+    title: null,
+    diarize: true,
+    numSpeakers: 4,
+  });
+  expect(JSON.parse(window.localStorage.getItem("aigw.transcribe.diarization") ?? "")).toEqual({
+    enabled: true,
+    count: 4,
+  });
+});
+
+test("выбор разметки восстанавливается из localStorage", () => {
+  window.localStorage.setItem(
+    "aigw.transcribe.diarization",
+    JSON.stringify({ enabled: true, count: null }),
+  );
+  setupWithDiarization(vi.fn<CreateFn>());
+  expect(screen.getByLabelText("Разметить спикеров")).toBeChecked();
+  expect(screen.getByLabelText("Спикеров")).toHaveValue("");
+  window.localStorage.clear();
 });

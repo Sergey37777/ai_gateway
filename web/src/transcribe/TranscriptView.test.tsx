@@ -17,6 +17,7 @@ const RESULT: Transcription = {
     { word: " Мир", start: 1.5, end: 2.2 },
     { word: " вокруг.", start: 2.2, end: 3 },
   ],
+  speakers: null,
   raw: "{}",
 };
 
@@ -141,4 +142,68 @@ test("пустой результат", () => {
   show({ ...RESULT, text: "", segments: [], words: [] });
   expect(screen.getByText("Речь не распознана")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "srt" })).toBeInTheDocument();
+});
+
+const DIARIZED: Transcription = {
+  ...RESULT,
+  speakers: {
+    model: "m",
+    turns: [
+      { start: 0, end: 1.5, speaker: "S1" },
+      { start: 1.5, end: 3, speaker: "S2" },
+    ],
+    names: { S2: "Мария" },
+  },
+};
+
+test("разметка: реплики по спикерам, легенда, текст с именами", () => {
+  show(DIARIZED);
+  const legend = screen.getByRole("region", { name: "Спикеры" });
+  expect(legend).toHaveTextContent("Спикер 1");
+  expect(legend).toHaveTextContent("50%");
+  expect(screen.getByText("Спикер 1: Привет.", { exact: false })).toBeInTheDocument();
+  const rows = document.querySelectorAll(".utterance");
+  expect(rows).toHaveLength(2);
+  expect(rows[1]).toHaveTextContent("Мария");
+  expect(rows[1]).toHaveClass("speaker-c1");
+  expect(screen.getByRole("button", { name: "Реплики" })).toHaveAttribute("aria-pressed", "true");
+});
+
+test("разметка: переключение на сегменты и подсветка слова в реплике", async () => {
+  const { user, media } = show(DIARIZED);
+  player(media).currentTime = 2.5;
+  fireEvent.timeUpdate(player(media));
+  expect(screen.getByText("вокруг.")).toHaveClass("word-active");
+  expect(document.querySelectorAll(".utterance")[1]).toHaveClass("segment-active");
+  await user.click(screen.getByRole("button", { name: "Сегменты" }));
+  expect(document.querySelector(".utterance")).toBeNull();
+  expect(document.querySelectorAll(".segment")).toHaveLength(2);
+});
+
+test("разметка: переименование спикера в легенде", async () => {
+  const onRename = vi.fn<(label: string, name: string) => void>();
+  const user = userEvent.setup();
+  render(
+    <TranscriptView
+      result={DIARIZED}
+      title="Совещание"
+      media={null}
+      video={false}
+      downloadName="m"
+      onRenameSpeaker={onRename}
+    />,
+  );
+  await user.click(screen.getByRole("button", { name: "Спикер 1" }));
+  await user.type(screen.getByRole("textbox", { name: "Имя: Спикер 1" }), "Иван{Enter}");
+  expect(onRename).toHaveBeenCalledOnce();
+  expect(onRename).toHaveBeenCalledWith("S1", "Иван");
+  // без изменений — не сохраняется
+  await user.click(screen.getByRole("button", { name: "Мария" }));
+  await user.keyboard("{Escape}");
+  expect(onRename).toHaveBeenCalledOnce();
+});
+
+test("разметка без обработчика: имена не редактируются", () => {
+  show(DIARIZED);
+  expect(screen.queryByRole("button", { name: "Спикер 1" })).toBeNull();
 });

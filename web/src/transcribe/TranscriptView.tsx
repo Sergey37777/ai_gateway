@@ -9,8 +9,11 @@ import {
 } from "react";
 import type { Transcription } from "../api/types";
 import { CopyButton } from "../components/CopyButton";
-import { EXPORT_FORMATS, EXPORTERS, formatClock, type ExportFormat } from "./exports";
+import { EXPORT_FORMATS, EXPORTERS, formatClock, speakerText, type ExportFormat } from "./exports";
 import { SegmentRow } from "./SegmentRow";
+import { SpeakerLegend } from "./SpeakerLegend";
+import { buildUtterances, speakerName } from "./speakers";
+import { UtteranceRow } from "./UtteranceRow";
 import { activeIndex, groupWords } from "./words";
 
 interface Props {
@@ -23,9 +26,13 @@ interface Props {
   video: boolean;
   /** Имя скачиваемых файлов без расширения. */
   downloadName: string;
-  /** Действия записи под скачиванием (переименование, удаление). */
+  /** Действия записи под скачиванием (переименование, удаление, разметка спикеров). */
   actions?: ReactNode;
+  /** Переименование спикера; без него имена в легенде не редактируются. */
+  onRenameSpeaker?: (label: string, name: string) => void;
 }
+
+type View = "utterances" | "segments";
 
 const MIME: Record<ExportFormat, string> = {
   txt: "text/plain;charset=utf-8",
@@ -54,12 +61,19 @@ export function TranscriptView({
   video,
   downloadName,
   actions,
+  onRenameSpeaker,
 }: Props) {
   const mediaRef = useRef<HTMLVideoElement & HTMLAudioElement>(null);
   const [playerFailed, setPlayerFailed] = useState(false);
   const seekable = media !== null && !playerFailed;
   const [active, setActive] = useState<{ segment: number; word: number | null } | null>(null);
   const groups = useMemo(() => groupWords(result.segments, result.words), [result]);
+  const utterances = useMemo(() => buildUtterances(result), [result]);
+  const diarized = result.speakers !== null && utterances.length > 0;
+  const [view, setView] = useState<View>("utterances");
+  const showUtterances = diarized && view === "utterances";
+  const names = result.speakers?.names ?? {};
+  const text = (speakerText(result) ?? result.text).trim();
 
   // object URL не читает файл в память (важно для видео на гигабайты); src ставится напрямую,
   // чтобы URL жил ровно столько, сколько элемент
@@ -89,8 +103,11 @@ export function TranscriptView({
 
   const onTimeUpdate = () => {
     const time = mediaRef.current?.currentTime ?? 0;
-    const segment = activeIndex(result.segments, time);
-    const word = segment === null ? null : activeIndex(groups[segment] ?? [], time);
+    // в режиме реплик «segment» — индекс реплики, слова — внутри неё
+    const rows = showUtterances ? utterances : result.segments;
+    const segment = activeIndex(rows, time);
+    const words = showUtterances ? (utterances[segment ?? -1]?.words ?? []) : groups[segment ?? -1];
+    const word = segment === null ? null : activeIndex(words ?? [], time);
     setActive((prev) =>
       prev?.segment === segment && prev.word === word
         ? prev
@@ -162,6 +179,12 @@ export function TranscriptView({
             ))}
           </div>
         </div>
+        {result.speakers !== null && diarized && (
+          <SpeakerLegend
+            speakers={result.speakers}
+            {...(onRenameSpeaker !== undefined && { onRename: onRenameSpeaker })}
+          />
+        )}
         {actions}
       </aside>
 
@@ -172,29 +195,60 @@ export function TranscriptView({
           <section className="sheet">
             <div className="sheet-head">
               <h3>Текст</h3>
-              <CopyButton text={result.text.trim()} />
+              <CopyButton text={text} />
             </div>
-            <p className="transcript-text">{result.text.trim()}</p>
+            <p className="transcript-text">{text}</p>
           </section>
           <section className="sheet">
             <div className="sheet-head">
-              <h3>Сегменты</h3>
+              {diarized ? (
+                <div className="view-switch" role="group" aria-label="Вид">
+                  {(["utterances", "segments"] as const).map((option) => (
+                    <button
+                      key={option}
+                      type="button"
+                      className="button-chip"
+                      aria-pressed={view === option}
+                      onClick={() => {
+                        setView(option);
+                        setActive(null);
+                      }}
+                    >
+                      {option === "utterances" ? "Реплики" : "Сегменты"}
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <h3>Сегменты</h3>
+              )}
               {seekable && (
                 <span className="muted small">Нажмите на слово или таймкод, чтобы перемотать</span>
               )}
             </div>
             <ol className="segments" onClick={onWordClick}>
-              {result.segments.map((segment, index) => (
-                <SegmentRow
-                  key={segment.id}
-                  segment={segment}
-                  words={groups[index] ?? []}
-                  active={active?.segment === index}
-                  activeWord={active?.segment === index ? active.word : null}
-                  seekable={seekable}
-                  onSeek={seek}
-                />
-              ))}
+              {showUtterances
+                ? utterances.map((utterance, index) => (
+                    <UtteranceRow
+                      key={`${String(utterance.start)}-${String(index)}`}
+                      utterance={utterance}
+                      name={speakerName(utterance.speaker, names)}
+                      active={active?.segment === index}
+                      activeWord={active?.segment === index ? active.word : null}
+                      seekable={seekable}
+                      onSeek={seek}
+                    />
+                  ))
+                : result.segments.map((segment, index) => (
+                    <SegmentRow
+                      key={segment.id}
+                      segment={segment}
+                      words={groups[index] ?? []}
+                      active={active?.segment === index}
+                      activeWord={active?.segment === index ? active.word : null}
+                      seekable={seekable}
+                      onSeek={seek}
+                    />
+                  ))}
             </ol>
           </section>
         </div>

@@ -9,6 +9,12 @@ import { FilePicker } from "./FilePicker";
 import { MicRecorder } from "./MicRecorder";
 import { extractedTooLarge, planUpload } from "./plan";
 import { Progress } from "./Progress";
+import { SpeakerCount } from "./SpeakerCount";
+import {
+  readDiarizationChoice,
+  storeDiarizationChoice,
+  type DiarizationChoice,
+} from "./storedDiarization";
 import { initialTranscribeState, isBusy, progressValue, transcribeReducer } from "./state";
 
 interface Deps {
@@ -30,6 +36,12 @@ export function TranscribeScreen({ config, onDirtyChange, onCreated, deps }: Pro
   const models = config.models.filter((m) => m.kind === "transcription");
   const [model, setModel] = useState(config.default_transcription);
   const [language, setLanguage] = useState("");
+  const diarizationAvailable = config.default_diarization !== null;
+  const [diarize, setDiarize] = useState<DiarizationChoice>(readDiarizationChoice);
+  const changeDiarize = (next: DiarizationChoice) => {
+    setDiarize(next);
+    storeDiarizationChoice(next);
+  };
   const [rejection, setRejection] = useState<string | null>(null);
   const [state, dispatch] = useReducer(transcribeReducer, initialTranscribeState);
   const nextOpId = useRef(1);
@@ -85,6 +97,8 @@ export function TranscribeScreen({ config, onDirtyChange, onCreated, deps }: Pro
           language: language === "" ? null : language,
           // на сервер уходит извлечённая дорожка (.mka) — название берём у исходного видео
           title: plan.kind === "extract" ? file.name : null,
+          ...(diarizationAvailable &&
+            diarize.enabled && { diarize: true, numSpeakers: diarize.count }),
         },
         {
           signal,
@@ -152,6 +166,34 @@ export function TranscribeScreen({ config, onDirtyChange, onCreated, deps }: Pro
               ))}
             </select>
           </div>
+          {diarizationAvailable && (
+            <div className="field field-diarize">
+              <label className="checkbox">
+                <input
+                  type="checkbox"
+                  checked={diarize.enabled}
+                  disabled={busy}
+                  onChange={(event) => {
+                    changeDiarize({ ...diarize, enabled: event.target.checked });
+                  }}
+                />
+                Разметить спикеров
+              </label>
+              {diarize.enabled && (
+                <div className="row diarize-count">
+                  <label htmlFor="transcribe-speakers">Спикеров</label>
+                  <SpeakerCount
+                    id="transcribe-speakers"
+                    value={diarize.count}
+                    disabled={busy}
+                    onChange={(count) => {
+                      changeDiarize({ ...diarize, count });
+                    }}
+                  />
+                </div>
+              )}
+            </div>
+          )}
         </div>
       </div>
       <FilePicker

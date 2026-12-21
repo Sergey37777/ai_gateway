@@ -846,6 +846,136 @@ button.segment-time:hover .timestamp {
   color: var(--signal);
 }
 
+/* разметка спикеров (этап 7): цвет спикера — через --speaker у строки/элемента легенды */
+
+.speaker-c0 {
+  --speaker: #2e44e0;
+}
+.speaker-c1 {
+  --speaker: #c2410c;
+}
+.speaker-c2 {
+  --speaker: #0f766e;
+}
+.speaker-c3 {
+  --speaker: #9333ea;
+}
+.speaker-c4 {
+  --speaker: #a16207;
+}
+.speaker-c5 {
+  --speaker: #be185d;
+}
+.speaker-c6 {
+  --speaker: #15803d;
+}
+.speaker-c7 {
+  --speaker: #475569;
+}
+
+@media (prefers-color-scheme: dark) {
+  .speaker-c0 {
+    --speaker: #8c9bff;
+  }
+  .speaker-c1 {
+    --speaker: #fb923c;
+  }
+  .speaker-c2 {
+    --speaker: #2dd4bf;
+  }
+  .speaker-c3 {
+    --speaker: #c084fc;
+  }
+  .speaker-c4 {
+    --speaker: #facc15;
+  }
+  .speaker-c5 {
+    --speaker: #f472b6;
+  }
+  .speaker-c6 {
+    --speaker: #4ade80;
+  }
+  .speaker-c7 {
+    --speaker: #94a3b8;
+  }
+}
+
+.utterance {
+  box-shadow: inset 3px 0 0 var(--speaker);
+}
+
+.utterance-speaker {
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--speaker);
+}
+
+.speakers {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.speakers-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.speaker {
+  display: grid;
+  grid-template-columns: 10px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  min-height: 30px;
+}
+
+.speaker-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--speaker);
+}
+
+button.speaker-name {
+  justify-self: start;
+  max-width: 100%;
+  padding: 2px 6px;
+  margin-left: -6px;
+  border: none;
+  background: none;
+  color: var(--ink);
+  font-weight: 500;
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+button.speaker-name:hover:not(:disabled) {
+  background: var(--sheet-2);
+}
+
+.speaker-input {
+  min-width: 0;
+  padding: 2px 6px;
+  font: inherit;
+}
+
+.view-switch {
+  display: flex;
+  gap: 6px;
+}
+
+.view-switch [aria-pressed="true"] {
+  background: var(--signal-soft);
+  color: var(--signal);
+}
+
 /* история: один лист со строками, а не набор одинаковых карточек */
 
 .history {
@@ -1724,4 +1854,48 @@ button.segment-time:hover .timestamp {
   .hljs-built_in {
     color: #ff97a6;
   }
+}
+
+.diarization {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.diarization-actions {
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.diarization-count {
+  font-size: 13px;
+  color: var(--graphite);
+}
+
+.diarization-progress {
+  width: 100%;
+  accent-color: var(--signal);
+}
+
+.field-diarize {
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.diarize-count {
+  align-items: center;
+  gap: 8px;
+}
+
+.diarize-count label {
+  font-size: 13px;
+  color: var(--graphite);
+}
+
+.checkbox {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
 }

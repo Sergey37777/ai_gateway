@@ -1,7 +1,7 @@
 /** Разбор ответа распознавания `verbose_json` (история: `/api/transcriptions/{id}/result`). */
 
 import { isRecord } from "./json";
-import type { Segment, Transcription, Word } from "./types";
+import type { Segment, SpeakerData, SpeakerTurn, Transcription, Word } from "./types";
 
 function parseSegment(value: unknown): Segment | null {
   if (!isRecord(value)) return null;
@@ -26,6 +26,32 @@ function parseWord(value: unknown): Word | null {
   return { word, start, end };
 }
 
+function parseTurn(value: unknown): SpeakerTurn | null {
+  if (!isRecord(value)) return null;
+  const { start, end, speaker } = value;
+  if (typeof start !== "number" || typeof end !== "number" || typeof speaker !== "string") {
+    return null;
+  }
+  return { start, end, speaker };
+}
+
+/** Разметка спикеров (`speakers` в `verbose_json` и ответ `PATCH …/speakers`). */
+export function parseSpeakers(value: unknown): SpeakerData | null {
+  if (!isRecord(value) || !Array.isArray(value["turns"])) return null;
+  const names: Record<string, string> = {};
+  const rawNames = value["names"];
+  if (isRecord(rawNames)) {
+    for (const [label, name] of Object.entries(rawNames)) {
+      if (typeof name === "string") names[label] = name;
+    }
+  }
+  return {
+    model: typeof value["model"] === "string" ? value["model"] : "",
+    turns: value["turns"].map(parseTurn).filter((t): t is SpeakerTurn => t !== null),
+    names,
+  };
+}
+
 /** Тело `verbose_json` → `Transcription` (`raw` — для скачивания json). */
 export function parseTranscription(raw: string): Transcription {
   const data: unknown = JSON.parse(raw);
@@ -40,6 +66,7 @@ export function parseTranscription(raw: string): Transcription {
     duration: typeof data["duration"] === "number" ? data["duration"] : 0,
     segments: segments.map(parseSegment).filter((s): s is Segment => s !== null),
     words: words.map(parseWord).filter((w): w is Word => w !== null),
+    speakers: parseSpeakers(data["speakers"]),
     raw,
   };
 }

@@ -1,12 +1,13 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, userMessage } from "../api/errors";
 import * as api from "../api/transcriptions";
-import type { Transcription, TranscriptionJob } from "../api/types";
+import type { SpeakerData, Transcription, TranscriptionJob } from "../api/types";
 import { ErrorBanner } from "../components/ErrorBanner";
 import { TitleEditor } from "../components/TitleEditor";
 import { Waveform } from "../components/Waveform";
 import { baseName, isVideo } from "../transcribe/media";
 import { TranscriptView } from "../transcribe/TranscriptView";
+import { DiarizationPanel } from "./DiarizationPanel";
 import { formatDate, statusLabel } from "./format";
 import { isActive, usePolling } from "./poll";
 
@@ -19,6 +20,9 @@ type Api = Pick<
   | "retryTranscription"
   | "renameTranscription"
   | "deleteTranscription"
+  | "requestDiarization"
+  | "renameSpeakers"
+  | "clearSpeakers"
 >;
 
 interface Props {
@@ -26,6 +30,8 @@ interface Props {
   /** Только что загруженный файл (с видеорядом) — играть его, а не Opus с сервера. */
   localFile: File | null;
   onDeleted: () => void;
+  /** В шлюзе настроена разметка спикеров (`default_diarization`). */
+  diarization?: boolean;
   /** Подмена API в тестах. */
   deps?: Partial<Api>;
 }
@@ -35,7 +41,13 @@ const POLL_INTERVAL = 1000;
 type Loaded = { result: Transcription; media: Blob | null };
 
 /** Запись истории: ход задачи с отменой, ошибка с повтором, готовый результат с действиями. */
-export function RecordScreen({ id, localFile, onDeleted, deps }: Props) {
+/** Разметка ждёт или идёт — запись надо опрашивать, хотя распознавание готово. */
+function diarizing(job: TranscriptionJob): boolean {
+  const status = job.diarization?.status;
+  return job.status === "done" && (status === "queued" || status === "running");
+}
+
+export function RecordScreen({ id, localFile, onDeleted, diarization = false, deps }: Props) {
   const client: Api = { ...api, ...deps };
   const [job, setJob] = useState<TranscriptionJob | null>(null);
   const [missing, setMissing] = useState(false);
@@ -64,7 +76,33 @@ export function RecordScreen({ id, localFile, onDeleted, deps }: Props) {
     void fetchJob();
   }, [fetchJob]);
 
-  usePolling(fetchJob, POLL_INTERVAL, job !== null && isActive(job.status));
+  usePolling(fetchJob, POLL_INTERVAL, job !== null && (isActive(job.status) || diarizing(job)));
+
+  // разметка закончилась (или её убрали) — перечитать результат, аудио оставить
+  const speakersKey = `${job?.diarization?.status ?? "none"}:${String(job?.diarization?.speakers)}`;
+  const shownKey = useRef<string | null>(null);
+  useEffect(() => {
+    if (loaded === null || job === null || diarizing(job)) return undefined;
+    if (shownKey.current === null) {
+      shownKey.current = speakersKey;
+      return undefined;
+    }
+    if (shownKey.current === speakersKey) return undefined;
+    shownKey.current = speakersKey;
+    const stale = new AbortController();
+    getResult(id).then(
+      (result) => {
+        if (!stale.signal.aborted)
+          setLoaded((prev) => (prev === null ? prev : { ...prev, result }));
+      },
+      (e: unknown) => {
+        if (!stale.signal.aborted) setError(userMessage(e));
+      },
+    );
+    return () => {
+      stale.abort();
+    };
+  }, [getResult, id, job, loaded, speakersKey]);
 
   const done = job?.status === "done";
   const hasAudio = job?.has_audio ?? false;
@@ -128,6 +166,32 @@ export function RecordScreen({ id, localFile, onDeleted, deps }: Props) {
     <h2 className="record-title">{job.title}</h2>
   );
 
+  const setSpeakers = (speakers: SpeakerData) => {
+    setLoaded((prev) => (prev === null ? prev : { ...prev, result: { ...prev.result, speakers } }));
+  };
+
+  const diarizationPanel = diarization && done && job.has_audio && (
+    <DiarizationPanel
+      diarization={job.diarization}
+      hasSpeakers={(loaded?.result.speakers ?? null) !== null}
+      onStart={(count) => {
+        act(() => client.requestDiarization(id, count));
+      }}
+      onCancel={() => {
+        act(() => client.cancelTranscription(id));
+      }}
+      onClear={() => {
+        if (!window.confirm("Убрать разметку спикеров? Имена спикеров тоже пропадут.")) return;
+        client.clearSpeakers(id).then(
+          () => void fetchJob(),
+          (e: unknown) => {
+            setError(userMessage(e));
+          },
+        );
+      }}
+    />
+  );
+
   const actions = (
     <div className="record-actions">
       <button
@@ -159,7 +223,17 @@ export function RecordScreen({ id, localFile, onDeleted, deps }: Props) {
           media={loaded.media}
           video={localFile !== null && isVideo(localFile)}
           downloadName={baseName(job.title)}
-          actions={actions}
+          actions={
+            <>
+              {diarizationPanel}
+              {actions}
+            </>
+          }
+          onRenameSpeaker={(label, name) => {
+            client.renameSpeakers(id, { [label]: name }).then(setSpeakers, (e: unknown) => {
+              setError(userMessage(e));
+            });
+          }}
         />
       ) : (
         <section className="record-pending sheet">

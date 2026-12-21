@@ -10,6 +10,7 @@ const CONFIG: UiConfig = {
   max_document_mb: 5,
   auth_required: false,
   default_transcription: "whisper-base",
+  default_diarization: null,
   models: [
     { id: "whisper-base", kind: "transcription" },
     { id: "qwen3-0.6b", kind: "chat" },
@@ -134,6 +135,7 @@ test("#history/<id> открывает запись", async () => {
       created_at: "2026-11-04T18:00:00Z",
       started_at: null,
       finished_at: null,
+      diarization: null,
     },
   });
   render(<App />);

@@ -2,7 +2,7 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { ApiError } from "../api/errors";
-import type { Transcription, TranscriptionJob } from "../api/types";
+import type { SpeakerData, Transcription, TranscriptionJob } from "../api/types";
 import { job } from "./fixtures";
 import { RecordScreen } from "./RecordScreen";
 
@@ -15,6 +15,7 @@ const RESULT: Transcription = {
     { word: " Привет", start: 0, end: 1 },
     { word: " мир", start: 1, end: 2 },
   ],
+  speakers: null,
   raw: "{}",
 };
 
@@ -31,6 +32,13 @@ function deps(overrides: Record<string, unknown> = {}) {
       (_id, title) => Promise.resolve(job({ title })),
     ),
     deleteTranscription: vi.fn<(id: string) => Promise<void>>(() => Promise.resolve()),
+    requestDiarization: vi.fn<(id: string, n: number | null) => Promise<TranscriptionJob>>(() =>
+      Promise.resolve(job()),
+    ),
+    renameSpeakers: vi.fn<(id: string, names: Record<string, string>) => Promise<SpeakerData>>(() =>
+      Promise.resolve({ model: "m", turns: [], names: {} }),
+    ),
+    clearSpeakers: vi.fn<(id: string) => Promise<void>>(() => Promise.resolve()),
     ...overrides,
   };
 }
@@ -160,4 +168,122 @@ test("запись не найдена", async () => {
   setup(d);
   expect(await screen.findByText("Такой записи нет — возможно, её удалили")).toBeInTheDocument();
   expect(screen.getByRole("link", { name: "Вся история" })).toHaveAttribute("href", "#history");
+});
+
+const SPEAKERS = {
+  model: "speakers",
+  turns: [
+    { start: 0, end: 1, speaker: "S1" },
+    { start: 1, end: 2, speaker: "S2" },
+  ],
+  names: {},
+};
+
+function setupDiarization(d: ReturnType<typeof deps>) {
+  const user = userEvent.setup({ advanceTimers: (ms) => vi.advanceTimersByTime(ms) });
+  render(
+    <RecordScreen
+      id="job-1"
+      localFile={null}
+      onDeleted={vi.fn<() => void>()}
+      diarization
+      deps={d}
+    />,
+  );
+  return user;
+}
+
+test("разметка не настроена — панели нет", async () => {
+  setup(deps());
+  await screen.findByText("Привет мир");
+  expect(screen.queryByRole("region", { name: "Разметка спикеров" })).toBeNull();
+});
+
+test("разметка: запуск с числом спикеров, ход, готовый результат", async () => {
+  const running = job({
+    diarization: { status: "running", error: null, progress: 0.5, num_speakers: 3, speakers: null },
+  });
+  const done = job({
+    diarization: { status: "done", error: null, progress: null, num_speakers: 3, speakers: 2 },
+  });
+  const d = deps({
+    getTranscription: vi.fn<JobFn>().mockResolvedValueOnce(job()).mockResolvedValue(done),
+    getResult: vi
+      .fn<(id: string) => Promise<Transcription>>()
+      .mockResolvedValueOnce(RESULT)
+      .mockResolvedValue({ ...RESULT, speakers: SPEAKERS }),
+    requestDiarization: vi.fn<(id: string, n: number | null) => Promise<TranscriptionJob>>(() =>
+      Promise.resolve(running),
+    ),
+  });
+  const user = setupDiarization(d);
+  await screen.findByText("Привет мир");
+  await user.selectOptions(screen.getByLabelText("Спикеров"), "3");
+  await user.click(screen.getByRole("button", { name: "Разметить спикеров" }));
+  expect(d.requestDiarization).toHaveBeenCalledWith("job-1", 3);
+  expect(await screen.findByText("Размечаем спикеров — 50%")).toBeInTheDocument();
+  // опрос: разметка готова — результат перечитан, реплики со спикерами
+  await vi.advanceTimersByTimeAsync(1100);
+  expect(await screen.findByRole("region", { name: "Спикеры" })).toBeInTheDocument();
+  expect(d.getResult).toHaveBeenCalledTimes(2);
+  expect(d.getAudio).toHaveBeenCalledTimes(1);
+  expect(screen.getByRole("button", { name: "Разметить заново" })).toBeInTheDocument();
+});
+
+test("разметка: ошибка с повтором и отмена", async () => {
+  const failed = job({
+    diarization: {
+      status: "failed",
+      error: { code: "diarization_failed", message: "не хватило памяти" },
+      progress: null,
+      num_speakers: null,
+      speakers: null,
+    },
+  });
+  const queued = job({
+    diarization: { status: "queued", error: null, progress: 0, num_speakers: null, speakers: null },
+  });
+  const d = deps({
+    getTranscription: vi.fn<JobFn>(() => Promise.resolve(failed)),
+    requestDiarization: vi.fn<(id: string, n: number | null) => Promise<TranscriptionJob>>(() =>
+      Promise.resolve(queued),
+    ),
+    cancelTranscription: vi.fn<JobFn>(() => Promise.resolve(job())),
+  });
+  const user = setupDiarization(d);
+  expect(await screen.findByText(/не хватило памяти/)).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Повторить" }));
+  expect(d.requestDiarization).toHaveBeenCalledWith("job-1", null);
+  expect(await screen.findByText("Разметка спикеров в очереди")).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Отмена" }));
+  expect(d.cancelTranscription).toHaveBeenCalledWith("job-1");
+});
+
+test("разметка: переименование спикера и снятие разметки", async () => {
+  const done = job({
+    diarization: { status: "done", error: null, progress: null, num_speakers: null, speakers: 2 },
+  });
+  const d = deps({
+    getTranscription: vi.fn<JobFn>().mockResolvedValueOnce(done).mockResolvedValue(job()),
+    getResult: vi
+      .fn<(id: string) => Promise<Transcription>>()
+      .mockResolvedValueOnce({ ...RESULT, speakers: SPEAKERS })
+      .mockResolvedValue(RESULT),
+    renameSpeakers: vi.fn<(id: string, names: Record<string, string>) => Promise<SpeakerData>>(() =>
+      Promise.resolve({ ...SPEAKERS, names: { S1: "Иван" } }),
+    ),
+    clearSpeakers: vi.fn<(id: string) => Promise<void>>(() => Promise.resolve()),
+  });
+  vi.spyOn(window, "confirm").mockReturnValue(true);
+  const user = setupDiarization(d);
+  await user.click(await screen.findByRole("button", { name: "Спикер 1" }));
+  await user.type(screen.getByRole("textbox", { name: "Имя: Спикер 1" }), "Иван{Enter}");
+  expect(d.renameSpeakers).toHaveBeenCalledWith("job-1", { S1: "Иван" });
+  expect(await screen.findByRole("button", { name: "Иван" })).toBeInTheDocument();
+
+  await user.click(screen.getByRole("button", { name: "Убрать разметку" }));
+  expect(d.clearSpeakers).toHaveBeenCalledWith("job-1");
+  await vi.waitFor(() => {
+    expect(screen.queryByRole("region", { name: "Спикеры" })).toBeNull();
+  });
 });

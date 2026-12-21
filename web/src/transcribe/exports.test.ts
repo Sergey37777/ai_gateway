@@ -12,6 +12,7 @@ const RESULT: Transcription = {
     { id: 1, start: 1.5, end: 3661.5, text: " Мир." },
   ],
   words: [],
+  speakers: null,
   raw: '{"text":"Привет. Мир."}',
 };
 
@@ -47,4 +48,49 @@ test("пустые сегменты", () => {
   const empty = { ...RESULT, text: "", segments: [] };
   expect(toSrt(empty)).toBe("");
   expect(toVtt(empty)).toBe("WEBVTT\n\n");
+});
+
+const DIARIZED: Transcription = {
+  text: "Привет. Здравствуйте.",
+  language: "ru",
+  duration: 3,
+  segments: [{ id: 0, start: 0, end: 3, text: " Привет. Здравствуйте." }],
+  words: [
+    { word: " Привет.", start: 0, end: 1 },
+    { word: " Здравствуйте.", start: 1.5, end: 3 },
+  ],
+  speakers: {
+    model: "m",
+    turns: [
+      { start: 0, end: 1.2, speaker: "S1" },
+      { start: 1.4, end: 3, speaker: "S2" },
+    ],
+    names: { S1: "Иван" },
+  },
+  raw: '{"text":"Привет. Здравствуйте.","speakers":{"names":{}}}',
+};
+
+test("экспорт с разметкой спикеров: реплики с именами", () => {
+  expect(toTxt(DIARIZED)).toBe("Иван: Привет.\n\nСпикер 2: Здравствуйте.");
+  expect(toSrt(DIARIZED)).toBe(
+    "1\n00:00:00,000 --> 00:00:01,000\nИван: Привет.\n\n" +
+      "2\n00:00:01,500 --> 00:00:03,000\nСпикер 2: Здравствуйте.\n",
+  );
+  expect(toVtt(DIARIZED)).toBe(
+    "WEBVTT\n\n00:00:00.000 --> 00:00:01.000\n<v Иван>Привет.\n\n" +
+      "00:00:01.500 --> 00:00:03.000\n<v Спикер 2>Здравствуйте.\n",
+  );
+  // json — ответ сервера с текущими именами
+  const json: unknown = JSON.parse(toJson(DIARIZED));
+  expect(json).toMatchObject({
+    text: "Привет. Здравствуйте.",
+    speakers: { names: { S1: "Иван" } },
+  });
+});
+
+test("vtt: «>» в имени не ломает тег голоса", () => {
+  const speakers = DIARIZED.speakers;
+  if (speakers === null) throw new Error("нет разметки");
+  const t = { ...DIARIZED, speakers: { ...speakers, names: { S1: "A>B" } } };
+  expect(toVtt(t)).toContain("<v AB>Привет.");
 });
