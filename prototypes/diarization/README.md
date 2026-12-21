@@ -26,7 +26,7 @@ uv run python -m diar.evaluate --tune-on smoke --targets smoke   # → work/repo
 scripts/win-sync.sh                        # код → Windows, сборка образа diar-proto
 scripts/win-run.sh python -m diar.fetch models
 scripts/win-run.sh python -m diar.fetch voxconverse
-scripts/win-run.sh python -m diar.fetch mtedx            # ru-en; мало дикторов → --variant ru
+scripts/win-run.sh python -m diar.fetch mtedx --shards 6  # ~2,4 ГБ parquet с Hugging Face
 scripts/win-run.sh python -m diar.build_ru --mtedx work/raw/mtedx --out work/data
 
 # 1) пороги на VoxConverse, 2) русские наборы с выбранным порогом и oracle, 3) pyannote

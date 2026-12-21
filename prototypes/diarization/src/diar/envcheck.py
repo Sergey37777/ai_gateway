@@ -1,6 +1,6 @@
 """Проверка окружения контейнера: torch видит GPU, версии пакетов.
 
-    scripts/win-run.sh python -m diar.envcheck
+scripts/win-run.sh python -m diar.envcheck
 """
 
 from __future__ import annotations

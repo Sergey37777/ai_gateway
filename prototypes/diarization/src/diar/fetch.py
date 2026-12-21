@@ -1,24 +1,30 @@
 """Загрузка данных и моделей прототипа.
 
-    uv run python -m diar.fetch models                 # модели sherpa-onnx (~170 МБ)
-    uv run python -m diar.fetch voxconverse            # отбор из VoxConverse dev (~2,3 ГБ архив)
-    uv run python -m diar.fetch mtedx [--variant ru]   # mTEDx ru-en (2,3 ГБ) или полный ru (10 ГБ)
+    uv run python -m diar.fetch models          # модели sherpa-onnx (~150 МБ)
+    uv run python -m diar.fetch voxconverse     # VoxConverse dev с Hugging Face, отбор 2–4 спикера
+    uv run python -m diar.fetch mtedx           # mTEDx ru с Hugging Face (несколько файлов parquet)
 
-Архивы скачиваются в `<work>/raw/` с докачкой и после распаковки удаляются
-(кроме `--keep-archives`).
+Оригинальные источники (robots.ox.ac.uk, зеркало KAIST, openslr.org) с продакшн-машины
+недоступны или очень медленные (декабрь 2026) — данные берутся с зеркал на Hugging Face
+(`diarizers-community/voxconverse`, `deepdml/mtedx`), разметка VoxConverse — из GitHub.
+Архивы и parquet скачиваются в `<work>/raw/` с докачкой и после разбора удаляются.
 """
 
 from __future__ import annotations
 
 import argparse
-import shutil
+import io
 import sys
 import tarfile
 import urllib.error
 import urllib.request
 import zipfile
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from pathlib import Path
+
+import numpy as np
+import pyarrow.parquet as pq
+import soundfile as sf
 
 from diar import audio as au
 from diar.dataset import Item, write_manifest
@@ -32,13 +38,16 @@ SEGMENTATION_URL = (
 )
 # опечатка «recongition» — в настоящем имени релиза
 EMBEDDING_URL = f"{SHERPA}/speaker-recongition-models/{{name}}"
-# оригинал (robots.ox.ac.uk) с декабря 2026 отвечает 401 — сначала зеркало KAIST
-VOX_AUDIO_URLS = (
-    "https://mm.kaist.ac.kr/datasets/voxconverse/data/voxconverse_dev_wav.zip",
-    "https://www.robots.ox.ac.uk/~vgg/data/voxconverse/data/voxconverse_dev_wav.zip",
-)
+HF = "https://huggingface.co/datasets"
+VOX_SHARDS = [f"data/dev-0000{i}-of-00005.parquet" for i in range(5)]
+VOX_HF = HF + "/diarizers-community/voxconverse/resolve/main/{shard}"
 VOX_LABELS_URL = "https://github.com/joonson/voxconverse/archive/refs/heads/master.zip"
-MTEDX_URL = "https://www.openslr.org/resources/100/mtedx_{variant}.tgz"
+MTEDX_HF = HF + "/deepdml/mtedx/resolve/main/{shard}"
+MTEDX_SHARDS = [
+    "ru/test-00000-of-00001.parquet",
+    "ru/valid-00000-of-00001.parquet",
+    *(f"ru/train-{i:05d}-of-00018.parquet" for i in range(18)),
+]
 
 
 def download(url: str, dest: Path) -> Path:
@@ -73,16 +82,6 @@ def download(url: str, dest: Path) -> Path:
     return dest
 
 
-def download_any(urls: Sequence[str], dest: Path) -> Path:
-    """Пробует адреса по очереди; ошибка HTTP/сети на одном — переход к следующему."""
-    for url in urls:
-        try:
-            return download(url, dest)
-        except (urllib.error.URLError, TimeoutError) as e:
-            print(f"  {url}: {e}", file=sys.stderr)
-    raise SystemExit(f"{dest.name}: ни один адрес не ответил")
-
-
 def fetch_models(work: Path) -> None:
     models = work / "models"
     archive = download(SEGMENTATION_URL, work / "raw" / "segmentation.tar.bz2")
@@ -94,74 +93,115 @@ def fetch_models(work: Path) -> None:
     print(f"модели: {models}", file=sys.stderr)
 
 
-def fetch_voxconverse(work: Path, count: int, min_s: float, max_s: float, keep: bool) -> None:
+def decode(blob: bytes) -> au.Audio:
+    data, sr = sf.read(io.BytesIO(blob), dtype="float32", always_2d=False)
+    return au.to_mono16k(data, sr)
+
+
+def parquet_rows(path: Path, columns: list[str]) -> Iterator[dict[str, object]]:
+    """Строки parquet пачками — файл целиком в память не читается."""
+    for batch in pq.ParquetFile(path).iter_batches(batch_size=16, columns=columns):
+        yield from batch.to_pylist()
+
+
+def audio_blob(row: dict[str, object]) -> tuple[bytes, str]:
+    audio = row.get("audio")
+    if not isinstance(audio, dict) or not isinstance(audio.get("bytes"), bytes):
+        raise ValueError("в строке parquet нет звука")
+    return audio["bytes"], str(audio.get("path") or "")
+
+
+def fetch_voxconverse(work: Path, count: int, min_s: float, max_s: float) -> None:
     raw, root = work / "raw", work / "data" / "voxconverse"
     labels_zip = download(VOX_LABELS_URL, raw / "voxconverse-labels.zip")
     with zipfile.ZipFile(labels_zip) as z:
         labels = {
-            Path(n).stem: z.read(n).decode("utf-8")
+            Path(n).stem: next(iter(parse_rttm(z.read(n).decode("utf-8")).values()), [])
             for n in z.namelist()
             if "/dev/" in n and n.endswith(".rttm")
         }
     if not labels:
         raise SystemExit("в репозитории VoxConverse не нашлось dev/*.rttm")
-    candidates = []
-    for uri, text in sorted(labels.items()):
-        segs = next(iter(parse_rttm(text).values()), [])
-        if 2 <= len({s.speaker for s in segs}) <= 4:
-            candidates.append((uri, segs))
-
-    audio_zip = download_any(VOX_AUDIO_URLS, raw / "voxconverse_dev_wav.zip")
+    wanted = {u for u, segs in labels.items() if 2 <= len({s.speaker for s in segs}) <= 4}
     items: list[Item] = []
-    with zipfile.ZipFile(audio_zip) as z:
-        members = {Path(n).stem: n for n in z.namelist() if n.endswith(".wav")}
-        for uri, segs in candidates:
-            if len(items) == count or uri not in members:
+    for shard in VOX_SHARDS:
+        if len(items) >= count:
+            break
+        path = download(VOX_HF.format(shard=shard), raw / "voxconverse" / Path(shard).name)
+        for row in parquet_rows(path, ["audio"]):
+            blob, name = audio_blob(row)
+            uri = Path(name).stem
+            if uri not in wanted or len(items) >= count:
                 continue
-            target = root / "audio" / f"{uri}.wav"
-            target.parent.mkdir(parents=True, exist_ok=True)
-            with z.open(members[uri]) as src, target.open("wb") as dst:
-                shutil.copyfileobj(src, dst)
-            dur = au.duration(target)
+            samples = decode(blob)
+            dur = samples.size / au.SAMPLE_RATE
             if not min_s <= dur <= max_s:
-                target.unlink()
                 continue
+            au.save(root / "audio" / f"{uri}.wav", samples)
+            segs = labels[uri]
             write_rttm(root / "rttm" / f"{uri}.rttm", uri, segs)
             speakers = len({s.speaker for s in segs})
             items.append(Item(uri, f"audio/{uri}.wav", f"rttm/{uri}.rttm", speakers, dur))
             print(f"  {uri}: {dur / 60:.1f} мин, {speakers} спикера", file=sys.stderr)
+        path.unlink()
+    items.sort(key=lambda i: i.uri)
     write_manifest(root, items)
     (root / "selection.txt").write_text("".join(i.uri + "\n" for i in items), encoding="utf-8")
-    if not keep:
-        audio_zip.unlink()
-        labels_zip.unlink()
+    labels_zip.unlink()
     hours = sum(i.duration for i in items) / 3600
     print(f"VoxConverse: {len(items)} записей, {hours:.1f} ч → {root}", file=sys.stderr)
 
 
-def fetch_mtedx(work: Path, variant: str, keep: bool) -> None:
-    archive = download(MTEDX_URL.format(variant=variant), work / "raw" / f"mtedx_{variant}.tgz")
-    target = work / "raw" / "mtedx"
-    with tarfile.open(archive, "r|gz") as tar:
-        for member in tar:
-            if member.name.endswith("/txt/segments") or (
-                "/wav/" in member.name and member.name.endswith(".flac")
-            ):
-                tar.extract(member, target, filter="data")
-    if not keep:
-        archive.unlink()
-    talks = find_talks(target)
+def fetch_mtedx(work: Path, shards: int, min_talks: int) -> None:
+    """Сегменты выступлений из parquet → раскладка как у OpenSLR: `wav/<talk>.flac` (сегменты
+    на своих местах, между ними тишина) и `txt/segments`; дальше работает `build_ru`."""
+    raw = work / "raw"
+    pieces = raw / "mtedx-pieces"
+    target = raw / "mtedx" / "hf"
+    for shard in MTEDX_SHARDS[:shards]:
+        path = download(MTEDX_HF.format(shard=shard), raw / "mtedx-parquet" / Path(shard).name)
+        columns = ["audio", "talk_id", "segment_id", "start", "end"]
+        for row in parquet_rows(path, columns):
+            blob, _ = audio_blob(row)
+            talk = str(row["talk_id"])
+            start, end = float(str(row["start"])), float(str(row["end"]))
+            out = pieces / talk / f"{start:010.3f}_{end:010.3f}.flac"
+            out.parent.mkdir(parents=True, exist_ok=True)
+            sf.write(str(out), decode(blob), au.SAMPLE_RATE, format="FLAC")
+        path.unlink()
+        talks = sum(1 for _ in pieces.iterdir()) if pieces.exists() else 0
+        print(f"  {shard}: выступлений пока {talks}", file=sys.stderr)
+
+    lines = []
+    (target / "wav").mkdir(parents=True, exist_ok=True)
+    for talk_dir in sorted(pieces.iterdir()):
+        parts = sorted(talk_dir.glob("*.flac"))
+        spans = [tuple(float(x) for x in p.stem.split("_")) for p in parts]
+        length = int(max(e for _, e in spans) * au.SAMPLE_RATE) + au.SAMPLE_RATE
+        talk_audio = np.zeros(length, dtype=np.float32)
+        for (start, end), part in zip(spans, parts, strict=True):
+            clip = au.load(part)
+            at = int(start * au.SAMPLE_RATE)
+            talk_audio[at : at + clip.size] = clip[: length - at]
+            lines.append(f"{talk_dir.name}_{start:.2f} {talk_dir.name} {start:.2f} {end:.2f}")
+        sf.write(str(target / "wav" / f"{talk_dir.name}.flac"), talk_audio, au.SAMPLE_RATE)
+        for part in parts:
+            part.unlink()
+        talk_dir.rmdir()
+    (target / "txt").mkdir(parents=True, exist_ok=True)
+    (target / "txt" / "segments").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    talks = find_talks(raw / "mtedx")
     long_enough = [t for t in talks if sum(e - s for s, e in middle_segments(t.segments)) >= 300]
     print(
-        f"mTEDx {variant}: выступлений {len(talks)}, с речью ≥ 5 мин — {len(long_enough)}",
-        file=sys.stderr,
+        f"mTEDx ru: выступлений {len(talks)}, с речью ≥ 5 мин — {len(long_enough)}", file=sys.stderr
     )
+    if len(long_enough) < min_talks:
+        print(f"мало выступлений (< {min_talks}) — запустите с --shards больше", file=sys.stderr)
 
 
 def main(argv: Sequence[str] | None = None) -> None:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     p.add_argument("--work", type=Path, default=Path("work"))
-    p.add_argument("--keep-archives", action="store_true")
     sub = p.add_subparsers(dest="what", required=True)
     sub.add_parser("models")
     vox = sub.add_parser("voxconverse")
@@ -169,14 +209,15 @@ def main(argv: Sequence[str] | None = None) -> None:
     vox.add_argument("--min-seconds", type=float, default=180.0)
     vox.add_argument("--max-seconds", type=float, default=900.0)
     mt = sub.add_parser("mtedx")
-    mt.add_argument("--variant", choices=["ru-en", "ru"], default="ru-en")
+    mt.add_argument("--shards", type=int, default=5, help="сколько файлов parquet (по ~400 МБ)")
+    mt.add_argument("--min-talks", type=int, default=20)
     a = p.parse_args(argv)
     if a.what == "models":
         fetch_models(a.work)
     elif a.what == "voxconverse":
-        fetch_voxconverse(a.work, a.count, a.min_seconds, a.max_seconds, a.keep_archives)
+        fetch_voxconverse(a.work, a.count, a.min_seconds, a.max_seconds)
     else:
-        fetch_mtedx(a.work, a.variant, a.keep_archives)
+        fetch_mtedx(a.work, a.shards, a.min_talks)
 
 
 if __name__ == "__main__":
