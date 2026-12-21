@@ -44,7 +44,8 @@ def _vtt(result: TranscriptionResult) -> str:
     return "WEBVTT\n\n" + "\n".join(blocks)
 
 
-def _verbose(result: TranscriptionResult, include_words: bool) -> dict[str, object]:
+def verbose_body(result: TranscriptionResult, include_words: bool) -> dict[str, object]:
+    """Тело `verbose_json` (собственный API добавляет к нему разметку спикеров)."""
     body: dict[str, object] = {
         "task": "transcribe",
         "language": language_name(result.language),
@@ -67,7 +68,7 @@ def render(
         case "text":
             return PlainTextResponse(result.text)
         case "verbose_json":
-            return JSONResponse(_verbose(result, include_words))
+            return JSONResponse(verbose_body(result, include_words))
         case "srt":
             return PlainTextResponse(_srt(result))
         case "vtt":

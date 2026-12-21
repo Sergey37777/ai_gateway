@@ -1,4 +1,5 @@
-"""Реестр моделей: имя или алиас → `WhisperSpec` / `OllamaSpec`, валидация при старте."""
+"""Реестр моделей: имя или алиас → `WhisperSpec` / `OllamaSpec` / `DiarizationSpec`, валидация
+при старте."""
 
 from collections.abc import Mapping
 from pathlib import Path
@@ -7,7 +8,7 @@ from typing import Annotated, Literal, overload
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 
-from ai_gateway.errors import GatewayError
+from ai_gateway.errors import GatewayError, diarization_unavailable
 
 
 class WhisperSpec(BaseModel):
@@ -33,15 +34,45 @@ class OllamaSpec(BaseModel):
     model: str
 
 
-ModelSpec = Annotated[WhisperSpec | OllamaSpec, Field(discriminator="backend")]
-_SPEC_ADAPTER: TypeAdapter[WhisperSpec | OllamaSpec] = TypeAdapter(ModelSpec)
+class DiarizationSpec(BaseModel):
+    """Модель разметки спикеров (этап 7): sherpa-onnx — сегментация pyannote + эмбеддинги голоса.
 
-ModelKind = Literal["transcription", "chat"]
+    `segmentation`/`embedding` — имена файлов моделей из релизов k2-fsa/sherpa-onnx; бэкенд
+    скачивает их при первой загрузке. `threshold` — порог кластеризации, когда число спикеров
+    не задано.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    name: str
+    backend: Literal["sherpa-onnx"]
+    segmentation: str = "sherpa-onnx-pyannote-segmentation-3-0"
+    embedding: str = "nemo_en_titanet_large.onnx"
+    threshold: float = Field(default=0.5, gt=0.0, lt=2.0)
+    num_threads: int = Field(default=4, ge=1)
+    ttl: int = Field(ge=-1)
+    max_concurrency: int = Field(default=1, ge=1)
 
 
-def spec_kind(spec: WhisperSpec | OllamaSpec) -> ModelKind:
-    """Тип модели: whisper распознаёт речь, ollama — чат."""
-    return "transcription" if isinstance(spec, WhisperSpec) else "chat"
+AnySpec = WhisperSpec | OllamaSpec | DiarizationSpec
+# модели, веса которых шлюз грузит сам (ModelManager): Ollama ведёт свою память сама
+ManagedSpec = WhisperSpec | DiarizationSpec
+
+ModelSpec = Annotated[AnySpec, Field(discriminator="backend")]
+_SPEC_ADAPTER: TypeAdapter[AnySpec] = TypeAdapter(ModelSpec)
+
+ModelKind = Literal["transcription", "chat", "diarization"]
+# бэкенды моделей, которые грузит шлюз (им нужен TTL по умолчанию)
+_MANAGED_BACKENDS = frozenset({"whisper", "sherpa-onnx"})
+
+
+def spec_kind(spec: AnySpec) -> ModelKind:
+    """Тип модели: whisper распознаёт речь, ollama — чат, sherpa-onnx — разметка спикеров."""
+    if isinstance(spec, WhisperSpec):
+        return "transcription"
+    if isinstance(spec, DiarizationSpec):
+        return "diarization"
+    return "chat"
 
 
 class RegistryError(ValueError):
@@ -53,13 +84,15 @@ class ModelRegistry:
 
     def __init__(
         self,
-        specs: Mapping[str, WhisperSpec | OllamaSpec],
+        specs: Mapping[str, AnySpec],
         aliases: Mapping[str, str],
         default_transcription: str,
+        default_diarization: str | None = None,
     ) -> None:
         self._specs = dict(specs)
         self._aliases = dict(aliases)
         self._default_transcription = default_transcription
+        self._default_diarization = default_diarization
 
     @classmethod
     def from_dict(cls, data: Mapping[str, object], *, default_ttl: int) -> "ModelRegistry":
@@ -68,13 +101,14 @@ class ModelRegistry:
         if not isinstance(models, Mapping) or not models:
             raise RegistryError("В реестре нет моделей: секция 'models' пуста или отсутствует")
 
-        specs: dict[str, WhisperSpec | OllamaSpec] = {}
+        specs: dict[str, AnySpec] = {}
         for name, raw in models.items():
             if not isinstance(raw, Mapping):
                 raise RegistryError(f"Модель {name}: описание должно быть словарём")
             try:
                 # TTL по умолчанию относится только к моделям, которые шлюз сам грузит в VRAM
-                defaults = {"ttl": default_ttl} if raw.get("backend") == "whisper" else {}
+                managed = raw.get("backend") in _MANAGED_BACKENDS
+                defaults = {"ttl": default_ttl} if managed else {}
                 specs[str(name)] = _SPEC_ADAPTER.validate_python(
                     {**defaults, **raw, "name": str(name)}
                 )
@@ -102,7 +136,17 @@ class ModelRegistry:
                 f"default_transcription ссылается на модель {default}, которая не распознаёт речь"
             )
 
-        return cls(specs, aliases, default)
+        diarization = data.get("default_diarization")
+        if diarization is not None:
+            if not isinstance(diarization, str) or not diarization:
+                raise RegistryError("default_diarization должен быть именем модели")
+            diarization = aliases.get(diarization, diarization)
+            if not isinstance(specs.get(diarization), DiarizationSpec):
+                raise RegistryError(
+                    f"default_diarization ссылается на {diarization}, а это не модель разметки"
+                )
+
+        return cls(specs, aliases, default, diarization)
 
     @classmethod
     def from_file(cls, path: Path, *, default_ttl: int) -> "ModelRegistry":
@@ -120,13 +164,21 @@ class ModelRegistry:
         """Имя модели распознавания по умолчанию."""
         return self._default_transcription
 
+    @property
+    def default_diarization(self) -> str | None:
+        """Модель разметки спикеров по умолчанию; `None` — разметка не настроена."""
+        return self._default_diarization
+
     @overload
     def resolve(self, name: str | None, kind: Literal["transcription"]) -> WhisperSpec: ...
 
     @overload
     def resolve(self, name: str | None, kind: Literal["chat"]) -> OllamaSpec: ...
 
-    def resolve(self, name: str | None, kind: ModelKind) -> WhisperSpec | OllamaSpec:
+    @overload
+    def resolve(self, name: str | None, kind: Literal["diarization"]) -> DiarizationSpec: ...
+
+    def resolve(self, name: str | None, kind: ModelKind) -> AnySpec:
         """Имя или алиас → спецификация нужного типа.
 
         Пустое имя: для распознавания — модель по умолчанию, для чата — 400.
@@ -134,7 +186,10 @@ class ModelRegistry:
         """
         if not name and kind == "chat":
             raise GatewayError(400, "invalid_request_error", "Не указана модель", param="model")
-        key = name or self._default_transcription
+        if not name and kind == "diarization" and self._default_diarization is None:
+            raise diarization_unavailable()
+        default = self._default_diarization if kind == "diarization" else None
+        key = name or default or self._default_transcription
         key = self._aliases.get(key, key)
         spec = self._specs.get(key)
         if spec is None:
@@ -148,9 +203,13 @@ class ModelRegistry:
             )
         return spec
 
-    def specs(self) -> list[WhisperSpec | OllamaSpec]:
+    def specs(self) -> list[AnySpec]:
         """Все модели реестра (без алиасов)."""
         return list(self._specs.values())
+
+    def managed_specs(self) -> list[ManagedSpec]:
+        """Модели, веса которых держит в памяти `ModelManager`: распознавание и разметка."""
+        return [s for s in self._specs.values() if isinstance(s, WhisperSpec | DiarizationSpec)]
 
     def whisper_specs(self) -> list[WhisperSpec]:
         """Только модели распознавания речи — их держит в VRAM `ModelManager`."""

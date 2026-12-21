@@ -16,6 +16,7 @@ dependencies = [
     "pydantic-settings>=2.16.2",
     "python-multipart>=0.0.33",
     "pyyaml>=6.0.3",
+    "sherpa-onnx>=2.0",
     "sqlalchemy[asyncio]>=2.1.8",
     "uvicorn[standard]>=0.54.0",
 ]
@@ -67,7 +68,7 @@ mypy_path = "src"
 plugins = ["pydantic.mypy"]
 
 [[tool.mypy.overrides]]
-module = ["faster_whisper.*", "ctranslate2.*", "av.*"]
+module = ["faster_whisper.*", "ctranslate2.*", "av.*", "sherpa_onnx.*"]
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]

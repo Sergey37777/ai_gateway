@@ -43,6 +43,16 @@ class TranscriptionRow(Base):
             "created_at",
             postgresql_where="status = 'queued'",
         ),
+        CheckConstraint(
+            "diarization_status IS NULL "
+            "OR diarization_status IN ('queued', 'running', 'done', 'failed')",
+            name="ck_transcriptions_diarization_status",
+        ),
+        Index(
+            "ix_transcriptions_diarization_queued",
+            "diarization_requested_at",
+            postgresql_where="diarization_status = 'queued'",
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
@@ -65,6 +75,12 @@ class TranscriptionRow(Base):
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     search: Mapped[str] = mapped_column(TSVECTOR, Computed(SEARCH_EXPRESSION, persisted=True))
+    # разметка спикеров (этап 7): вторая очередь; {num_speakers} — запрошенные параметры
+    diarization_status: Mapped[str | None] = mapped_column(Text)
+    diarization_error: Mapped[str | None] = mapped_column(Text)
+    diarization_options: Mapped[dict[str, object] | None] = mapped_column(JSONB)
+    diarization_requested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    diarization_speakers: Mapped[int | None] = mapped_column(Integer)
 
 
 class TranscriptionResultRow(Base):
@@ -79,6 +95,8 @@ class TranscriptionResultRow(Base):
     )
     segments: Mapped[list[dict[str, object]]] = mapped_column(JSONB)
     words: Mapped[list[dict[str, object]] | None] = mapped_column(JSONB)
+    # {model, turns: [{start, end, speaker}], names: {метка: имя}} — этап 7
+    speakers: Mapped[dict[str, object] | None] = mapped_column(JSONB)
 
 
 CONVERSATION_SEARCH = "to_tsvector('russian'::regconfig, title)"

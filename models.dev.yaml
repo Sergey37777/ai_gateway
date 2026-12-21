@@ -17,3 +17,10 @@ models:
   qwen2.5vl-3b:
     backend: ollama
     model: "qwen2.5vl:3b"
+  # разметка спикеров на CPU (этап 7): небольшая модель голоса, файлы скачиваются в data/models
+  speakers:
+    backend: sherpa-onnx
+    embedding: wespeaker_en_voxceleb_resnet34_LM.onnx
+    threshold: 0.5
+    ttl: 120
+default_diarization: speakers

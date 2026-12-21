@@ -95,6 +95,17 @@ def invalid_state(message: str) -> GatewayError:
     return GatewayError(409, "invalid_state", message)
 
 
+def diarization_unavailable() -> GatewayError:
+    """400: разметка спикеров не настроена (в реестре нет `default_diarization`)."""
+    return GatewayError(
+        400, "diarization_unavailable", "Разметка спикеров не настроена", param="diarize"
+    )
+
+
+def audio_not_found() -> GatewayError:
+    return GatewayError(409, "audio_not_found", "Аудио для этой записи нет")
+
+
 def transcription_cancelled() -> GatewayError:
     """409 клиенту синхронного запроса, если его распознавание отменили (из UI)."""
     return GatewayError(409, "transcription_cancelled", "Распознавание отменено")

@@ -67,6 +67,22 @@ class TranscriptionHooks:
     should_stop: Callable[[], bool]
 
 
+@dataclass(frozen=True, slots=True)
+class SpeakerTurn:
+    """Реплика спикера (секунды); `speaker` — номер кластера движка, 0..n-1."""
+
+    start: float
+    end: float
+    speaker: int
+
+
+@dataclass(frozen=True, slots=True)
+class DiarizationOptions:
+    """Число спикеров, если известно; `None` — движок определяет сам (порог кластеризации)."""
+
+    num_speakers: int | None = None
+
+
 class TranscriptionCancelled(Exception):
     """Распознавание остановлено по `should_stop` между сегментами."""
 
@@ -99,6 +115,20 @@ class TranscriptionBackend(LoadableBackend, Protocol):
         hooks: TranscriptionHooks | None = None,
     ) -> TranscriptionResult:
         """Блокирующее распознавание файла; `hooks` — ход и остановка между сегментами."""
+        ...
+
+
+@runtime_checkable
+class DiarizationBackend(LoadableBackend, Protocol):
+    """Бэкенд разметки спикеров: кто где говорит."""
+
+    def diarize(
+        self,
+        audio_path: Path,
+        options: DiarizationOptions,
+        hooks: TranscriptionHooks | None = None,
+    ) -> list[SpeakerTurn]:
+        """Блокирующая разметка файла; `hooks` — ход 0..1 и остановка (`TranscriptionCancelled`)."""
         ...
 
 

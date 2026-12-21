@@ -17,6 +17,8 @@ from loguru import logger
 from starlette.datastructures import UploadFile
 
 from ai_gateway.backends.base import (
+    DiarizationBackend,
+    DiarizationOptions,
     TranscriptionBackend,
     TranscriptionCancelled,
     TranscriptionHooks,
@@ -24,8 +26,16 @@ from ai_gateway.backends.base import (
     TranscriptionResult,
 )
 from ai_gateway.backends.opus import encode_opus
+from ai_gateway.diarization import (
+    DIARIZATION_ACTIVE,
+    Speakers,
+    apply_names,
+    label_turns,
+)
 from ai_gateway.errors import (
     GatewayError,
+    audio_not_found,
+    diarization_unavailable,
     internal_error,
     invalid_state,
     model_unavailable,
@@ -109,7 +119,9 @@ class TranscriptionService:
         *,
         max_upload_mb: int,
         encode: Callable[[Path, Path], int] = encode_opus,
+        diarization_model: str | None = None,
     ) -> None:
+        self._diarization_model = diarization_model
         self._store = store
         self._manager = manager
         self._files = files
@@ -134,6 +146,7 @@ class TranscriptionService:
         title: str | None,
         source: Source,
         status: str,
+        diarization: DiarizationOptions | None = None,
     ) -> TranscriptionRecord:
         tid = uuid.uuid4()
         filename = upload.filename or "audio"
@@ -149,6 +162,7 @@ class TranscriptionService:
                     filename=filename,
                     params=params,
                     upload_path=rel,
+                    diarization=diarization,
                 )
             )
         except BaseException:
@@ -162,9 +176,17 @@ class TranscriptionService:
         *,
         title: str | None,
         source: Source = "ui",
+        diarization: DiarizationOptions | None = None,
     ) -> TranscriptionRecord:
-        """Фоновое распознавание: запись `queued`, воркер возьмёт её в свою очередь."""
-        record = await self._accept(upload, params, title=title, source=source, status="queued")
+        """Фоновое распознавание: запись `queued`, воркер возьмёт её в свою очередь.
+
+        `diarization` — разметка спикеров сразу после распознавания (тем же воркером).
+        """
+        if diarization is not None and self._diarization_model is None:
+            raise diarization_unavailable()
+        record = await self._accept(
+            upload, params, title=title, source=source, status="queued", diarization=diarization
+        )
         self.wake()
         return record
 
@@ -273,6 +295,121 @@ class TranscriptionService:
         )
         return result
 
+    # --- разметка спикеров ----------------------------------------------------------------
+
+    @property
+    def diarization_model(self) -> str | None:
+        return self._diarization_model
+
+    async def execute_diarization(self, record: TranscriptionRecord) -> Speakers | None:
+        """Размечает готовую запись (разметка `running`); итог — в хранилище."""
+        state = RunState()
+        self._runs[record.id] = state
+        try:
+            return await self._diarize(record, state)
+        finally:
+            self._runs.pop(record.id, None)
+            state.done.set()
+
+    async def _diarize(self, record: TranscriptionRecord, state: RunState) -> Speakers | None:
+        model = self._diarization_model
+        if model is None:
+            await self._store.fail_diarization(record.id, "Разметка спикеров не настроена")
+            return None
+        path = None if record.audio_path is None else self._files.resolve(record.audio_path)
+        if path is None or not path.exists():
+            await self._store.fail_diarization(record.id, "Аудио для этой записи нет")
+            return None
+        num = record.diarization.num_speakers if record.diarization is not None else None
+        options = DiarizationOptions(num_speakers=num)
+
+        def on_progress(fraction: float) -> None:
+            state.progress = fraction
+
+        hooks = TranscriptionHooks(on_progress=on_progress, should_stop=state.stop.is_set)
+        try:
+            async with self._manager.acquire(model) as backend:
+                if state.stop.is_set():
+                    raise TranscriptionCancelled
+                if not isinstance(backend, DiarizationBackend):
+                    raise GatewayError(
+                        500, "internal_error", f"Модель '{model}' не размечает спикеров"
+                    )
+                turns = await run_blocking(backend.diarize, path, options, hooks)
+        except TranscriptionCancelled:
+            await self._store.cancel_diarization(record.id)
+            return None
+        except GatewayError as exc:
+            await self._store.fail_diarization(record.id, exc.message)
+            return None
+        except RuntimeError as exc:
+            message = (
+                f"Модели {model} не хватило памяти"
+                if _is_gpu_oom(exc)
+                else "Внутренняя ошибка разметки"
+            )
+            if not _is_gpu_oom(exc):
+                logger.exception("Ошибка разметки {}", record.id)
+            await self._store.fail_diarization(record.id, message)
+            return None
+        except Exception:
+            logger.exception("Ошибка разметки {}", record.id)
+            await self._store.fail_diarization(record.id, "Внутренняя ошибка разметки")
+            return None
+
+        speakers = Speakers(model=model, turns=label_turns(turns))
+        await self._store.finish_diarization(record.id, speakers)
+        logger.info(
+            "Размечено: модель={}, спикеров={}, запись={}", model, len(speakers.labels), record.id
+        )
+        return speakers
+
+    async def request_diarization(
+        self, tid: uuid.UUID, options: DiarizationOptions
+    ) -> TranscriptionRecord:
+        """Разметка (или повторная разметка) готовой записи — в очередь воркера."""
+        if self._diarization_model is None:
+            raise diarization_unavailable()
+        record = await self._get(tid)
+        if record.status != "done":
+            raise invalid_state("Разметить можно только готовое распознавание")
+        if record.audio_path is None:
+            raise audio_not_found()
+        queued = await self._store.request_diarization(tid, options)
+        if queued is None:
+            raise invalid_state("Разметка уже в очереди или идёт")
+        self.wake()
+        return queued
+
+    async def rename_speakers(self, tid: uuid.UUID, names: dict[str, str]) -> Speakers:
+        await self._get(tid)
+        speakers = await self._store.get_speakers(tid)
+        if speakers is None:
+            raise invalid_state("У записи нет разметки спикеров")
+        try:
+            renamed = apply_names(speakers, names)
+        except KeyError as exc:
+            raise GatewayError(
+                400, "speaker_not_found", f"Нет спикера '{exc.args[0]}'", param="names"
+            ) from exc
+        if not await self._store.save_speakers(tid, renamed):
+            raise invalid_state("У записи нет разметки спикеров")
+        return renamed
+
+    async def clear_speakers(self, tid: uuid.UUID) -> None:
+        await self._get(tid)
+        if not await self._store.clear_speakers(tid):
+            raise invalid_state("Разметка ещё идёт — сначала отмените её")
+
+    def diarization_progress(self, record: TranscriptionRecord) -> float | None:
+        d = record.diarization
+        if d is None or d.status not in DIARIZATION_ACTIVE or record.status != "done":
+            return None
+        if d.status == "queued":
+            return 0.0
+        state = self._runs.get(record.id)
+        return 0.0 if state is None else state.progress
+
     # --- управление ----------------------------------------------------------------------
 
     async def _get(self, tid: uuid.UUID) -> TranscriptionRecord:
@@ -282,8 +419,18 @@ class TranscriptionService:
         return record
 
     async def cancel(self, tid: uuid.UUID) -> TranscriptionRecord:
-        """`queued` — отменяется сразу; `running` — флаг остановки, статус выставит execute."""
+        """`queued` — отменяется сразу; `running` — флаг остановки, статус выставит execute.
+
+        У готовой записи отменяется её разметка спикеров (по тем же правилам)."""
         record = await self._get(tid)
+        d = record.diarization
+        if record.status == "done" and d is not None and d.status in DIARIZATION_ACTIVE:
+            state = self._runs.get(tid)
+            if d.status == "queued" or state is None:
+                await self._store.cancel_diarization(tid)
+                return await self._get(tid)
+            state.stop.set()
+            return record
         if record.status == "queued":
             await self._store.cancel(tid)
             return await self._get(tid)
@@ -355,7 +502,8 @@ class TranscriptionService:
 
 
 class Worker:
-    """Фоновая задача lifespan: берёт `queued` по одной (FIFO) и исполняет."""
+    """Фоновая задача lifespan: берёт работу по одной (FIFO по двум очередям) и исполняет —
+    распознавание или разметку спикеров; GPU-задачи никогда не идут параллельно."""
 
     def __init__(
         self,
@@ -373,16 +521,19 @@ class Worker:
     async def run(self) -> None:
         while True:
             try:
-                record = await self._store.claim_next()
+                claim = await self._store.claim_work()
             except Exception:
                 logger.exception("Воркер: не удалось взять задачу из очереди")
                 await asyncio.sleep(self._error_pause)
                 continue
-            if record is None:
+            if claim is None:
                 await self._service.wait_for_work(self._idle_timeout)
                 continue
             try:
-                await self._service.execute(record)
+                if claim.kind == "diarization":
+                    await self._service.execute_diarization(claim.record)
+                else:
+                    await self._service.execute(claim.record)
             except Exception:
                 # например, БД пропала на finish: запись останется running до рестарта
-                logger.exception("Воркер: ошибка исполнения {}", record.id)
+                logger.exception("Воркер: ошибка исполнения {}", claim.record.id)

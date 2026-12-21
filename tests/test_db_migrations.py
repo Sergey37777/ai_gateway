@@ -247,3 +247,35 @@ async def test_downgrade_0003_drops_import_columns(pg_engine, postgres_url):
     assert "search" in await _columns(pg_engine, "conversation_messages")
     await asyncio.to_thread(migrate, postgres_url)
     assert {"import_source", "import_id"} <= await _columns(pg_engine, "conversations")
+
+
+DIARIZATION_COLUMNS = {
+    "diarization_status",
+    "diarization_error",
+    "diarization_options",
+    "diarization_requested_at",
+    "diarization_speakers",
+}
+
+
+async def test_diarization_columns_and_check(pg_engine):
+    assert DIARIZATION_COLUMNS <= await _columns(pg_engine, "transcriptions")
+    assert "speakers" in await _columns(pg_engine, "transcription_results")
+    insert = text(
+        "INSERT INTO transcriptions (id, status, source, title, filename, model, options, "
+        "diarization_status) VALUES (:id, 'done', 'ui', 'x', 'a.wav', 'm', '{}', :status)"
+    )
+    async with pg_engine.begin() as connection:
+        await connection.execute(insert, {"id": uuid.uuid4(), "status": "queued"})
+        await connection.execute(insert, {"id": uuid.uuid4(), "status": None})
+    with pytest.raises(IntegrityError):
+        async with pg_engine.begin() as connection:
+            await connection.execute(insert, {"id": uuid.uuid4(), "status": "cancelled"})
+
+
+async def test_downgrade_0004_drops_diarization(pg_engine, postgres_url):
+    await asyncio.to_thread(downgrade, postgres_url, "0004")
+    assert not DIARIZATION_COLUMNS & await _columns(pg_engine, "transcriptions")
+    assert "speakers" not in await _columns(pg_engine, "transcription_results")
+    await asyncio.to_thread(migrate, postgres_url)
+    assert DIARIZATION_COLUMNS <= await _columns(pg_engine, "transcriptions")

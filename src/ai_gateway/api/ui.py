@@ -23,6 +23,8 @@ async def ui_config(
         # сам ключ не отдаётся: UI лишь узнаёт, что его надо спросить
         "auth_required": bool(settings.api_key),
         "default_transcription": registry.default_transcription,
+        # этап 7: null — разметка спикеров не настроена, UI её не предлагает
+        "default_diarization": registry.default_diarization,
         # только реальные модели: алиасы нужны клиентам с захардкоженными именами
         "models": [{"id": s.name, "kind": spec_kind(s)} for s in registry.specs()],
         "languages": [{"code": code, "name": name} for code, name in LANGUAGES.items()],

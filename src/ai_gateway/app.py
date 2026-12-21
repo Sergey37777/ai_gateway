@@ -249,9 +249,12 @@ def create_app(
         reg: ModelRegistry = app.state.registry or ModelRegistry.from_file(
             settings.models_file, default_ttl=settings.default_ttl
         )
+        models_dir = str(settings.data_dir / "models")
         mgr: ModelManager = app.state.manager or ModelManager(
-            reg.whisper_specs(),
-            lambda spec: build_backend(spec, device=device, compute_type=compute_type),
+            reg.managed_specs(),
+            lambda spec: build_backend(
+                spec, device=device, compute_type=compute_type, models_dir=models_dir
+            ),
         )
         app.state.registry, app.state.manager = reg, mgr
         # закрываем только созданный здесь бэкенд; внедрённый принадлежит вызывающему
@@ -278,7 +281,13 @@ def create_app(
         app.state.documents = docs
         files = DataDir(settings.data_dir)
         files.ensure()
-        service = TranscriptionService(jobs_store, mgr, files, max_upload_mb=settings.max_upload_mb)
+        service = TranscriptionService(
+            jobs_store,
+            mgr,
+            files,
+            max_upload_mb=settings.max_upload_mb,
+            diarization_model=reg.default_diarization,
+        )
         app.state.store, app.state.service = jobs_store, service
         await service.recover()
 

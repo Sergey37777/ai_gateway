@@ -11,13 +11,21 @@ from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from typing import Literal, Protocol, TypeGuard, get_args
 
-from sqlalchemy import cast, delete, func, literal, select, text, tuple_, update
+from sqlalchemy import case, cast, delete, func, literal, or_, select, text, tuple_, update
 from sqlalchemy.dialects.postgresql import REGCONFIG
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from ai_gateway.backends.base import Segment, TranscriptionResult, Word
+from ai_gateway.backends.base import DiarizationOptions, Segment, TranscriptionResult, Word
 from ai_gateway.db.models import TranscriptionResultRow, TranscriptionRow
 from ai_gateway.db.session import SNIPPET_OPTIONS, decode_position, encode_position, session_scope
+from ai_gateway.diarization import (
+    DIARIZATION_ACTIVE,
+    Diarization,
+    Speakers,
+    is_diarization_status,
+    speakers_from_json,
+    speakers_json,
+)
 
 Status = Literal["queued", "running", "done", "failed", "cancelled"]
 Source = Literal["ui", "api"]
@@ -51,6 +59,8 @@ class NewTranscription:
     filename: str
     params: TranscriptionParams
     upload_path: str
+    # разметка спикеров сразу после распознавания (галочка при загрузке)
+    diarization: DiarizationOptions | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -74,6 +84,18 @@ class TranscriptionRecord:
     created_at: datetime
     started_at: datetime | None
     finished_at: datetime | None
+    diarization: Diarization | None = None
+
+
+ClaimKind = Literal["transcription", "diarization"]
+
+
+@dataclass(frozen=True, slots=True)
+class Claim:
+    """Работа для воркера: распознавание или разметка спикеров готовой записи."""
+
+    kind: ClaimKind
+    record: TranscriptionRecord
 
 
 @dataclass(frozen=True, slots=True)
@@ -139,6 +161,18 @@ class TranscriptionStore(Protocol):
     async def rename(self, tid: uuid.UUID, title: str) -> TranscriptionRecord | None: ...
     async def delete(self, tid: uuid.UUID) -> TranscriptionRecord | None: ...
     async def queue_position(self, tid: uuid.UUID) -> int | None: ...
+    # разметка спикеров (этап 7)
+    async def claim_diarization(self) -> TranscriptionRecord | None: ...
+    async def claim_work(self) -> Claim | None: ...
+    async def request_diarization(
+        self, tid: uuid.UUID, options: DiarizationOptions
+    ) -> TranscriptionRecord | None: ...
+    async def finish_diarization(self, tid: uuid.UUID, speakers: Speakers) -> None: ...
+    async def fail_diarization(self, tid: uuid.UUID, message: str) -> None: ...
+    async def cancel_diarization(self, tid: uuid.UUID) -> None: ...
+    async def get_speakers(self, tid: uuid.UUID) -> Speakers | None: ...
+    async def save_speakers(self, tid: uuid.UUID, speakers: Speakers) -> bool: ...
+    async def clear_speakers(self, tid: uuid.UUID) -> bool: ...
     async def counts(self) -> dict[Status, int]: ...
     async def file_paths(self) -> set[str]: ...
     async def ping(self) -> bool: ...
@@ -200,6 +234,31 @@ def word_from_json(data: dict[str, object]) -> Word:
     )
 
 
+def diarization_options_json(options: DiarizationOptions) -> dict[str, object]:
+    return {"num_speakers": options.num_speakers}
+
+
+def diarization_options_from_json(data: dict[str, object] | None) -> DiarizationOptions:
+    value = (data or {}).get("num_speakers")
+    return DiarizationOptions(
+        num_speakers=value if isinstance(value, int) and not isinstance(value, bool) else None
+    )
+
+
+def _diarization(row: TranscriptionRow) -> Diarization | None:
+    status = row.diarization_status
+    if status is None:
+        return None
+    if not is_diarization_status(status):
+        raise ValueError(f"Некорректный статус разметки {row.id}: {status}")
+    return Diarization(
+        status=status,
+        error=row.diarization_error,
+        num_speakers=diarization_options_from_json(row.diarization_options).num_speakers,
+        speakers=row.diarization_speakers,
+    )
+
+
 def _record(row: TranscriptionRow) -> TranscriptionRecord:
     status, source = row.status, row.source
     if not is_status(status) or source not in ("ui", "api"):
@@ -222,6 +281,7 @@ def _record(row: TranscriptionRow) -> TranscriptionRecord:
         created_at=row.created_at,
         started_at=row.started_at,
         finished_at=row.finished_at,
+        diarization=_diarization(row),
     )
 
 
@@ -250,6 +310,11 @@ class SqlTranscriptionStore:
                 upload_path=new.upload_path,
                 started_at=datetime.now(UTC) if new.status == "running" else None,
             )
+            if new.diarization is not None:
+                # в очередь сразу за своим распознаванием: время запроса = время создания
+                row.diarization_status = "queued"
+                row.diarization_options = diarization_options_json(new.diarization)
+                row.diarization_requested_at = func.now()
             session.add(row)
             await session.flush()
             await session.refresh(row)
@@ -428,6 +493,7 @@ class SqlTranscriptionStore:
             return None if row is None else _record(row)
 
     async def requeue_running(self) -> int:
+        """Старт: прерванные рестартом распознавания и разметки — обратно в очередь."""
         async with self._session() as session:
             result = await session.execute(
                 update(TranscriptionRow)
@@ -435,7 +501,13 @@ class SqlTranscriptionStore:
                 .values(status="queued", started_at=None)
                 .returning(TranscriptionRow.id)
             )
-            return len(result.all())
+            diarizations = await session.execute(
+                update(TranscriptionRow)
+                .where(TranscriptionRow.diarization_status == "running")
+                .values(diarization_status="queued")
+                .returning(TranscriptionRow.id)
+            )
+            return len(result.all()) + len(diarizations.all())
 
     async def rename(self, tid: uuid.UUID, title: str) -> TranscriptionRecord | None:
         async with self._session() as session:
@@ -475,6 +547,190 @@ class SqlTranscriptionStore:
                 )
             )
             return 1 + (ahead or 0)
+
+    # --- разметка спикеров -------------------------------------------------------------
+
+    async def claim_diarization(self) -> TranscriptionRecord | None:
+        oldest = (
+            select(TranscriptionRow.id)
+            .where(
+                TranscriptionRow.status == "done",
+                TranscriptionRow.diarization_status == "queued",
+            )
+            .order_by(TranscriptionRow.diarization_requested_at, TranscriptionRow.id)
+            .limit(1)
+            .with_for_update(skip_locked=True)
+            .scalar_subquery()
+        )
+        async with self._session() as session:
+            row = (
+                await session.execute(
+                    update(TranscriptionRow)
+                    .where(TranscriptionRow.id == oldest)
+                    .values(diarization_status="running", diarization_error=None)
+                    .returning(TranscriptionRow)
+                )
+            ).scalar_one_or_none()
+            return None if row is None else _record(row)
+
+    async def claim_work(self) -> Claim | None:
+        """Самая ранняя работа из двух очередей: распознавание (по `created_at`) или разметка
+        готовой записи (по времени запроса)."""
+        async with self._session() as session:
+            transcription = await session.scalar(
+                select(func.min(TranscriptionRow.created_at)).where(
+                    TranscriptionRow.status == "queued"
+                )
+            )
+            diarization = await session.scalar(
+                select(func.min(TranscriptionRow.diarization_requested_at)).where(
+                    TranscriptionRow.status == "done",
+                    TranscriptionRow.diarization_status == "queued",
+                )
+            )
+        if diarization is not None and (transcription is None or diarization <= transcription):
+            record = await self.claim_diarization()
+            if record is not None:
+                return Claim("diarization", record)
+        record = await self.claim_next()
+        return None if record is None else Claim("transcription", record)
+
+    async def request_diarization(
+        self, tid: uuid.UUID, options: DiarizationOptions
+    ) -> TranscriptionRecord | None:
+        """Разметка готовой записи; уже идущая или стоящая в очереди — `None`."""
+        async with self._session() as session:
+            row = (
+                await session.execute(
+                    update(TranscriptionRow)
+                    .where(
+                        TranscriptionRow.id == tid,
+                        TranscriptionRow.status == "done",
+                        or_(
+                            TranscriptionRow.diarization_status.is_(None),
+                            TranscriptionRow.diarization_status.not_in(DIARIZATION_ACTIVE),
+                        ),
+                    )
+                    .values(
+                        diarization_status="queued",
+                        diarization_error=None,
+                        diarization_options=diarization_options_json(options),
+                        diarization_requested_at=func.now(),
+                    )
+                    .returning(TranscriptionRow)
+                )
+            ).scalar_one_or_none()
+            return None if row is None else _record(row)
+
+    async def finish_diarization(self, tid: uuid.UUID, speakers: Speakers) -> None:
+        async with self._session() as session:
+            updated = await session.execute(
+                update(TranscriptionRow)
+                .where(
+                    TranscriptionRow.id == tid,
+                    TranscriptionRow.diarization_status == "running",
+                )
+                .values(
+                    diarization_status="done",
+                    diarization_error=None,
+                    diarization_speakers=len(speakers.labels),
+                )
+                .returning(TranscriptionRow.id)
+            )
+            if updated.scalar_one_or_none() is None:
+                return
+            await session.execute(
+                update(TranscriptionResultRow)
+                .where(TranscriptionResultRow.transcription_id == tid)
+                .values(speakers=speakers_json(speakers))
+            )
+
+    async def fail_diarization(self, tid: uuid.UUID, message: str) -> None:
+        async with self._session() as session:
+            await session.execute(
+                update(TranscriptionRow)
+                .where(
+                    TranscriptionRow.id == tid,
+                    TranscriptionRow.diarization_status.in_(DIARIZATION_ACTIVE),
+                )
+                .values(diarization_status="failed", diarization_error=message)
+            )
+
+    async def cancel_diarization(self, tid: uuid.UUID) -> None:
+        """Снятие разметки: прежняя разметка остаётся (`done`), иначе статуса нет."""
+        has_speakers = (
+            select(TranscriptionResultRow.transcription_id)
+            .where(
+                TranscriptionResultRow.transcription_id == tid,
+                TranscriptionResultRow.speakers.is_not(None),
+            )
+            .exists()
+        )
+        async with self._session() as session:
+            await session.execute(
+                update(TranscriptionRow)
+                .where(
+                    TranscriptionRow.id == tid,
+                    TranscriptionRow.diarization_status.in_(DIARIZATION_ACTIVE),
+                )
+                .values(
+                    diarization_status=case((has_speakers, "done"), else_=None),
+                    diarization_error=None,
+                )
+            )
+
+    async def get_speakers(self, tid: uuid.UUID) -> Speakers | None:
+        async with self._session() as session:
+            data = await session.scalar(
+                select(TranscriptionResultRow.speakers).where(
+                    TranscriptionResultRow.transcription_id == tid
+                )
+            )
+            return None if data is None else speakers_from_json(data)
+
+    async def save_speakers(self, tid: uuid.UUID, speakers: Speakers) -> bool:
+        """Перезапись разметки (имена спикеров); записи без разметки — `False`."""
+        async with self._session() as session:
+            updated = await session.execute(
+                update(TranscriptionResultRow)
+                .where(
+                    TranscriptionResultRow.transcription_id == tid,
+                    TranscriptionResultRow.speakers.is_not(None),
+                )
+                .values(speakers=speakers_json(speakers))
+                .returning(TranscriptionResultRow.transcription_id)
+            )
+            return updated.scalar_one_or_none() is not None
+
+    async def clear_speakers(self, tid: uuid.UUID) -> bool:
+        """Убирает разметку; во время разметки — `False`."""
+        async with self._session() as session:
+            updated = await session.execute(
+                update(TranscriptionRow)
+                .where(
+                    TranscriptionRow.id == tid,
+                    or_(
+                        TranscriptionRow.diarization_status.is_(None),
+                        TranscriptionRow.diarization_status.not_in(DIARIZATION_ACTIVE),
+                    ),
+                )
+                .values(
+                    diarization_status=None,
+                    diarization_error=None,
+                    diarization_speakers=None,
+                    diarization_options=None,
+                    diarization_requested_at=None,
+                )
+                .returning(TranscriptionRow.id)
+            )
+            if updated.scalar_one_or_none() is None:
+                return False
+            await session.execute(
+                update(TranscriptionResultRow)
+                .where(TranscriptionResultRow.transcription_id == tid)
+                .values(speakers=None)
+            )
+            return True
 
     async def counts(self) -> dict[Status, int]:
         async with self._session() as session:

@@ -1,11 +1,7 @@
-"""Бэкенды моделей и фабрика по полю `WhisperSpec.backend`."""
-
-from collections.abc import Callable
+"""Бэкенды моделей и фабрика по полю `backend` спецификации из реестра."""
 
 from ai_gateway.backends.base import LoadableBackend
-from ai_gateway.registry import WhisperSpec
-
-BackendFactory = Callable[[WhisperSpec, str, str], LoadableBackend]
+from ai_gateway.registry import DiarizationSpec, ManagedSpec, WhisperSpec
 
 
 def _whisper(spec: WhisperSpec, device: str, compute_type: str) -> LoadableBackend:
@@ -18,9 +14,19 @@ def _whisper(spec: WhisperSpec, device: str, compute_type: str) -> LoadableBacke
     return backend
 
 
-_FACTORIES: dict[str, BackendFactory] = {"whisper": _whisper}
+def _sherpa(spec: DiarizationSpec, models_dir: str) -> LoadableBackend:
+    from pathlib import Path
+
+    from ai_gateway.backends.sherpa import SherpaDiarizationBackend
+
+    backend: LoadableBackend = SherpaDiarizationBackend(spec, Path(models_dir))
+    return backend
 
 
-def build_backend(spec: WhisperSpec, *, device: str, compute_type: str) -> LoadableBackend:
+def build_backend(
+    spec: ManagedSpec, *, device: str, compute_type: str, models_dir: str = "data/models"
+) -> LoadableBackend:
     """Создаёт (не загружая веса) бэкенд для модели из реестра."""
-    return _FACTORIES[spec.backend](spec, device, compute_type)
+    if isinstance(spec, WhisperSpec):
+        return _whisper(spec, device, compute_type)
+    return _sherpa(spec, models_dir)

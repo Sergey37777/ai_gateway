@@ -12,8 +12,10 @@ from typing import Any
 import httpx
 
 from ai_gateway.backends.base import (
+    DiarizationOptions,
     JsonObject,
     Segment,
+    SpeakerTurn,
     TranscriptionCancelled,
     TranscriptionHooks,
     TranscriptionOptions,
@@ -31,6 +33,7 @@ from ai_gateway.conversations import (
 from ai_gateway.conversations import ListItem as ConversationListItem
 from ai_gateway.conversations import ListQuery as ConversationListQuery
 from ai_gateway.conversations import Page as ConversationPage
+from ai_gateway.diarization import DIARIZATION_ACTIVE, Diarization, Speakers
 from ai_gateway.documents import (
     Document,
     DocumentFormat,
@@ -47,8 +50,9 @@ from ai_gateway.errors import (
     document_conflict,
     document_not_found,
 )
-from ai_gateway.registry import WhisperSpec
+from ai_gateway.registry import DiarizationSpec, WhisperSpec
 from ai_gateway.store import (
+    Claim,
     Cursor,
     ListItem,
     ListQuery,
@@ -162,6 +166,67 @@ class FakeTranscriptionBackend:
         return self.result
 
 
+class FakeDiarizer:
+    """Бэкенд разметки: отдаёт заданные реплики; ворота и ошибки — как у распознавания."""
+
+    def __init__(
+        self,
+        turns: list[SpeakerTurn] | None = None,
+        *,
+        error: Exception | None = None,
+        gate: threading.Event | None = None,
+        progress_steps: list[float] | None = None,
+    ) -> None:
+        self.turns = (
+            turns if turns is not None else [SpeakerTurn(0.0, 0.5, 7), SpeakerTurn(0.5, 1.0, 3)]
+        )
+        self.error = error
+        self.gate = gate
+        self.progress_steps = progress_steps or []
+        self.calls = 0
+        self.started = threading.Event()
+        self.last_options: DiarizationOptions | None = None
+        self.last_audio_path: Path | None = None
+        self._loaded = False
+
+    @property
+    def loaded(self) -> bool:
+        return self._loaded
+
+    def load(self) -> None:
+        self._loaded = True
+
+    def unload(self) -> None:
+        self._loaded = False
+
+    def diarize(
+        self,
+        audio_path: Path,
+        options: DiarizationOptions,
+        hooks: TranscriptionHooks | None = None,
+    ) -> list[SpeakerTurn]:
+        self.calls += 1
+        self.last_audio_path = audio_path
+        self.last_options = options
+        self.started.set()
+        if hooks is not None:
+            for step in self.progress_steps:
+                hooks.on_progress(step)
+        if self.gate is not None:
+            while not self.gate.wait(timeout=0.01):
+                if hooks is not None and hooks.should_stop():
+                    raise TranscriptionCancelled
+        if hooks is not None and hooks.should_stop():
+            raise TranscriptionCancelled
+        if self.error is not None:
+            raise self.error
+        return self.turns
+
+
+def diarization_spec(name: str = "speakers", ttl: int = 600) -> DiarizationSpec:
+    return DiarizationSpec(name=name, backend="sherpa-onnx", ttl=ttl)
+
+
 class FakeLoadableBackend:
     """Бэкенд без transcribe (например, будущая чат-модель)."""
 
@@ -266,6 +331,8 @@ class InMemoryTranscriptionStore:
     def __init__(self) -> None:
         self.records: dict[uuid.UUID, TranscriptionRecord] = {}
         self.results: dict[uuid.UUID, TranscriptionResult] = {}
+        self.speakers: dict[uuid.UUID, Speakers] = {}
+        self.diarization_requested: dict[uuid.UUID, datetime] = {}
         self.available = True
         self._tick = 0
 
@@ -304,8 +371,15 @@ class InMemoryTranscriptionStore:
             created_at=now,
             started_at=now if new.status == "running" else None,
             finished_at=None,
+            diarization=(
+                None
+                if new.diarization is None
+                else Diarization("queued", None, new.diarization.num_speakers, None)
+            ),
         )
         self.records[new.id] = record
+        if new.diarization is not None:
+            self.diarization_requested[new.id] = now
         return record
 
     async def get(self, tid: uuid.UUID) -> TranscriptionRecord | None:
@@ -424,7 +498,119 @@ class InMemoryTranscriptionStore:
         running = [r.id for r in self.records.values() if r.status == "running"]
         for tid in running:
             self._put(tid, status="queued", started_at=None)
-        return len(running)
+        diarizing = [r for r in self.records.values() if self._diarization_is(r, "running")]
+        for r in diarizing:
+            self._set_diarization(r.id, "queued")
+        return len(running) + len(diarizing)
+
+    # --- разметка спикеров -------------------------------------------------------------
+
+    @staticmethod
+    def _diarization_is(record: TranscriptionRecord, *statuses: str) -> bool:
+        return record.diarization is not None and record.diarization.status in statuses
+
+    def _set_diarization(
+        self,
+        tid: uuid.UUID,
+        status: Any,
+        *,
+        error: str | None = None,
+        num_speakers: Any = "keep",
+        speakers: Any = "keep",
+    ) -> TranscriptionRecord:
+        old = self.records[tid].diarization
+        if status is None:
+            return self._put(tid, diarization=None)
+        return self._put(
+            tid,
+            diarization=Diarization(
+                status,
+                error,
+                (old.num_speakers if old else None) if num_speakers == "keep" else num_speakers,
+                (old.speakers if old else None) if speakers == "keep" else speakers,
+            ),
+        )
+
+    async def claim_diarization(self) -> TranscriptionRecord | None:
+        self._check()
+        queued = sorted(
+            (
+                r
+                for r in self.records.values()
+                if r.status == "done" and self._diarization_is(r, "queued")
+            ),
+            key=lambda r: (self.diarization_requested[r.id], r.id),
+        )
+        if not queued:
+            return None
+        return self._set_diarization(queued[0].id, "running")
+
+    async def claim_work(self) -> Claim | None:
+        self._check()
+        transcriptions = [r.created_at for r in self.records.values() if r.status == "queued"]
+        diarizations = [
+            self.diarization_requested[r.id]
+            for r in self.records.values()
+            if r.status == "done" and self._diarization_is(r, "queued")
+        ]
+        if diarizations and (not transcriptions or min(diarizations) <= min(transcriptions)):
+            record = await self.claim_diarization()
+            if record is not None:
+                return Claim("diarization", record)
+        claimed = await self.claim_next()
+        return None if claimed is None else Claim("transcription", claimed)
+
+    async def request_diarization(
+        self, tid: uuid.UUID, options: DiarizationOptions
+    ) -> TranscriptionRecord | None:
+        self._check()
+        record = self.records.get(tid)
+        if record is None or record.status != "done":
+            return None
+        if self._diarization_is(record, *DIARIZATION_ACTIVE):
+            return None
+        self.diarization_requested[tid] = self._now()
+        return self._set_diarization(tid, "queued", num_speakers=options.num_speakers)
+
+    async def finish_diarization(self, tid: uuid.UUID, speakers: Speakers) -> None:
+        self._check()
+        record = self.records.get(tid)
+        if record is None or not self._diarization_is(record, "running"):
+            return
+        self.speakers[tid] = speakers
+        self._set_diarization(tid, "done", speakers=len(speakers.labels))
+
+    async def fail_diarization(self, tid: uuid.UUID, message: str) -> None:
+        self._check()
+        record = self.records.get(tid)
+        if record is not None and self._diarization_is(record, *DIARIZATION_ACTIVE):
+            self._set_diarization(tid, "failed", error=message)
+
+    async def cancel_diarization(self, tid: uuid.UUID) -> None:
+        self._check()
+        record = self.records.get(tid)
+        if record is not None and self._diarization_is(record, *DIARIZATION_ACTIVE):
+            self._set_diarization(tid, "done" if tid in self.speakers else None)
+
+    async def get_speakers(self, tid: uuid.UUID) -> Speakers | None:
+        self._check()
+        return self.speakers.get(tid)
+
+    async def save_speakers(self, tid: uuid.UUID, speakers: Speakers) -> bool:
+        self._check()
+        if tid not in self.speakers:
+            return False
+        self.speakers[tid] = speakers
+        return True
+
+    async def clear_speakers(self, tid: uuid.UUID) -> bool:
+        self._check()
+        record = self.records.get(tid)
+        if record is None or self._diarization_is(record, *DIARIZATION_ACTIVE):
+            return False
+        self.speakers.pop(tid, None)
+        self._put(tid, diarization=None)
+        return True
 
     async def rename(self, tid: uuid.UUID, title: str) -> TranscriptionRecord | None:
         self._check()
@@ -433,6 +619,7 @@ class InMemoryTranscriptionStore:
     async def delete(self, tid: uuid.UUID) -> TranscriptionRecord | None:
         self._check()
         self.results.pop(tid, None)
+        self.speakers.pop(tid, None)
         return self.records.pop(tid, None)
 
     async def queue_position(self, tid: uuid.UUID) -> int | None:

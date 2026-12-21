@@ -5,12 +5,14 @@ from datetime import UTC, datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, File, Form, Query, UploadFile
-from pydantic import BaseModel
-from starlette.responses import FileResponse, Response
+from pydantic import BaseModel, Field
+from starlette.responses import FileResponse, JSONResponse, Response
 
 from ai_gateway.api.deps import get_manager, get_registry, get_service, get_store
+from ai_gateway.backends.base import DiarizationOptions
+from ai_gateway.diarization import MAX_SPEAKERS, Speakers, speakers_json
 from ai_gateway.errors import GatewayError, transcription_not_found
-from ai_gateway.formatting import is_response_format, render
+from ai_gateway.formatting import is_response_format, render, verbose_body
 from ai_gateway.jobs import TranscriptionService, prepare_params
 from ai_gateway.lifecycle import ModelManager
 from ai_gateway.registry import ModelRegistry
@@ -36,14 +38,35 @@ def iso(value: datetime | None) -> str | None:
     return value.astimezone(UTC).isoformat().replace("+00:00", "Z")
 
 
+def diarization_json(
+    record: TranscriptionRecord, progress: float | None
+) -> dict[str, object] | None:
+    """Состояние разметки спикеров (этап 7, §5.4); `null` — разметку не запрашивали."""
+    d = record.diarization
+    if d is None:
+        return None
+    return {
+        "status": d.status,
+        "error": (
+            {"code": "diarization_failed", "message": d.error or ""}
+            if d.status == "failed"
+            else None
+        ),
+        "progress": progress,
+        "num_speakers": d.num_speakers,
+        "speakers": d.speakers,
+    }
+
+
 def transcription_json(
     record: TranscriptionRecord,
     *,
     progress: float | None,
     queue_position: int | None,
     snippet: str | None = None,
+    diarization_progress: float | None = None,
 ) -> dict[str, object]:
-    """Объект распознавания (спецификация этапа 4, §7.1)."""
+    """Объект распознавания (спецификация этапа 4, §7.1; этап 7 — поле `diarization`)."""
     body: dict[str, object] = {
         "id": str(record.id),
         "status": record.status,
@@ -66,6 +89,7 @@ def transcription_json(
         "created_at": iso(record.created_at),
         "started_at": iso(record.started_at),
         "finished_at": iso(record.finished_at),
+        "diarization": diarization_json(record, diarization_progress),
     }
     if snippet is not None:
         body["snippet"] = snippet
@@ -90,7 +114,23 @@ async def _json(
     service: TranscriptionService, store: TranscriptionStore, record: TranscriptionRecord
 ) -> dict[str, object]:
     position = await store.queue_position(record.id) if record.status == "queued" else None
-    return transcription_json(record, progress=service.progress(record), queue_position=position)
+    return transcription_json(
+        record,
+        progress=service.progress(record),
+        queue_position=position,
+        diarization_progress=service.diarization_progress(record),
+    )
+
+
+def _num_speakers(value: int | None) -> int | None:
+    if value is not None and not 1 <= value <= MAX_SPEAKERS:
+        raise GatewayError(
+            400,
+            "invalid_request_error",
+            f"Число спикеров — от 1 до {MAX_SPEAKERS}",
+            param="num_speakers",
+        )
+    return value
 
 
 Store = Annotated[TranscriptionStore, Depends(get_store)]
@@ -109,6 +149,8 @@ async def create(
     prompt: Annotated[str | None, Form()] = None,
     temperature: Annotated[float, Form()] = 0.0,
     title: Annotated[str | None, Form()] = None,
+    diarize: Annotated[bool, Form()] = False,
+    num_speakers: Annotated[int | None, Form()] = None,
 ) -> dict[str, object]:
     # слова нужны UI всегда: подсветка, перемотка, а дальше — разметка спикеров
     params = prepare_params(
@@ -121,7 +163,8 @@ async def create(
         word_timestamps=True,
     )
     clean_title = (title or "").strip()[:MAX_TITLE] or None
-    record = await service.submit(file, params, title=clean_title)
+    diarization = DiarizationOptions(num_speakers=_num_speakers(num_speakers)) if diarize else None
+    record = await service.submit(file, params, title=clean_title, diarization=diarization)
     return await _json(service, store, record)
 
 
@@ -155,6 +198,7 @@ async def list_transcriptions(
                 progress=service.progress(record),
                 queue_position=position,
                 snippet=item.snippet,
+                diarization_progress=service.diarization_progress(record),
             )
         )
     return {"data": data, "next": encode_cursor(page.next) if page.next else None}
@@ -175,6 +219,11 @@ async def get_result(tid: str, store: Store, format: str = "verbose_json") -> Re
     result = await store.get_result(record.id) if record.status == "done" else None
     if result is None:
         raise GatewayError(409, "transcription_not_ready", "Распознавание ещё не готово")
+    speakers = await store.get_speakers(record.id) if format == "verbose_json" else None
+    if speakers is not None:
+        body = verbose_body(result, include_words=result.words is not None)
+        body["speakers"] = speakers_json(speakers)
+        return JSONResponse(body)
     return render(result, format, include_words=result.words is not None)
 
 
@@ -221,4 +270,39 @@ async def retry(tid: str, service: Service, store: Store) -> dict[str, object]:
 @router.delete("/transcriptions/{tid}", status_code=204)
 async def delete(tid: str, service: Service) -> Response:
     await service.delete(_parse_id(tid))
+    return Response(status_code=204)
+
+
+class DiarizeRequest(BaseModel):
+    num_speakers: int | None = None
+
+
+@router.post("/transcriptions/{tid}/diarize", status_code=202)
+async def diarize(
+    tid: str, service: Service, store: Store, request: DiarizeRequest | None = None
+) -> dict[str, object]:
+    """Разметка спикеров готовой записи (или повторная) — в очередь воркера."""
+    num = _num_speakers(request.num_speakers if request is not None else None)
+    record = await service.request_diarization(_parse_id(tid), DiarizationOptions(num))
+    return await _json(service, store, record)
+
+
+class SpeakerNamesPatch(BaseModel):
+    names: dict[str, str] = Field(max_length=100)
+
+
+def _speakers_body(speakers: Speakers) -> dict[str, object]:
+    return speakers_json(speakers)
+
+
+@router.patch("/transcriptions/{tid}/speakers")
+async def rename_speakers(
+    tid: str, patch: SpeakerNamesPatch, service: Service
+) -> dict[str, object]:
+    return _speakers_body(await service.rename_speakers(_parse_id(tid), patch.names))
+
+
+@router.delete("/transcriptions/{tid}/speakers", status_code=204)
+async def clear_speakers(tid: str, service: Service) -> Response:
+    await service.clear_speakers(_parse_id(tid))
     return Response(status_code=204)
