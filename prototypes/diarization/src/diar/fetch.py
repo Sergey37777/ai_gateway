@@ -14,6 +14,7 @@ import argparse
 import shutil
 import sys
 import tarfile
+import urllib.error
 import urllib.request
 import zipfile
 from collections.abc import Sequence
@@ -31,7 +32,11 @@ SEGMENTATION_URL = (
 )
 # опечатка «recongition» — в настоящем имени релиза
 EMBEDDING_URL = f"{SHERPA}/speaker-recongition-models/{{name}}"
-VOX_AUDIO_URL = "https://www.robots.ox.ac.uk/~vgg/data/voxconverse/data/voxconverse_dev_wav.zip"
+# оригинал (robots.ox.ac.uk) с декабря 2026 отвечает 401 — сначала зеркало KAIST
+VOX_AUDIO_URLS = (
+    "https://mm.kaist.ac.kr/datasets/voxconverse/data/voxconverse_dev_wav.zip",
+    "https://www.robots.ox.ac.uk/~vgg/data/voxconverse/data/voxconverse_dev_wav.zip",
+)
 VOX_LABELS_URL = "https://github.com/joonson/voxconverse/archive/refs/heads/master.zip"
 MTEDX_URL = "https://www.openslr.org/resources/100/mtedx_{variant}.tgz"
 
@@ -68,6 +73,16 @@ def download(url: str, dest: Path) -> Path:
     return dest
 
 
+def download_any(urls: Sequence[str], dest: Path) -> Path:
+    """Пробует адреса по очереди; ошибка HTTP/сети на одном — переход к следующему."""
+    for url in urls:
+        try:
+            return download(url, dest)
+        except (urllib.error.URLError, TimeoutError) as e:
+            print(f"  {url}: {e}", file=sys.stderr)
+    raise SystemExit(f"{dest.name}: ни один адрес не ответил")
+
+
 def fetch_models(work: Path) -> None:
     models = work / "models"
     archive = download(SEGMENTATION_URL, work / "raw" / "segmentation.tar.bz2")
@@ -96,7 +111,7 @@ def fetch_voxconverse(work: Path, count: int, min_s: float, max_s: float, keep: 
         if 2 <= len({s.speaker for s in segs}) <= 4:
             candidates.append((uri, segs))
 
-    audio_zip = download(VOX_AUDIO_URL, raw / "voxconverse_dev_wav.zip")
+    audio_zip = download_any(VOX_AUDIO_URLS, raw / "voxconverse_dev_wav.zip")
     items: list[Item] = []
     with zipfile.ZipFile(audio_zip) as z:
         members = {Path(n).stem: n for n in z.namelist() if n.endswith(".wav")}
