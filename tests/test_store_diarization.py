@@ -47,7 +47,9 @@ def store(request: pytest.FixtureRequest) -> TranscriptionStore:
     return SqlTranscriptionStore(make_sessions(engine))
 
 
-async def transcribed(store: TranscriptionStore, options: DiarizationOptions | None = None):
+async def transcribed(
+    store: TranscriptionStore, options: DiarizationOptions | None = None
+) -> uuid.UUID:
     record = await store.create(new(options))
     claimed = await store.claim_next()
     assert claimed is not None and claimed.id == record.id
