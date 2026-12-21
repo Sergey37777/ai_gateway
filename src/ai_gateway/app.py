@@ -249,7 +249,7 @@ def create_app(
         reg: ModelRegistry = app.state.registry or ModelRegistry.from_file(
             settings.models_file, default_ttl=settings.default_ttl
         )
-        models_dir = str(settings.data_dir / "models")
+        models_dir = str(settings.models_dir or settings.data_dir / "models")
         mgr: ModelManager = app.state.manager or ModelManager(
             reg.managed_specs(),
             lambda spec: build_backend(

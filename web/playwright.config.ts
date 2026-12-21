@@ -55,6 +55,8 @@ export default defineConfig({
       AIGW_API_KEY: "",
       AIGW_DATABASE_URL: "postgresql+psycopg://aigw:aigw@localhost:55432/aigw_e2e",
       AIGW_DATA_DIR: E2E_DATA,
+      // модели разметки спикеров — в общий кэш репозитория, а не в каталог e2e (он стирается)
+      AIGW_MODELS_DIR: "data/models",
     },
   },
 });

@@ -29,6 +29,8 @@ class Settings(BaseSettings):
     database_url: str = "postgresql+psycopg://aigw:aigw@localhost:55432/aigw"
     # загрузки (uploads/) и Opus-аудио истории (audio/)
     data_dir: Path = Path("data")
+    # файлы моделей, которые шлюз скачивает сам (разметка спикеров); по умолчанию data_dir/models
+    models_dir: Path | None = None
     log_level: str = "INFO"
 
 
