@@ -21,13 +21,15 @@ PostgreSQL: длинную запись можно отправить и зак�
 | `GET /health` | состояние сервиса и моделей, `"ollama": "ok" \| "unavailable"` (без авторизации) |
 | `GET /ui/config` | настройки для Web UI: лимит загрузки, модели с типом, языки, нужен ли ключ (без авторизации) |
 | `GET /` | Web UI (статика из `AIGW_WEB_DIR`, если каталог есть) |
-| `POST /api/transcriptions` | фоновое распознавание (multipart: `file`, `model`, `language`, `prompt`, `temperature`, `title`) → 202 |
+| `POST /api/transcriptions` | фоновое распознавание (multipart: `file`, `model`, `language`, `prompt`, `temperature`, `title`; `diarize`, `num_speakers` — разметка спикеров) → 202 |
 | `GET /api/transcriptions` | история: `q` (поиск по словоформам), `status`, `limit` (≤ 100), `before` (курсор `next`) |
-| `GET /api/transcriptions/{id}` | статус, `progress`, `queue_position`, ошибка |
-| `GET /api/transcriptions/{id}/result` | результат, `format=verbose_json` (по умолчанию) / `json` / `text` / `srt` / `vtt` |
+| `GET /api/transcriptions/{id}` | статус, `progress`, `queue_position`, ошибка, `diarization` (состояние разметки) |
+| `GET /api/transcriptions/{id}/result` | результат, `format=verbose_json` (по умолчанию, с `speakers`, если есть разметка) / `json` / `text` / `srt` / `vtt` |
 | `GET /api/transcriptions/{id}/audio` | аудио записи (Opus/WebM, поддерживает `Range`) |
 | `PATCH /api/transcriptions/{id}` | переименование: `{"title": "…"}` |
-| `POST /api/transcriptions/{id}/cancel` · `/retry` | отмена (в очереди или во время работы) · повтор упавшей |
+| `POST /api/transcriptions/{id}/cancel` · `/retry` | отмена (в очереди или во время работы; у готовой записи — её разметки) · повтор упавшей |
+| `POST /api/transcriptions/{id}/diarize` | разметка спикеров готовой записи (или заново): `{"num_speakers": n \| null}` → 202 |
+| `PATCH` · `DELETE /api/transcriptions/{id}/speakers` | имена спикеров `{"names": {"S1": "Иван"}}` · убрать разметку |
 | `DELETE /api/transcriptions/{id}` | удаление записи вместе с аудио |
 | `POST /api/conversations` | новый диалог чата: `{title, settings, messages}` → 201 |
 | `GET /api/conversations` | диалоги: `q` (поиск по названию и сообщениям), `limit` (≤ 100), `before` (курсор `next`) |
@@ -346,7 +348,18 @@ models:
     ttl: 600                 # простой до выгрузки, сек; -1 — никогда, 0 — сразу после запроса
     max_concurrency: 1       # одновременных распознаваний на модель
     vad_filter: true         # вырезать тишину (Silero VAD)
+  speakers:
+    backend: sherpa-onnx     # разметка спикеров (этап 7), onnxruntime на CPU
+    embedding: nemo_en_titanet_large.onnx   # модель голоса из релизов k2-fsa/sherpa-onnx
+    threshold: 0.5           # порог кластеризации, когда число спикеров не задано
+    num_threads: 4
+    ttl: 600
+default_diarization: speakers   # без этого ключа разметка выключена (UI её не предлагает)
 ```
+
+Файлы моделей разметки скачиваются при первой загрузке в `AIGW_MODELS_DIR` (по умолчанию
+`<AIGW_DATA_DIR>/models`). Разметка идёт той же очередью, что распознавание, по сохранённому
+Opus-аудио, поэтому её можно запустить и для старых записей.
 
 Без `ttl` у модели берётся `AIGW_DEFAULT_TTL`. Реестр проверяется при старте: алиасы и модель по
 умолчанию должны ссылаться на существующие модели, иначе сервис не запустится.
@@ -357,7 +370,8 @@ models:
 `AIGW_MODELS_FILE`, `AIGW_DEFAULT_TTL`, `AIGW_SWEEP_INTERVAL`, `AIGW_LOG_LEVEL`,
 `AIGW_OLLAMA_URL` (по умолчанию `http://localhost:11434`; в compose — `http://ollama:11434`),
 `AIGW_OLLAMA_READ_TIMEOUT` (макс. пауза между байтами ответа Ollama, по умолчанию 300 с),
-`AIGW_MAX_DOCUMENT_MB` (предел текста одного документа, по умолчанию 5).
+`AIGW_MAX_DOCUMENT_MB` (предел текста одного документа, по умолчанию 5), `AIGW_MODELS_DIR`
+(модели разметки спикеров, по умолчанию `<AIGW_DATA_DIR>/models`).
 Настройки контейнера `ollama` в `.env` (подставляются compose): `OLLAMA_KEEP_ALIVE` (простой до
 выгрузки модели, `10m`), `OLLAMA_NUM_PARALLEL` (`1`), `OLLAMA_CONTEXT_LENGTH` (`16384`),
 `OLLAMA_FLASH_ATTENTION` (`1`), `OLLAMA_KV_CACHE_TYPE` (`q8_0`).
@@ -454,3 +468,15 @@ models:
 - [ ] Архив `.zip` из Проводника Windows с кириллическими именами и папками: документы с
       правильными названиями, картинки пропущены, итог «Из архива …» в списке.
 - [ ] `.tar.gz` (например, `tar czf docs.tar.gz docs/`) загружается так же.
+
+## Чек-лист приёмки разметки спикеров (этап 7) на GPU
+
+- [ ] Загрузка записи разговора с галочкой «Разметить спикеров» (число — «авто»): сначала
+      текст, затем «Размечаем спикеров — N%», затем реплики с цветами и легенда с долями.
+- [ ] Число спикеров задано явно — в легенде ровно столько спикеров.
+- [ ] Старая запись (до этапа 7) → «Разметить спикеров» работает по сохранённому аудио.
+- [ ] Переименование спикера в легенде сохраняется (перезагрузка страницы), txt/srt/vtt — с именами.
+- [ ] «Отмена» во время разметки, «Разметить заново», «Убрать разметку».
+- [ ] Во время разметки распознавание следующей записи ждёт в очереди; `/health` показывает модель
+      разметки, после TTL она выгружается.
+

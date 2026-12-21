@@ -9,15 +9,16 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 (3.1), **этап 4** — фоновые задачи и история распознаваний в PostgreSQL, **этап 5** — диалоги
 чата в истории — и **этап 6** — документы (чтение, правка, вопросы к модели); **6.1** — правка
 документа моделью и загрузка архивов; **6.2** — загрузка PDF и DOCX (конвертация в Markdown); **6.3** — импорт диалогов из экспорта ChatGPT
-и Claude. Спецификации —
+и Claude; **этап 7** — разметка спикеров. Спецификации —
 `docs/superpowers/specs/2026-11-04-ai-gateway-stage{1,2,3,4}-design.md`, `…-word-timestamps-design.md`,
 `2026-11-08-ai-gateway-stage5-design.md`, `2026-11-15-ai-gateway-stage6-documents-design.md`,
 `2026-11-17-ai-gateway-stage6.1-edits-archives-design.md`, `2026-11-17-ai-gateway-stage6.2-pdf-docx-design.md` и
-`2026-11-30-ai-gateway-stage6.3-chat-import-design.md`; они источник истины по API, форматам ответов, кодам ошибок и тестам.
+`2026-11-30-ai-gateway-stage6.3-chat-import-design.md`, `2026-12-21-ai-gateway-stage7-diarization-design.md`
+(и прототип выбора движка `…-stage7-diarization-prototype-design.md`); они источник истины по API, форматам ответов, кодам ошибок и тестам.
 Если код расходится со спецификацией — сначала уточнить у пользователя, а не молча менять одно
 под другое.
 
-Roadmap (решения по будущим этапам — `docs/roadmap.md`): дальше — прототип и разметка спикеров. Не реализовывать функциональность следующих этапов без запроса.
+Roadmap (решения по будущим этапам — `docs/roadmap.md`). Не реализовывать функциональность следующих этапов без запроса.
 
 Документация, комментарии и сообщения коммитов — на русском.
 
@@ -132,6 +133,17 @@ npm run test:e2e             # Playwright: сборка + реальный шл�
   чередования), `run.ts` (создание по одному: 409 — «уже были», сеть/5xx — остановка). Кнопка —
   `ImportButton` в боковой панели чата. Новый формат — новый разборщик, сервер не меняется.
   Поиск по сообщениям индексирует `left(text, 300000)` (предел `tsvector`).
+- **Этап 7 — разметка спикеров:** модель разметки — `DiarizationSpec` в реестре (`backend:
+  sherpa-onnx`, ключ `default_diarization`; нет ключа — разметка выключена), веса держит
+  `ModelManager` наравне с Whisper (`registry.managed_specs()`), бэкенд — `backends/sherpa.py`
+  (протокол `DiarizationBackend`, файлы моделей качает сам в `AIGW_MODELS_DIR`). Разметка — второй
+  статус записи (`diarization_status`) и **отдельный шаг той же очереди**: `claim_work()` берёт
+  самое раннее из «распознать» и «разметить готовую запись», `Worker` исполняет по одной; разметка
+  читает сохранённый Opus, поэтому текст сохраняется до неё и старые записи тоже размечаются.
+  Метки `S1…Sn` и имена — `diarization.py`, хранятся в `transcription_results.speakers`. В UI
+  слова совмещаются с репликами разметки на клиенте (`transcribe/speakers.ts`), реплики —
+  `UtteranceRow`, легенда с переименованием — `SpeakerLegend`, управление — `DiarizationPanel`.
+  Прототип выбора движка — отдельный uv-проект `prototypes/diarization/` (не часть шлюза).
 - **`errors.py`** — все ошибки отдаются в формате OpenAI `{"error": {message, type, param, code}}`
   через `GatewayError`; OOM/ошибка загрузки модели → 503 `model_unavailable` + `Retry-After`.
 - Конфигурация: env с префиксом `AIGW_` (`config.py`, pydantic-settings) + реестр моделей
