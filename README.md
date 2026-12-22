@@ -183,14 +183,23 @@ npm run test:e2e                 # сборка + реальный шлюз на
    ```powershell
    docker run --rm --gpus all nvidia/cuda:12.6.3-base-ubuntu24.04 nvidia-smi
    ```
-3. В каталоге проекта:
+3. Установить [Ollama для Windows](https://ollama.com/download) и скачать модель чата:
+   ```powershell
+   ollama pull gemma4:12b
+   ```
+   Имя при `ollama pull` должно совпадать с полем `model` записи в `models.yaml` (`gemma4:12b` для
+   `gemma4-12b`); при другой модели поправьте `models.yaml` и скачайте её. Настройки, с которыми
+   шлюз проверялся, — переменные окружения пользователя (после них перезапустить Ollama):
+   ```powershell
+   setx OLLAMA_CONTEXT_LENGTH 16384
+   setx OLLAMA_FLASH_ATTENTION 1
+   setx OLLAMA_KV_CACHE_TYPE q8_0
+   ```
+4. В каталоге проекта:
    ```powershell
    copy .env.example .env
    docker compose up -d --build
-   docker compose exec ollama ollama pull gemma4:12b
    ```
-   Имя при `ollama pull` должно совпадать с полем `model` записи в `models.yaml` (`gemma4:12b` для
-   `gemma4-12b`); при другой модели поправьте `models.yaml` и скачайте её.
 
 > **Безопасность.** Порт `8000` публикуется на все интерфейсы машины, то есть доступен из
 > локальной сети, а авторизация по умолчанию выключена. Если сеть не доверенная — задайте в `.env`
@@ -202,15 +211,15 @@ npm run test:e2e                 # сборка + реальный шлюз на
 1,6 ГБ, `large-v3` — около 3 ГБ) и загружаются в VRAM. Повторные запросы, пока модель не
 выгружена по TTL, идут без этой задержки.
 
-Контейнер `ollama` (закреплённая версия образа, GPU делится со шлюзом) порты наружу не публикует:
-шлюз — единственная точка входа. Модели Ollama лежат в volume `ollama-models`; отладка —
-`docker compose exec ollama ollama ps|pull|list`. Шлюз стартует и без Ollama (`/health` покажет
+Шлюз ходит в нативную Ollama на хосте (`http://host.docker.internal:11434`); её памятью
+управляет её `keep_alive`, VRAM она делит со шлюзом. Шлюз стартует и без Ollama (`/health` покажет
 `"ollama": "unavailable"`, распознавание продолжит работать).
 
-**Если раньше стояла нативная Ollama для Windows**, остановите её (выход из трея) и уберите из
-автозагрузки или удалите: иначе она держит модели в той же VRAM, а шлюз её не видит. Конфликта
-портов нет — контейнер `11434` наружу не публикует. Если том `ollama-models` удаляли, модель
-нужно скачать в контейнер заново (`docker compose exec ollama ollama pull gemma4:12b`).
+**Ollama в контейнере** (вместо нативной; закреплённая версия образа, порты наружу не
+публикуются): `docker compose --profile ollama up -d`, в `.env` —
+`AIGW_OLLAMA_URL=http://ollama:11434`, модель — `docker compose exec ollama ollama pull gemma4:12b`
+(хранится в volume `ollama-models`). Нативную Ollama при этом остановить: иначе обе держат модели
+в одной VRAM.
 
 Веса Whisper кэшируются в volume `hf-cache`, реестр `models.yaml` монтируется только для чтения —
 после его правки достаточно `docker compose restart gateway`.
@@ -368,15 +377,15 @@ Opus-аудио, поэтому её можно запустить и для с�
 
 См. `.env.example`: `AIGW_DEVICE`, `AIGW_COMPUTE_TYPE`, `AIGW_API_KEY`, `AIGW_MAX_UPLOAD_MB`,
 `AIGW_MODELS_FILE`, `AIGW_DEFAULT_TTL`, `AIGW_SWEEP_INTERVAL`, `AIGW_LOG_LEVEL`,
-`AIGW_OLLAMA_URL` (по умолчанию `http://localhost:11434`; в compose — `http://ollama:11434`),
+`AIGW_OLLAMA_URL` (по умолчанию `http://localhost:11434`; в compose — `http://host.docker.internal:11434`),
 `AIGW_OLLAMA_READ_TIMEOUT` (макс. пауза между байтами ответа Ollama, по умолчанию 300 с),
 `AIGW_MAX_DOCUMENT_MB` (предел текста одного документа, по умолчанию 5), `AIGW_MODELS_DIR`
 (модели разметки спикеров, по умолчанию `<AIGW_DATA_DIR>/models`).
-Настройки контейнера `ollama` в `.env` (подставляются compose): `OLLAMA_KEEP_ALIVE` (простой до
+Настройки Ollama — у нативной в окружении пользователя, у контейнера из профиля `ollama` в `.env`: `OLLAMA_KEEP_ALIVE` (простой до
 выгрузки модели, `10m`), `OLLAMA_NUM_PARALLEL` (`1`), `OLLAMA_CONTEXT_LENGTH` (`16384`),
 `OLLAMA_FLASH_ATTENTION` (`1`), `OLLAMA_KV_CACHE_TYPE` (`q8_0`).
 Память: веса LLM + KV-кэш (растёт с `OLLAMA_CONTEXT_LENGTH`) + Whisper (~2 ГБ у turbo) должны
-укладываться в 16 ГБ; фактическое потребление модели — `docker compose exec ollama ollama ps`.
+укладываться в 16 ГБ; фактическое потребление модели — `ollama ps`.
 `AIGW_WEB_DIR` — каталог собранного Web UI (по умолчанию `web/dist`, в образе `/app/web`);
 нет каталога — UI не раздаётся, API работает как обычно.
 `TZ` (например, `Europe/Moscow`) задаёт часовой пояс контейнера для времени в логах; без него — UTC.
@@ -399,13 +408,13 @@ Opus-аудио, поэтому её можно запустить и для с�
 
 ## Чек-лист приёмки чата на GPU
 
-- [ ] `git pull`, в `.env` дописаны переменные `OLLAMA_*` из `.env.example`,
-      `docker compose up -d --build`; `docker compose exec ollama nvidia-smi` видит GPU.
-- [ ] `docker compose exec ollama ollama pull gemma4:12b`; `curl.exe http://localhost:8000/health`
+- [ ] `git pull`, у нативной Ollama заданы переменные `OLLAMA_*` (см. «Развёртывание»),
+      `docker compose up -d --build`; `ollama ps` показывает модель на GPU.
+- [ ] `ollama pull gemma4:12b`; `curl.exe http://localhost:8000/health`
       возвращает `"ollama": "ok"`.
 - [ ] OpenAI SDK: ответ без стрима, со стримом, полный цикл tool call; в ответе есть `reasoning_content`.
 - [ ] Распознавание и чат по очереди идут без 503; в `nvidia-smi` обе модели в памяти, суммарно < 16 ГБ.
-- [ ] После простоя `OLLAMA_KEEP_ALIVE` `docker compose exec ollama ollama ps` пуст, память в
+- [ ] После простоя `OLLAMA_KEEP_ALIVE` `ollama ps` пуст, память в
       `nvidia-smi` упала.
 
 ## Чек-лист приёмки Web UI на GPU

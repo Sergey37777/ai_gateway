@@ -6,12 +6,13 @@ services:
       - "8000:8000"
     env_file: .env
     environment:
-      - AIGW_OLLAMA_URL=http://ollama:11434
+      # Ollama на хосте (нативная для Windows/Mac/Linux); контейнер — профиль ollama ниже
+      - AIGW_OLLAMA_URL=${AIGW_OLLAMA_URL:-http://host.docker.internal:11434}
       - AIGW_DATABASE_URL=postgresql+psycopg://aigw:${POSTGRES_PASSWORD:-aigw}@postgres:5432/aigw
       - AIGW_DATA_DIR=/data
+    extra_hosts:
+      - "host.docker.internal:host-gateway"   # на Linux; Docker Desktop задаёт имя сам
     depends_on:
-      ollama:
-        condition: service_started
       postgres:
         condition: service_healthy
     volumes:
@@ -32,9 +33,11 @@ services:
       start_period: 30s
     restart: unless-stopped
 
-  # Порты наружу не публикуются: единственная точка входа — шлюз.
-  # Отладка: docker compose exec ollama ollama ps|pull|list
+  # Необязательно: Ollama в контейнере вместо нативной —
+  #   docker compose --profile ollama up -d   и   AIGW_OLLAMA_URL=http://ollama:11434 в .env.
+  # Порты наружу не публикуются. Отладка: docker compose exec ollama ollama ps|pull|list
   ollama:
+    profiles: [ollama]
     # при смене версии перезаписать фикстуры: uv run python scripts/record_ollama_fixtures.py
     # (нормализация tool_calls не реализована, т.к. 0.40.8 отдаёт их корректно)
     image: ollama/ollama:0.40.8
