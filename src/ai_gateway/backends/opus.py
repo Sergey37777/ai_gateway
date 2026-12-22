@@ -23,6 +23,9 @@ def encode_opus(src: Path, dst: Path, *, bitrate: int = BITRATE) -> int:
             out_stream.bit_rate = bitrate
             resampler = av.AudioResampler(format="s16", layout="mono", rate=SAMPLE_RATE)
             for frame in source.decode(in_stream):
+                # метки исходника бывают неровными (кадры «наезжают»), и WebM их отвергает;
+                # подряд, без меток, читает и faster-whisper — таймкоды текста совпадут
+                frame.pts = None
                 for resampled in resampler.resample(frame):
                     target.mux(out_stream.encode(resampled))
             for resampled in resampler.resample(None):
