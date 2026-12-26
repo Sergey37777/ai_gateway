@@ -85,6 +85,7 @@ def prepare_params(
     prompt: str | None,
     temperature: float,
     word_timestamps: bool,
+    hotwords: str | None = None,
 ) -> TranscriptionParams:
     """Проверки до чтения файла: не-речевая модель не должна попадать в VRAM."""
     if language and language not in LANGUAGES:
@@ -98,6 +99,7 @@ def prepare_params(
         prompt=prompt or None,
         temperature=temperature,
         word_timestamps=word_timestamps,
+        hotwords=hotwords,
     )
 
 
@@ -243,6 +245,7 @@ class TranscriptionService:
             prompt=params.prompt,
             temperature=params.temperature,
             word_timestamps=params.word_timestamps,
+            hotwords=params.hotwords,
         )
 
         def on_progress(fraction: float) -> None:

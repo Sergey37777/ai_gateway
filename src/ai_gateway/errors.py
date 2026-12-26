@@ -63,6 +63,13 @@ def transcription_not_found(tid: object) -> GatewayError:
     return GatewayError(404, "transcription_not_found", f"Распознавание '{tid}' не найдено")
 
 
+def transcription_conflict() -> GatewayError:
+    """409: `revision` не совпал — расшифровку исправили в другой вкладке (этап 8)."""
+    return GatewayError(
+        409, "transcription_conflict", "Запись изменена в другом месте — загрузите её заново"
+    )
+
+
 def conversation_not_found() -> GatewayError:
     return GatewayError(404, "conversation_not_found", "Диалог не найден")
 

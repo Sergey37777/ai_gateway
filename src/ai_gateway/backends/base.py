@@ -46,6 +46,8 @@ class TranscriptionOptions:
     prompt: str | None = None
     temperature: float = 0.0
     word_timestamps: bool = False
+    # имена и термины, действующие на всю запись (этап 8); `prompt` действует только на начало
+    hotwords: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

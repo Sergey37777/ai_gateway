@@ -61,7 +61,7 @@ class TranscriptionRow(Base):
     title: Mapped[str] = mapped_column(Text)
     filename: Mapped[str] = mapped_column(Text)
     model: Mapped[str] = mapped_column(Text)
-    # {language, prompt, temperature, word_timestamps}
+    # {language, prompt, temperature, word_timestamps, hotwords}
     options: Mapped[dict[str, object]] = mapped_column(JSONB)
     upload_path: Mapped[str | None] = mapped_column(Text)
     audio_path: Mapped[str | None] = mapped_column(Text)
@@ -97,6 +97,9 @@ class TranscriptionResultRow(Base):
     words: Mapped[list[dict[str, object]] | None] = mapped_column(JSONB)
     # {model, turns: [{start, end, speaker}], names: {метка: имя}} — этап 7
     speakers: Mapped[dict[str, object] | None] = mapped_column(JSONB)
+    # правка текста (этап 8): +1 при каждой записи; {segments, words} до первой правки
+    revision: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    original: Mapped[dict[str, object] | None] = mapped_column(JSONB(none_as_null=True))
 
 
 CONVERSATION_SEARCH = "to_tsvector('russian'::regconfig, title)"

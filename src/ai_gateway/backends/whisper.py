@@ -70,6 +70,13 @@ class WhisperBackend:
     ) -> TranscriptionResult:
         if self._model is None:
             raise RuntimeError("Модель не загружена")
+        # подсказка и предыдущий текст вместе занимают окно декодера: на ответ не хватает места и
+        # теряются куски речи — с подсказкой предыдущий текст отключается (замер этапа 8)
+        hint: dict[str, Any] = (
+            {"hotwords": options.hotwords, "condition_on_previous_text": False}
+            if options.hotwords
+            else {}
+        )
         try:
             raw_segments, info = self._model.transcribe(
                 str(audio_path),
@@ -78,6 +85,7 @@ class WhisperBackend:
                 temperature=options.temperature or FALLBACK_TEMPERATURES,
                 word_timestamps=options.word_timestamps,
                 vad_filter=self._vad_filter,
+                **hint,
             )
             # генератор ленивый: декодирование и инференс идут при итерации — между
             # сегментами сообщаем ход и проверяем запрос остановки

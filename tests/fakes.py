@@ -42,6 +42,7 @@ from ai_gateway.documents import (
     DocumentMeta,
     DocumentPage,
 )
+from ai_gateway.edits import EditTarget, apply_edit
 from ai_gateway.errors import (
     conversation_conflict,
     conversation_exists,
@@ -49,11 +50,14 @@ from ai_gateway.errors import (
     database_unavailable,
     document_conflict,
     document_not_found,
+    invalid_state,
+    transcription_conflict,
 )
 from ai_gateway.registry import DiarizationSpec, WhisperSpec
 from ai_gateway.store import (
     Claim,
     Cursor,
+    EditState,
     ListItem,
     ListQuery,
     NewTranscription,
@@ -333,6 +337,8 @@ class InMemoryTranscriptionStore:
         self.results: dict[uuid.UUID, TranscriptionResult] = {}
         self.speakers: dict[uuid.UUID, Speakers] = {}
         self.diarization_requested: dict[uuid.UUID, datetime] = {}
+        self.revisions: dict[uuid.UUID, int] = {}
+        self.originals: dict[uuid.UUID, TranscriptionResult] = {}
         self.available = True
         self._tick = 0
 
@@ -610,6 +616,44 @@ class InMemoryTranscriptionStore:
             return False
         self.speakers.pop(tid, None)
         self._put(tid, diarization=None)
+        return True
+
+    # --- правка текста ------------------------------------------------------------------
+
+    async def get_edit_state(self, tid: uuid.UUID) -> EditState | None:
+        self._check()
+        if tid not in self.results:
+            return None
+        return EditState(self.revisions.get(tid, 0), tid in self.originals)
+
+    def _write_result(self, tid: uuid.UUID, result: TranscriptionResult) -> None:
+        self.results[tid] = result
+        self.revisions[tid] = self.revisions.get(tid, 0) + 1
+        self._put(tid, text=result.text)
+
+    async def edit_result(
+        self, tid: uuid.UUID, revision: int, target: EditTarget, text: str
+    ) -> bool:
+        self._check()
+        if tid not in self.results:
+            return False
+        if self.revisions.get(tid, 0) != revision:
+            raise transcription_conflict()
+        before = self.results[tid]
+        edited = apply_edit(before, target, text)
+        self.originals.setdefault(tid, before)
+        self._write_result(tid, edited)
+        return True
+
+    async def reset_result(self, tid: uuid.UUID, revision: int) -> bool:
+        self._check()
+        if tid not in self.results:
+            return False
+        if self.revisions.get(tid, 0) != revision:
+            raise transcription_conflict()
+        if tid not in self.originals:
+            raise invalid_state("Текст записи не правили")
+        self._write_result(tid, self.originals.pop(tid))
         return True
 
     async def rename(self, tid: uuid.UUID, title: str) -> TranscriptionRecord | None:

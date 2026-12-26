@@ -189,3 +189,20 @@ def test_should_stop_raises_between_segments(tmp_path):
         backend.transcribe(tmp_path / "a.wav", TranscriptionOptions(), hooks)
     # второй сегмент из генератора не читался — декодирование остановлено
     assert FakeWhisperModel.instances[0].yielded == 1
+
+
+def test_hotwords_disable_previous_text(tmp_path):
+    # подсказка и предыдущий текст вместе не оставляют декодеру места — теряются куски (этап 8)
+    backend = _loaded()
+    model = FakeWhisperModel.instances[0]
+    backend.transcribe(tmp_path / "a.wav", TranscriptionOptions(hotwords="Ляпин, Postgres"))
+    assert model.transcribe_kwargs["hotwords"] == "Ляпин, Postgres"
+    assert model.transcribe_kwargs["condition_on_previous_text"] is False
+
+
+def test_no_hotwords_keeps_call_unchanged(tmp_path):
+    backend = _loaded()
+    model = FakeWhisperModel.instances[0]
+    backend.transcribe(tmp_path / "a.wav", TranscriptionOptions(prompt="x"))
+    assert "hotwords" not in model.transcribe_kwargs
+    assert "condition_on_previous_text" not in model.transcribe_kwargs

@@ -246,3 +246,22 @@ async def test_upload_too_large_413(make_client):
     r = await client.post(URL, files={"file": ("big.wav", b"x" * (1024 * 1024 + 10), "audio/wav")})
     assert r.status_code == 413
     assert client.store.records == {}
+
+
+async def test_hotwords_saved_and_passed(make_client):
+    client = await make_client()
+    body = await create(client, hotwords="  Ляпин, Postgres ")
+    assert client.store.records[uuid.UUID(body["id"])].params.hotwords == "Ляпин, Postgres"
+    await wait_status(client, body["id"], "done")
+    assert client.backend.last_options.hotwords == "Ляпин, Postgres"
+    empty = await create(client, hotwords="   ")
+    assert client.store.records[uuid.UUID(empty["id"])].params.hotwords is None
+
+
+async def test_hotwords_validation(make_client):
+    client = await make_client()
+    await create(client, hotwords="я" * 400)
+    for bad in ("я" * 401, "а\x00б"):
+        r = await client.post(URL, files=FILES, data={"hotwords": bad})
+        assert r.status_code == 400
+        assert r.json()["error"]["param"] == "hotwords"

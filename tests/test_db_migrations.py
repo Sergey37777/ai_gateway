@@ -279,3 +279,29 @@ async def test_downgrade_0004_drops_diarization(pg_engine, postgres_url):
     assert "speakers" not in await _columns(pg_engine, "transcription_results")
     await asyncio.to_thread(migrate, postgres_url)
     assert DIARIZATION_COLUMNS <= await _columns(pg_engine, "transcriptions")
+
+
+async def test_0006_adds_edit_columns_to_existing_results(pg_engine, postgres_url):
+    await asyncio.to_thread(downgrade, postgres_url, "0005")
+    assert not {"revision", "original"} & await _columns(pg_engine, "transcription_results")
+    tid = uuid.uuid4()
+    async with pg_engine.begin() as connection:
+        await connection.execute(
+            text(
+                "INSERT INTO transcriptions (id, status, source, title, filename, model, options) "
+                "VALUES (:id, 'done', 'ui', 'x', 'a.wav', 'm', '{}')"
+            ),
+            {"id": tid},
+        )
+        await connection.execute(
+            text(
+                "INSERT INTO transcription_results (transcription_id, segments) VALUES (:id, '[]')"
+            ),
+            {"id": tid},
+        )
+    await asyncio.to_thread(migrate, postgres_url)
+    async with pg_engine.connect() as connection:
+        row = (
+            await connection.execute(text("SELECT revision, original FROM transcription_results"))
+        ).one()
+    assert tuple(row) == (0, None)

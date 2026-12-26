@@ -11,6 +11,7 @@ from starlette.responses import FileResponse, JSONResponse, Response
 from ai_gateway.api.deps import get_manager, get_registry, get_service, get_store
 from ai_gateway.backends.base import DiarizationOptions
 from ai_gateway.diarization import MAX_SPEAKERS, Speakers, speakers_json
+from ai_gateway.edits import EditTarget, SegmentRef, WordRange
 from ai_gateway.errors import GatewayError, transcription_not_found
 from ai_gateway.formatting import is_response_format, render, verbose_body
 from ai_gateway.jobs import TranscriptionService, prepare_params
@@ -19,6 +20,7 @@ from ai_gateway.registry import ModelRegistry
 from ai_gateway.store import (
     DEFAULT_LIMIT,
     MAX_LIMIT,
+    EditState,
     ListQuery,
     TranscriptionRecord,
     TranscriptionStore,
@@ -30,6 +32,9 @@ from ai_gateway.store import (
 router = APIRouter()
 
 MAX_TITLE = 200
+# вместе со служебными токенами помещается в половину окна декодера Whisper (этап 8)
+MAX_HOTWORDS = 400
+MAX_EDIT_TEXT = 10_000
 
 
 def iso(value: datetime | None) -> str | None:
@@ -133,6 +138,39 @@ def _num_speakers(value: int | None) -> int | None:
     return value
 
 
+def _hotwords(value: str | None) -> str | None:
+    text = (value or "").strip()
+    if len(text) > MAX_HOTWORDS or "\x00" in text:
+        raise GatewayError(
+            400,
+            "invalid_request_error",
+            f"Подсказка — до {MAX_HOTWORDS} символов, без символа NUL",
+            param="hotwords",
+        )
+    return text or None
+
+
+def _not_ready() -> GatewayError:
+    return GatewayError(409, "transcription_not_ready", "Распознавание ещё не готово")
+
+
+async def _result_json(store: TranscriptionStore, record: TranscriptionRecord) -> Response:
+    """`verbose_json` с разметкой спикеров и состоянием правки."""
+    # счётчик читается до текста: правка между чтениями даст клиенту старый `revision` и 409,
+    # а не право затереть текст, которого он не видел
+    state: EditState | None = await store.get_edit_state(record.id)
+    result = await store.get_result(record.id) if record.status == "done" else None
+    if state is None or result is None:
+        raise _not_ready()
+    body = verbose_body(result, include_words=result.words is not None)
+    speakers = await store.get_speakers(record.id)
+    if speakers is not None:
+        body["speakers"] = speakers_json(speakers)
+    body["revision"] = state.revision
+    body["edited"] = state.edited
+    return JSONResponse(body)
+
+
 Store = Annotated[TranscriptionStore, Depends(get_store)]
 Service = Annotated[TranscriptionService, Depends(get_service)]
 
@@ -151,6 +189,7 @@ async def create(
     title: Annotated[str | None, Form()] = None,
     diarize: Annotated[bool, Form()] = False,
     num_speakers: Annotated[int | None, Form()] = None,
+    hotwords: Annotated[str | None, Form()] = None,
 ) -> dict[str, object]:
     # слова нужны UI всегда: подсветка, перемотка, а дальше — разметка спикеров
     params = prepare_params(
@@ -161,6 +200,7 @@ async def create(
         prompt=prompt,
         temperature=temperature,
         word_timestamps=True,
+        hotwords=_hotwords(hotwords),
     )
     clean_title = (title or "").strip()[:MAX_TITLE] or None
     diarization = DiarizationOptions(num_speakers=_num_speakers(num_speakers)) if diarize else None
@@ -216,15 +256,64 @@ async def get_result(tid: str, store: Store, format: str = "verbose_json") -> Re
             400, "invalid_request_error", f"Неподдерживаемый формат '{format}'", param="format"
         )
     record = await _record(store, tid)
+    if format == "verbose_json":
+        return await _result_json(store, record)
     result = await store.get_result(record.id) if record.status == "done" else None
     if result is None:
-        raise GatewayError(409, "transcription_not_ready", "Распознавание ещё не готово")
-    speakers = await store.get_speakers(record.id) if format == "verbose_json" else None
-    if speakers is not None:
-        body = verbose_body(result, include_words=result.words is not None)
-        body["speakers"] = speakers_json(speakers)
-        return JSONResponse(body)
-    return render(result, format, include_words=result.words is not None)
+        raise _not_ready()
+    return render(result, format)
+
+
+class ResultEdit(BaseModel):
+    """Правка строки: `words` — полуинтервал слов, `segment` — у записи без слов."""
+
+    revision: int = Field(ge=0)
+    text: str
+    words: tuple[int, int] | None = None
+    segment: int | None = None
+
+
+def _bad_edit(param: str, message: str) -> GatewayError:
+    return GatewayError(400, "invalid_request_error", message, param=param)
+
+
+def _edit_target(edit: ResultEdit) -> EditTarget:
+    if (edit.words is None) == (edit.segment is None):
+        raise _bad_edit("words", "Нужно ровно одно из полей: words или segment")
+    if edit.words is not None:
+        return WordRange(*edit.words)
+    assert edit.segment is not None
+    return SegmentRef(edit.segment)
+
+
+@router.patch("/transcriptions/{tid}/result")
+async def edit_result(tid: str, edit: ResultEdit, store: Store) -> Response:
+    """Правка строки расшифровки (этап 8); ответ — результат целиком."""
+    target = _edit_target(edit)
+    if len(edit.text) > MAX_EDIT_TEXT or "\x00" in edit.text:
+        raise _bad_edit("text", f"Текст — до {MAX_EDIT_TEXT} символов, без символа NUL")
+    record = await _record(store, tid)
+    try:
+        saved = await store.edit_result(record.id, edit.revision, target, edit.text)
+    except ValueError as exc:
+        param = "words" if edit.words is not None else "segment"
+        raise _bad_edit(param, str(exc)) from exc
+    if not saved:
+        raise _not_ready()
+    return await _result_json(store, record)
+
+
+class ResultReset(BaseModel):
+    revision: int = Field(ge=0)
+
+
+@router.post("/transcriptions/{tid}/result/reset")
+async def reset_result(tid: str, reset: ResultReset, store: Store) -> Response:
+    """Возврат к распознанному тексту."""
+    record = await _record(store, tid)
+    if not await store.reset_result(record.id, reset.revision):
+        raise _not_ready()
+    return await _result_json(store, record)
 
 
 @router.get("/transcriptions/{tid}/audio")

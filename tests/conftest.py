@@ -1,5 +1,6 @@
 import contextlib
 import copy
+import os
 import sys
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
@@ -150,7 +151,19 @@ async def make_client(tmp_path: Path) -> AsyncIterator[MakeClient]:
 
 @pytest.fixture(scope="session")
 def postgres_url() -> Iterator[str]:
-    """Настоящий PostgreSQL (`postgres:17-alpine`, локальный образ) с применёнными миграциями."""
+    """Настоящий PostgreSQL (`postgres:17-alpine`, локальный образ) с применёнными миграциями.
+
+    `AIGW_TEST_DATABASE_URL` — готовая ПУСТАЯ БД вместо контейнера (Docker на другой машине):
+    тесты стирают в ней все таблицы.
+    """
+    external = os.environ.get("AIGW_TEST_DATABASE_URL")
+    if external:
+        from ai_gateway.db.engine import migrate as migrate_external
+
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            pool.submit(migrate_external, external).result()
+        yield external
+        return
     try:
         import docker
 

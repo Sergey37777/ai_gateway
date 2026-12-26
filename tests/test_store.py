@@ -21,6 +21,8 @@ from ai_gateway.store import (
     TranscriptionStore,
     decode_cursor,
     encode_cursor,
+    options_json,
+    params_from_json,
 )
 from tests.fakes import InMemoryTranscriptionStore, make_result
 
@@ -299,3 +301,10 @@ async def test_fail_and_cancel_can_drop_upload(store):
     await store.cancel(cancelled.id, keep_upload=False)
     record = await store.get(cancelled.id)
     assert record is not None and record.upload_path is None
+
+
+def test_params_json_hotwords_roundtrip_and_old_rows():
+    params = replace(PARAMS, hotwords="Ляпин")
+    assert params_from_json(params.model, options_json(params)) == params
+    old = {k: v for k, v in options_json(params).items() if k != "hotwords"}
+    assert params_from_json(params.model, old).hotwords is None

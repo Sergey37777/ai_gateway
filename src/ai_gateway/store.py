@@ -26,6 +26,8 @@ from ai_gateway.diarization import (
     speakers_from_json,
     speakers_json,
 )
+from ai_gateway.edits import EditTarget, apply_edit, join_segments
+from ai_gateway.errors import invalid_state, transcription_conflict
 
 Status = Literal["queued", "running", "done", "failed", "cancelled"]
 Source = Literal["ui", "api"]
@@ -48,6 +50,15 @@ class TranscriptionParams:
     prompt: str | None
     temperature: float
     word_timestamps: bool
+    hotwords: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class EditState:
+    """Правка текста: счётчик записей и отличается ли текст от распознанного."""
+
+    revision: int
+    edited: bool
 
 
 @dataclass(frozen=True, slots=True)
@@ -173,6 +184,12 @@ class TranscriptionStore(Protocol):
     async def get_speakers(self, tid: uuid.UUID) -> Speakers | None: ...
     async def save_speakers(self, tid: uuid.UUID, speakers: Speakers) -> bool: ...
     async def clear_speakers(self, tid: uuid.UUID) -> bool: ...
+    # правка текста (этап 8)
+    async def get_edit_state(self, tid: uuid.UUID) -> EditState | None: ...
+    async def edit_result(
+        self, tid: uuid.UUID, revision: int, target: EditTarget, text: str
+    ) -> bool: ...
+    async def reset_result(self, tid: uuid.UUID, revision: int) -> bool: ...
     async def counts(self) -> dict[Status, int]: ...
     async def file_paths(self) -> set[str]: ...
     async def ping(self) -> bool: ...
@@ -187,6 +204,7 @@ def options_json(params: TranscriptionParams) -> dict[str, object]:
         "prompt": params.prompt,
         "temperature": params.temperature,
         "word_timestamps": params.word_timestamps,
+        "hotwords": params.hotwords,
     }
 
 
@@ -209,6 +227,8 @@ def params_from_json(model: str, data: dict[str, object]) -> TranscriptionParams
         prompt=_str_or_none(data.get("prompt")),
         temperature=float(temperature) if isinstance(temperature, int | float) else 0.0,
         word_timestamps=data.get("word_timestamps") is True,
+        # нет ключа — запись до этапа 8
+        hotwords=_str_or_none(data.get("hotwords")),
     )
 
 
@@ -231,6 +251,24 @@ def segment_from_json(data: dict[str, object]) -> Segment:
 def word_from_json(data: dict[str, object]) -> Word:
     return Word(
         word=str(data.get("word", "")), start=_number(data, "start"), end=_number(data, "end")
+    )
+
+
+def _segments_from(value: object) -> list[Segment]:
+    return [segment_from_json(s) for s in value] if isinstance(value, list) else []
+
+
+def _words_from(value: object) -> list[Word] | None:
+    return [word_from_json(w) for w in value] if isinstance(value, list) else None
+
+
+def _result(row: TranscriptionRow, result: TranscriptionResultRow) -> TranscriptionResult:
+    return TranscriptionResult(
+        text=row.text or "",
+        language=row.language or "",
+        duration=row.duration or 0.0,
+        segments=_segments_from(result.segments),
+        words=_words_from(result.words),
     )
 
 
@@ -337,13 +375,7 @@ class SqlTranscriptionStore:
             if found is None:
                 return None
             row, result = found
-            return TranscriptionResult(
-                text=row.text or "",
-                language=row.language or "",
-                duration=row.duration or 0.0,
-                segments=[segment_from_json(s) for s in result.segments],
-                words=None if result.words is None else [word_from_json(w) for w in result.words],
-            )
+            return _result(row, result)
 
     async def list(self, query: ListQuery) -> Page:
         limit = max(1, min(query.limit, MAX_LIMIT))
@@ -730,6 +762,69 @@ class SqlTranscriptionStore:
                 .where(TranscriptionResultRow.transcription_id == tid)
                 .values(speakers=None)
             )
+            return True
+
+    # --- правка текста ------------------------------------------------------------------
+
+    async def get_edit_state(self, tid: uuid.UUID) -> EditState | None:
+        async with self._session() as session:
+            row = (
+                await session.execute(
+                    select(
+                        TranscriptionResultRow.revision,
+                        TranscriptionResultRow.original.is_not(None),
+                    ).where(TranscriptionResultRow.transcription_id == tid)
+                )
+            ).one_or_none()
+            return None if row is None else EditState(revision=row[0], edited=row[1])
+
+    @staticmethod
+    async def _lock_result(
+        session: AsyncSession, tid: uuid.UUID, revision: int
+    ) -> tuple[TranscriptionRow, TranscriptionResultRow] | None:
+        """Строки записи под блокировкой: параллельная правка ждёт и видит новый `revision`."""
+        result = await session.get(TranscriptionResultRow, tid, with_for_update=True)
+        row = await session.get(TranscriptionRow, tid)
+        if result is None or row is None:
+            return None
+        if result.revision != revision:
+            raise transcription_conflict()
+        return row, result
+
+    async def edit_result(
+        self, tid: uuid.UUID, revision: int, target: EditTarget, text: str
+    ) -> bool:
+        """Правка строки; записи нет — `False`, негодная цель — `ValueError` из `apply_edit`."""
+        async with self._session() as session:
+            found = await self._lock_result(session, tid, revision)
+            if found is None:
+                return False
+            row, result = found
+            edited = apply_edit(_result(row, result), target, text)
+            if result.original is None:
+                result.original = {"segments": result.segments, "words": result.words}
+            result.segments = [asdict(s) for s in edited.segments]
+            result.words = None if edited.words is None else [asdict(w) for w in edited.words]
+            result.revision += 1
+            row.text = edited.text
+            return True
+
+    async def reset_result(self, tid: uuid.UUID, revision: int) -> bool:
+        """Возврат к распознанному тексту; записи нет — `False`, правок не было — 409."""
+        async with self._session() as session:
+            found = await self._lock_result(session, tid, revision)
+            if found is None:
+                return False
+            row, result = found
+            if result.original is None:
+                raise invalid_state("Текст записи не правили")
+            segments = _segments_from(result.original.get("segments"))
+            words = _words_from(result.original.get("words"))
+            result.segments = [asdict(s) for s in segments]
+            result.words = None if words is None else [asdict(w) for w in words]
+            result.original = None
+            result.revision += 1
+            row.text = join_segments(segments)
             return True
 
     async def counts(self) -> dict[Status, int]:
