@@ -326,6 +326,10 @@ def _record(row: TranscriptionRow) -> TranscriptionRecord:
 # --- SQL -------------------------------------------------------------------------------
 
 
+# снятая разметка лежит как JSON `null`, а не SQL NULL — `IS NOT NULL` её не отличает
+_HAS_SPEAKERS = func.jsonb_typeof(TranscriptionResultRow.speakers) == "object"
+
+
 class SqlTranscriptionStore:
     """`TranscriptionStore` на PostgreSQL; ошибки соединения → 503 `database_unavailable`."""
 
@@ -694,7 +698,7 @@ class SqlTranscriptionStore:
             select(TranscriptionResultRow.transcription_id)
             .where(
                 TranscriptionResultRow.transcription_id == tid,
-                TranscriptionResultRow.speakers.is_not(None),
+                _HAS_SPEAKERS,
             )
             .exists()
         )
@@ -727,7 +731,7 @@ class SqlTranscriptionStore:
                 update(TranscriptionResultRow)
                 .where(
                     TranscriptionResultRow.transcription_id == tid,
-                    TranscriptionResultRow.speakers.is_not(None),
+                    _HAS_SPEAKERS,
                 )
                 .values(speakers=speakers_json(speakers))
                 .returning(TranscriptionResultRow.transcription_id)
