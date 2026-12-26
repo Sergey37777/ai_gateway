@@ -25,4 +25,5 @@ models:
   gemma4-12b:
     backend: ollama
     model: "gemma4:12b"
+    context_length: 32768    # = OLLAMA_CONTEXT_LENGTH нативной Ollama; от него зависит контекст вопросов
 default_diarization: speakers

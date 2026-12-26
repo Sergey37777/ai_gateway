@@ -16,7 +16,7 @@ async def test_ui_config(make_client):
     assert body["default_transcription"] == "whisper-large-v3-turbo"
     # порядок REGISTRY_DATA, без алиасов whisper-1 / gpt-4o-mini
     assert body["models"] == [
-        {"id": "qwen3-14b", "kind": "chat"},
+        {"id": "qwen3-14b", "kind": "chat", "context_length": 16384},
         {"id": "whisper-large-v3", "kind": "transcription"},
         {"id": "whisper-large-v3-turbo", "kind": "transcription"},
     ]

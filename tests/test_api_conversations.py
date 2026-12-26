@@ -1,5 +1,6 @@
 """API диалогов чата `/api/conversations…` (фейковое хранилище)."""
 
+import asyncio
 import uuid
 from typing import Any  # JSON запросов и ответов в тестах
 
@@ -118,6 +119,7 @@ async def test_list_and_search(make_client):
         "created_at": second["created_at"],
         "updated_at": second["updated_at"],
         "document_id": None,
+        "transcription_id": None,
         "quote": None,
     }
     found = (await client.get(URL, params={"q": "котик"})).json()["data"]
@@ -389,3 +391,67 @@ async def test_create_imported_updated_before_created(make_client):
     client = await make_client()
     body = await create(client, imported={**IMPORTED, "updated_at": "2024-01-01T00:00:00Z"})
     assert body["updated_at"] == body["created_at"] == "2024-03-01T10:00:00Z"
+
+
+# --- вопросы к записям (этап 9) --------------------------------------------------------
+
+
+async def make_record(client: GatewayClient) -> str:
+    r = await client.post("/api/transcriptions", files={"file": ("a.wav", b"RIFF", "audio/wav")})
+    assert r.status_code == 202, r.text
+    return str(r.json()["id"])
+
+
+async def test_record_question_create_list_and_cascade(make_client):
+    client = await make_client()
+    tid = await make_record(client)
+    chat = await create(client)
+    asked = await create(
+        client, title="Конспект", transcription={"id": tid, "context": " [00:00] Привет "}
+    )
+    assert (asked["transcription_id"], asked["context"]) == (tid, "[00:00] Привет")
+    assert (asked["document_id"], asked["quote"]) == (None, None)
+    assert (await client.get(f"{URL}/{asked['id']}")).json() == asked
+
+    plain = (await client.get(URL)).json()["data"]
+    assert [i["id"] for i in plain] == [chat["id"]]
+    assert plain[0]["transcription_id"] is None
+    mine = (await client.get(URL, params={"transcription": tid})).json()["data"]
+    assert [(i["id"], i["transcription_id"]) for i in mine] == [(asked["id"], tid)]
+
+    for _ in range(200):
+        if (await client.get(f"/api/transcriptions/{tid}")).json()["status"] == "done":
+            break
+        await asyncio.sleep(0.01)
+    assert (await client.delete(f"/api/transcriptions/{tid}")).status_code == 204
+    assert (await client.get(f"{URL}/{asked['id']}")).status_code == 404
+
+
+async def test_record_question_errors(make_client):
+    client = await make_client()
+    tid = await make_record(client)
+    did = await make_document(client)
+    base = {"title": "q", "settings": SETTINGS, "messages": [user()]}
+    link = {"id": tid, "context": "к"}
+    origin = {
+        "source": "claude",
+        "id": "1",
+        "created_at": "2024-01-01T00:00:00Z",
+        "updated_at": "2024-01-01T00:00:00Z",
+    }
+    for extra, status, param in (
+        ({"transcription": {"id": str(uuid.uuid4()), "context": "к"}}, 404, "transcription.id"),
+        ({"transcription": {"id": tid, "context": "  "}}, 400, "context"),
+        ({"transcription": {"id": tid, "context": "я" * 200_001}}, 400, "context"),
+        (
+            {"transcription": link, "document": {"id": did, "quote": "ц", "context": "к"}},
+            400,
+            "transcription",
+        ),
+        ({"transcription": link, "imported": origin}, 400, "imported"),
+    ):
+        r = await client.post(URL, json={**base, **extra})
+        assert (r.status_code, r.json()["error"]["param"]) == (status, param), r.text
+    for params in ({"transcription": "x"}, {"transcription": tid, "document": did}):
+        r = await client.get(URL, params=params)
+        assert (r.status_code, r.json()["error"]["param"]) == (400, "transcription")

@@ -117,7 +117,8 @@ async def make_client(tmp_path: Path) -> AsyncIterator[MakeClient]:
         manager = ModelManager(registry.whisper_specs(), factory)
         store = InMemoryTranscriptionStore()
         documents = InMemoryDocumentStore()
-        conversations = InMemoryConversationStore(documents=documents)
+        conversations = InMemoryConversationStore(documents=documents, transcriptions=store)
+        store.conversations = conversations
         documents.conversations = conversations
         app = create_app(
             settings,

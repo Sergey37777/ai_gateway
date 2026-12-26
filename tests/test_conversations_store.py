@@ -19,13 +19,20 @@ from ai_gateway.conversations import (
     ImportOrigin,
     ListQuery,
     SqlConversationStore,
+    TranscriptionLink,
     Usage,
     UserMessage,
 )
 from ai_gateway.db.engine import make_sessions
 from ai_gateway.documents import DocumentStore, SqlDocumentStore
 from ai_gateway.errors import GatewayError
-from tests.fakes import InMemoryConversationStore, InMemoryDocumentStore
+from ai_gateway.store import SqlTranscriptionStore, TranscriptionStore
+from tests.fakes import (
+    InMemoryConversationStore,
+    InMemoryDocumentStore,
+    InMemoryTranscriptionStore,
+)
+from tests.test_store_diarization import transcribed
 
 SETTINGS = ChatSettings(
     model="qwen3-0.6b",
@@ -279,6 +286,51 @@ async def test_delete_document_cascades_questions(linked):
     )
     assert await documents.delete(doc.meta.id) is True
     assert await conversations.get(asked.meta.id) is None
+
+
+# --- вопросы к записям (этап 9) --------------------------------------------------------
+
+
+@pytest.fixture(params=["memory", pytest.param("sql", marks=pytest.mark.postgres)])
+def recorded(request: pytest.FixtureRequest) -> tuple[ConversationStore, TranscriptionStore]:
+    if request.param == "memory":
+        records = InMemoryTranscriptionStore()
+        conversations = InMemoryConversationStore(transcriptions=records)
+        records.conversations = conversations
+        return conversations, records
+    engine: AsyncEngine = request.getfixturevalue("pg_engine")
+    sessions = make_sessions(engine)
+    return SqlConversationStore(sessions), SqlTranscriptionStore(sessions)
+
+
+async def test_record_questions(recorded):
+    conversations, records = recorded
+    tid = await transcribed(records, None)
+    chat = await conversations.create("Чат", SETTINGS, [question()])
+    link = TranscriptionLink(tid, "[00:00] Привет")
+    asked = await conversations.create("Конспект", SETTINGS, [question()], transcription=link)
+    meta = asked.meta
+    assert (meta.transcription_id, meta.context) == (tid, "[00:00] Привет")
+    assert (meta.document_id, meta.quote) == (None, None)
+    loaded = await conversations.get(meta.id)
+    assert loaded is not None and loaded.meta == meta
+    plain = await conversations.list(ListQuery())
+    assert [i.meta.id for i in plain.items] == [chat.meta.id]
+    mine = await conversations.list(ListQuery(transcription=tid))
+    assert [i.meta.id for i in mine.items] == [meta.id]
+    # запись удалили — её вопросы не нужны, обычный диалог остаётся
+    assert await records.delete(tid) is not None
+    assert await conversations.get(meta.id) is None
+    assert await conversations.get(chat.meta.id) is not None
+
+
+async def test_record_question_missing_record(recorded):
+    conversations, _ = recorded
+    with pytest.raises(GatewayError) as caught:
+        await conversations.create(
+            "q", SETTINGS, [question()], transcription=TranscriptionLink(uuid.uuid4(), "к")
+        )
+    assert (caught.value.status_code, caught.value.code) == (404, "transcription_not_found")
 
 
 # --- импорт (этап 6.3) -----------------------------------------------------------------

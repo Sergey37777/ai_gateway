@@ -119,9 +119,13 @@ DOCUMENT_SEARCH = (
     "setweight(to_tsvector('russian'::regconfig, title), 'A') || "
     "to_tsvector('russian'::regconfig, left(text, 1000000))"
 )
+# обычный диалог, вопрос к документу (этап 6) или вопрос к записи (этап 9)
 CONVERSATION_DOCUMENT = (
-    "(document_id IS NULL AND quote IS NULL AND context IS NULL) "
-    "OR (document_id IS NOT NULL AND quote IS NOT NULL AND context IS NOT NULL)"
+    "(document_id IS NULL AND transcription_id IS NULL AND quote IS NULL AND context IS NULL) "
+    "OR (document_id IS NOT NULL AND transcription_id IS NULL "
+    "AND quote IS NOT NULL AND context IS NOT NULL) "
+    "OR (transcription_id IS NOT NULL AND document_id IS NULL "
+    "AND quote IS NULL AND context IS NOT NULL)"
 )
 
 
@@ -164,6 +168,7 @@ class ConversationRow(Base):
         Index("ix_conversations_updated", "updated_at", "id"),
         Index("ix_conversations_search", "search", postgresql_using="gin"),
         Index("ix_conversations_document", "document_id", "updated_at", "id"),
+        Index("ix_conversations_transcription", "transcription_id", "updated_at", "id"),
         CheckConstraint(CONVERSATION_DOCUMENT, name="ck_conversations_document"),
         CheckConstraint(CONVERSATION_IMPORT, name="ck_conversations_import"),
         Index(IMPORT_UNIQUE, "import_source", "import_id", unique=True),
@@ -183,6 +188,10 @@ class ConversationRow(Base):
     )
     quote: Mapped[str | None] = mapped_column(Text)
     context: Mapped[str | None] = mapped_column(Text)
+    # вопрос к записи (этап 9): расшифровка или заметки по ней — в `context`
+    transcription_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("transcriptions.id", ondelete="CASCADE")
+    )
     import_source: Mapped[str | None] = mapped_column(Text)
     import_id: Mapped[str | None] = mapped_column(Text)
 

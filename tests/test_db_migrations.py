@@ -305,3 +305,51 @@ async def test_0006_adds_edit_columns_to_existing_results(pg_engine, postgres_ur
             await connection.execute(text("SELECT revision, original FROM transcription_results"))
         ).one()
     assert tuple(row) == (0, None)
+
+
+async def test_0007_keeps_questions_and_downgrade_drops_record_ones(pg_engine, postgres_url):
+    await asyncio.to_thread(downgrade, postgres_url, "0006")
+    did, tid = uuid.uuid4(), uuid.uuid4()
+    insert = (
+        "INSERT INTO conversations (id, title, settings, document_id, quote, context) "
+        "VALUES (:id, 'в', '{}', :doc, :quote, :context)"
+    )
+    plain, asked, record = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+    async with pg_engine.begin() as connection:
+        await connection.execute(
+            text(
+                "INSERT INTO documents (id, title, filename, format, text, chars) "
+                "VALUES (:id, 'd', 'd.md', 'markdown', 't', 1)"
+            ),
+            {"id": did},
+        )
+        await connection.execute(
+            text(
+                "INSERT INTO transcriptions (id, status, source, title, filename, model, options) "
+                "VALUES (:id, 'done', 'ui', 'x', 'a.wav', 'm', '{}')"
+            ),
+            {"id": tid},
+        )
+        none = {"doc": None, "quote": None, "context": None}
+        await connection.execute(text(insert), {"id": plain, **none})
+        await connection.execute(
+            text(insert), {"id": asked, "doc": did, "quote": "ц", "context": "к"}
+        )
+    await asyncio.to_thread(migrate, postgres_url)
+    link = text(
+        "INSERT INTO conversations (id, title, settings, transcription_id, quote, context) "
+        "VALUES (:id, 'в', '{}', :tid, :quote, :context)"
+    )
+    async with pg_engine.begin() as connection:
+        await connection.execute(link, {"id": record, "tid": tid, "quote": None, "context": "к"})
+    for quote, context in (("ц", "к"), (None, None)):
+        with pytest.raises(IntegrityError):
+            async with pg_engine.begin() as connection:
+                await connection.execute(
+                    link, {"id": uuid.uuid4(), "tid": tid, "quote": quote, "context": context}
+                )
+    await asyncio.to_thread(downgrade, postgres_url, "0006")
+    async with pg_engine.connect() as connection:
+        left = set((await connection.execute(text("SELECT id FROM conversations"))).scalars())
+    assert left == {plain, asked}
+    await asyncio.to_thread(migrate, postgres_url)

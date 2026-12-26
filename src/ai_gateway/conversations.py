@@ -23,6 +23,7 @@ from ai_gateway.db.models import (
     ConversationMessageRow,
     ConversationRow,
     DocumentRow,
+    TranscriptionRow,
 )
 from ai_gateway.db.session import SNIPPET_OPTIONS, session_scope
 from ai_gateway.errors import (
@@ -31,6 +32,7 @@ from ai_gateway.errors import (
     conversation_exists,
     conversation_not_found,
     document_not_found,
+    linked_transcription_not_found,
 )
 
 ReasoningEffort = Literal["none", "low", "medium", "high"]
@@ -96,6 +98,14 @@ class DocumentLink:
 
 
 @dataclass(frozen=True, slots=True)
+class TranscriptionLink:
+    """Привязка вопроса к записи (этап 9); `context` — расшифровка или заметки по ней."""
+
+    id: uuid.UUID
+    context: str
+
+
+@dataclass(frozen=True, slots=True)
 class ImportOrigin:
     """Откуда импортирован диалог (этап 6.3): пара `source + id` уникальна, даты — исходные."""
 
@@ -118,6 +128,8 @@ class ConversationMeta:
     document_id: uuid.UUID | None = None
     quote: str | None = None
     context: str | None = None
+    # вопрос к записи (этап 9); контекст — тоже в `context`
+    transcription_id: uuid.UUID | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -132,8 +144,9 @@ class ListQuery:
     limit: int = DEFAULT_LIMIT
     # курсор: диалоги строго «старше» (`updated_at`, `id`)
     before: tuple[datetime, uuid.UUID] | None = None
-    # None — только обычные диалоги (вкладка «Чат»); id — вопросы этого документа
+    # оба None — только обычные диалоги (вкладка «Чат»); id — вопросы этого документа или записи
     document: uuid.UUID | None = None
+    transcription: uuid.UUID | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -158,8 +171,9 @@ class ConversationStore(Protocol):
         messages: Sequence[Message],
         document: DocumentLink | None = None,
         imported: ImportOrigin | None = None,
+        transcription: TranscriptionLink | None = None,
     ) -> Conversation:
-        """Нет документа из `document` — 404 `document_not_found`; повтор `imported` — 409."""
+        """Нет документа или записи из привязки — 404; повтор `imported` — 409."""
         ...
 
     async def get(self, cid: uuid.UUID) -> Conversation | None: ...
@@ -290,6 +304,7 @@ def _meta(row: ConversationRow, message_count: int) -> ConversationMeta:
         document_id=row.document_id,
         quote=row.quote,
         context=row.context,
+        transcription_id=row.transcription_id,
     )
 
 
@@ -321,8 +336,10 @@ class SqlConversationStore:
         messages: Sequence[Message],
         document: DocumentLink | None = None,
         imported: ImportOrigin | None = None,
+        transcription: TranscriptionLink | None = None,
     ) -> Conversation:
         cid = uuid.uuid4()
+        context: str | None = None
         async with self._session() as session:
             if document is not None:
                 # FOR SHARE: документ не удалят, пока вставляется вопрос к нему
@@ -333,6 +350,18 @@ class SqlConversationStore:
                 )
                 if found is None:
                     raise document_not_found("document.id")
+            if transcription is not None:
+                # то же для записи: ключ блокируется, пока вопрос не вставлен
+                found = await session.scalar(
+                    select(TranscriptionRow.id)
+                    .where(TranscriptionRow.id == transcription.id)
+                    .with_for_update(read=True, key_share=True)
+                )
+                if found is None:
+                    raise linked_transcription_not_found()
+                context = transcription.context
+            elif document is not None:
+                context = document.context
             row = ConversationRow(
                 id=cid,
                 title=title,
@@ -340,7 +369,8 @@ class SqlConversationStore:
                 revision=0,
                 document_id=None if document is None else document.id,
                 quote=None if document is None else document.quote,
-                context=None if document is None else document.context,
+                context=context,
+                transcription_id=None if transcription is None else transcription.id,
             )
             if imported is not None:
                 row.import_source = imported.source
@@ -385,7 +415,10 @@ class SqlConversationStore:
         statement = select(ConversationRow, count).where(
             ConversationRow.document_id.is_(None)
             if query.document is None
-            else ConversationRow.document_id == query.document
+            else ConversationRow.document_id == query.document,
+            ConversationRow.transcription_id.is_(None)
+            if query.transcription is None
+            else ConversationRow.transcription_id == query.transcription,
         )
         snippet: ColumnElement[str | None] = literal(None)
         if query.q:

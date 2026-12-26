@@ -63,6 +63,13 @@ def transcription_not_found(tid: object) -> GatewayError:
     return GatewayError(404, "transcription_not_found", f"Распознавание '{tid}' не найдено")
 
 
+def linked_transcription_not_found() -> GatewayError:
+    """404: запись, к которой задают вопрос (этап 9), удалена."""
+    return GatewayError(
+        404, "transcription_not_found", "Запись не найдена", param="transcription.id"
+    )
+
+
 def transcription_conflict() -> GatewayError:
     """409: `revision` не совпал — расшифровку исправили в другой вкладке (этап 8)."""
     return GatewayError(

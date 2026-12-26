@@ -28,6 +28,7 @@ from ai_gateway.conversations import (
     DocumentLink,
     ImportOrigin,
     Message,
+    TranscriptionLink,
     from_out_of_range,
 )
 from ai_gateway.conversations import ListItem as ConversationListItem
@@ -51,6 +52,7 @@ from ai_gateway.errors import (
     document_conflict,
     document_not_found,
     invalid_state,
+    linked_transcription_not_found,
     transcription_conflict,
 )
 from ai_gateway.registry import DiarizationSpec, WhisperSpec
@@ -339,6 +341,8 @@ class InMemoryTranscriptionStore:
         self.diarization_requested: dict[uuid.UUID, datetime] = {}
         self.revisions: dict[uuid.UUID, int] = {}
         self.originals: dict[uuid.UUID, TranscriptionResult] = {}
+        # связывается в conftest: каскадное удаление вопросов к записи (этап 9)
+        self.conversations: InMemoryConversationStore | None = None
         self.available = True
         self._tick = 0
 
@@ -664,6 +668,10 @@ class InMemoryTranscriptionStore:
         self._check()
         self.results.pop(tid, None)
         self.speakers.pop(tid, None)
+        if self.conversations is not None:
+            store = self.conversations.conversations
+            for cid in [c for c, v in store.items() if v.meta.transcription_id == tid]:
+                del store[cid]
         return self.records.pop(tid, None)
 
     async def queue_position(self, tid: uuid.UUID) -> int | None:
@@ -707,7 +715,13 @@ def fake_encode(_src: Path, dst: Path) -> int:
 class InMemoryConversationStore:
     """`ConversationStore` в памяти: та же семантика `replace_tail`; поиск — подстрока."""
 
-    def __init__(self, documents: "InMemoryDocumentStore | None" = None) -> None:
+    def __init__(
+        self,
+        documents: "InMemoryDocumentStore | None" = None,
+        transcriptions: InMemoryTranscriptionStore | None = None,
+    ) -> None:
+        # записи для проверки привязки вопросов (этап 9)
+        self.transcriptions = transcriptions
         # документы для проверки привязки вопросов (этап 6)
         self.documents = documents
         self.conversations: dict[uuid.UUID, Conversation] = {}
@@ -732,8 +746,14 @@ class InMemoryConversationStore:
         messages: Sequence[Message],
         document: DocumentLink | None = None,
         imported: ImportOrigin | None = None,
+        transcription: TranscriptionLink | None = None,
     ) -> Conversation:
         self._check()
+        if transcription is not None and (
+            self.transcriptions is None or transcription.id not in self.transcriptions.records
+        ):
+            raise linked_transcription_not_found()
+        link = document or transcription
         if document is not None and (
             self.documents is None or document.id not in self.documents.documents
         ):
@@ -752,7 +772,8 @@ class InMemoryConversationStore:
             updated_at=now if imported is None else imported.updated_at,
             document_id=None if document is None else document.id,
             quote=None if document is None else document.quote,
-            context=None if document is None else document.context,
+            context=None if link is None else link.context,
+            transcription_id=None if transcription is None else transcription.id,
         )
         conversation = Conversation(meta=meta, messages=tuple(messages))
         self.conversations[meta.id] = conversation
@@ -774,7 +795,7 @@ class InMemoryConversationStore:
         items: list[ConversationListItem] = []
         for conversation in found:
             meta = conversation.meta
-            if meta.document_id != query.document:
+            if (meta.document_id, meta.transcription_id) != (query.document, query.transcription):
                 continue
             if query.before is not None and (meta.updated_at, meta.id) >= query.before:
                 continue

@@ -26,6 +26,7 @@ from ai_gateway.conversations import (
     ListItem,
     ListQuery,
     Message,
+    TranscriptionLink,
     Usage,
     UserMessage,
     settings_json,
@@ -110,6 +111,13 @@ class DocumentIn(_Strict):
     context: str
 
 
+class TranscriptionIn(_Strict):
+    """Вопрос к записи (этап 9): запись и контекст для модели."""
+
+    id: uuid.UUID
+    context: str
+
+
 class ImportedIn(_Strict):
     """Импортированный диалог (этап 6.3): источник, исходный id и исходные даты."""
 
@@ -133,6 +141,7 @@ class CreateIn(_Strict):
     settings: SettingsIn
     messages: list[MessageIn]
     document: DocumentIn | None = None
+    transcription: TranscriptionIn | None = None
     imported: ImportedIn | None = None
 
 
@@ -175,14 +184,14 @@ def _link(item: DocumentIn) -> DocumentLink:
     )
 
 
-def _document_filter(value: str | None) -> uuid.UUID | None:
+def _link_filter(value: str | None, param: str) -> uuid.UUID | None:
     if value is None:
         return None
     try:
         return uuid.UUID(value)
     except ValueError as exc:
         raise GatewayError(
-            400, "invalid_request_error", "Некорректный id документа", param="document"
+            400, "invalid_request_error", f"Некорректный id в параметре {param}", param=param
         ) from exc
 
 
@@ -230,6 +239,10 @@ def message_json(message: Message) -> dict[str, object]:
     }
 
 
+def _id(value: uuid.UUID | None) -> str | None:
+    return None if value is None else str(value)
+
+
 def meta_json(meta: ConversationMeta) -> dict[str, object]:
     return {
         "id": str(meta.id),
@@ -239,9 +252,10 @@ def meta_json(meta: ConversationMeta) -> dict[str, object]:
         "message_count": meta.message_count,
         "created_at": iso(meta.created_at),
         "updated_at": iso(meta.updated_at),
-        "document_id": None if meta.document_id is None else str(meta.document_id),
+        "document_id": _id(meta.document_id),
         "quote": meta.quote,
         "context": meta.context,
+        "transcription_id": _id(meta.transcription_id),
     }
 
 
@@ -261,8 +275,9 @@ def item_json(item: ListItem, *, search: bool) -> dict[str, object]:
         "message_count": meta.message_count,
         "created_at": iso(meta.created_at),
         "updated_at": iso(meta.updated_at),
-        "document_id": None if meta.document_id is None else str(meta.document_id),
+        "document_id": _id(meta.document_id),
         "quote": meta.quote,
+        "transcription_id": _id(meta.transcription_id),
     }
     if search:
         body["snippet"] = item.snippet
@@ -284,15 +299,30 @@ async def create(body: CreateIn, store: Store) -> dict[str, object]:
     title = _title(body.title)
     messages = [_message(m) for m in body.messages]
     link = None if body.document is None else _link(body.document)
-    if link is not None and body.imported is not None:
+    asked = body.transcription
+    if link is not None and asked is not None:
         raise GatewayError(
             400,
             "invalid_request_error",
-            "Импортированный диалог не может быть вопросом к документу",
+            "Вопрос задаётся либо к документу, либо к записи",
+            param="transcription",
+        )
+    if (link is not None or asked is not None) and body.imported is not None:
+        raise GatewayError(
+            400,
+            "invalid_request_error",
+            "Импортированный диалог не может быть вопросом к документу или записи",
             param="imported",
         )
+    transcription = (
+        None
+        if asked is None
+        else TranscriptionLink(asked.id, _bounded(asked.context, MAX_CONTEXT, "context"))
+    )
     imported = None if body.imported is None else body.imported.to_origin()
-    conversation = await store.create(title, body.settings.to_settings(), messages, link, imported)
+    conversation = await store.create(
+        title, body.settings.to_settings(), messages, link, imported, transcription
+    )
     return conversation_json(conversation)
 
 
@@ -303,12 +333,21 @@ async def list_conversations(
     limit: Annotated[int, Query(ge=1, le=MAX_LIMIT)] = DEFAULT_LIMIT,
     before: str | None = None,
     document: str | None = None,
+    transcription: str | None = None,
 ) -> dict[str, object]:
+    if document is not None and transcription is not None:
+        raise GatewayError(
+            400,
+            "invalid_request_error",
+            "Нужен только один из параметров: document или transcription",
+            param="transcription",
+        )
     query = ListQuery(
         q=(q or "").strip() or None,
         limit=limit,
         before=decode_position(before) if before else None,
-        document=_document_filter(document),
+        document=_link_filter(document, "document"),
+        transcription=_link_filter(transcription, "transcription"),
     )
     page = await store.list(query)
     return {

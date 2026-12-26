@@ -32,6 +32,9 @@ class OllamaSpec(BaseModel):
     name: str
     backend: Literal["ollama"]
     model: str
+    # окно, с которым Ollama запускает модель (`OLLAMA_CONTEXT_LENGTH`): шлюз его не задаёт, а
+    # сообщает UI — лишнее Ollama отбрасывает молча
+    context_length: int = Field(default=16_384, ge=2048)
 
 
 class DiarizationSpec(BaseModel):
