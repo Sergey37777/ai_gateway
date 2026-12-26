@@ -84,6 +84,8 @@ export function RecordQuestions({ record, result, models, onSeek, deps }: Props)
 
   const open = (opened: Opened) => {
     keyRef.current += 1;
+    // вопрос задан; при «Стоп» и ошибке подготовки он остаётся в поле
+    if (opened.kind === "new") setDraft("");
     setMode({ kind: "thread", key: keyRef.current, opened });
   };
 
@@ -115,7 +117,6 @@ export function RecordQuestions({ record, result, models, onSeek, deps }: Props)
       (context) => {
         if (controller.signal.aborted) return;
         contexts.set(key, context);
-        setDraft("");
         open({ kind: "new", question, title, context });
       },
       (e: unknown) => {

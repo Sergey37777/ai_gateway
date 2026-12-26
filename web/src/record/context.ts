@@ -13,10 +13,13 @@ const MAX_BUDGET = 190_000;
 /** Окно чат-модели, если шлюз его не сообщил. */
 export const DEFAULT_WINDOW = 16_384;
 
-/** Таймкод дороже слова: короткие куски одного спикера склеиваются, длинные — делятся. */
-const JOIN_SECONDS = 30;
-const SPLIT_SECONDS = 45;
-const HARD_SPLIT_SECONDS = 90;
+/**
+ * Шаг таймкодов — около 20 секунд: чаще — дорого (таймкод ~8 токенов), реже — модель ссылается на
+ * начало длинной реплики, и перемотка промахивается.
+ */
+const JOIN_SECONDS = 20;
+const SPLIT_SECONDS = 20;
+const HARD_SPLIT_SECONDS = 40;
 
 interface Line {
   start: number;

@@ -135,6 +135,16 @@ test("свой вопрос и уточнение идут с тем же кон
     "assistant",
     "user",
   ]);
+  // второй вопрос берёт готовый контекст; поле после него тоже пустое
+  for (const asked of ["Где?", "Кто?"]) {
+    /* oxlint-disable no-await-in-loop -- вопросы задаются по очереди */
+    await user.click(screen.getByRole("button", { name: "← Все вопросы" }));
+    expect(screen.getByLabelText("Вопрос о записи")).toHaveValue("");
+    await user.type(screen.getByLabelText("Вопрос о записи"), `${asked}{Enter}`);
+    /* oxlint-enable no-await-in-loop */
+  }
+  await user.click(screen.getByRole("button", { name: "← Все вопросы" }));
+  expect(screen.getByLabelText("Вопрос о записи")).toHaveValue("");
 });
 
 test("прежний вопрос: открыть, таймкод за концом записи — не ссылка, удалить", async () => {
