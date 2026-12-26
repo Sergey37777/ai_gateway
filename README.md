@@ -413,6 +413,11 @@ models:
     threshold: 0.9           # порог кластеризации, когда число спикеров не задано (подобран для titanet)
     num_threads: 8           # потоки CPU
     ttl: 600
+  gemma4-12b:
+    backend: ollama          # чат-модель; память и выгрузку ведёт сама Ollama
+    model: "gemma4:12b"      # имя из `ollama list`
+    context_length: 32768    # окно = OLLAMA_CONTEXT_LENGTH (по умолчанию 16384); не завышать:
+                             # лишнее Ollama отбрасывает молча
 default_diarization: speakers   # без этого ключа разметка выключена (UI её не предлагает)
 ```
 
