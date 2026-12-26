@@ -1,10 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, userMessage } from "../api/errors";
 import * as api from "../api/transcriptions";
-import type { EditTarget, SpeakerData, Transcription, TranscriptionJob } from "../api/types";
+import type {
+  EditTarget,
+  SpeakerData,
+  Transcription,
+  TranscriptionJob,
+  UiModel,
+} from "../api/types";
 import { ErrorBanner } from "../components/ErrorBanner";
 import { TitleEditor } from "../components/TitleEditor";
 import { Waveform } from "../components/Waveform";
+import { RecordQuestions } from "../record/RecordQuestions";
+import type { RecordDeps } from "../record/RecordThread";
 import { baseName, isVideo } from "../transcribe/media";
 import { TranscriptView } from "../transcribe/TranscriptView";
 import { DiarizationPanel } from "./DiarizationPanel";
@@ -34,11 +42,15 @@ interface Props {
   onDeleted: () => void;
   /** В шлюзе настроена разметка спикеров (`default_diarization`). */
   diarization?: boolean;
+  /** Чат-модели шлюза: пусто — вопросы к записи не предлагаются (этап 9). */
+  chatModels?: UiModel[];
   /** Подмена API в тестах. */
   deps?: Partial<Api>;
+  questionDeps?: Partial<RecordDeps>;
 }
 
 const POLL_INTERVAL = 1000;
+const NO_MODELS: UiModel[] = [];
 
 type Loaded = { result: Transcription; media: Blob | null };
 
@@ -49,7 +61,15 @@ function diarizing(job: TranscriptionJob): boolean {
   return job.status === "done" && (status === "queued" || status === "running");
 }
 
-export function RecordScreen({ id, localFile, onDeleted, diarization = false, deps }: Props) {
+export function RecordScreen({
+  id,
+  localFile,
+  onDeleted,
+  diarization = false,
+  chatModels = NO_MODELS,
+  deps,
+  questionDeps,
+}: Props) {
   const client: Api = { ...api, ...deps };
   const [job, setJob] = useState<TranscriptionJob | null>(null);
   const [missing, setMissing] = useState(false);
@@ -57,6 +77,10 @@ export function RecordScreen({ id, localFile, onDeleted, diarization = false, de
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [renaming, setRenaming] = useState(false);
   const [now] = useState(() => new Date());
+  const seekRef = useRef<((time: number) => void) | null>(null);
+  const seekTo = useCallback((time: number) => {
+    seekRef.current?.(time);
+  }, []);
   const { getTranscription, getResult, getAudio } = client;
 
   const fetchJob = useCallback(
@@ -256,6 +280,19 @@ export function RecordScreen({ id, localFile, onDeleted, diarization = false, de
               {diarizationPanel}
               {actions}
             </>
+          }
+          seekRef={seekRef}
+          above={
+            chatModels.length > 0 &&
+            loaded.result.text.trim() !== "" && (
+              <RecordQuestions
+                record={{ id, title: job.title }}
+                result={loaded.result}
+                models={chatModels}
+                onSeek={loaded.media === null ? null : seekTo}
+                {...(questionDeps !== undefined && { deps: questionDeps })}
+              />
+            )
           }
           onEditLine={editLine}
           onReset={resetText}

@@ -9,13 +9,14 @@ This file provides guidance to Codex when working with code in this repository.
 (3.1), **этап 4** — фоновые задачи и история распознаваний в PostgreSQL, **этап 5** — диалоги
 чата в истории — и **этап 6** — документы (чтение, правка, вопросы к модели); **6.1** — правка
 документа моделью и загрузка архивов; **6.2** — загрузка PDF и DOCX (конвертация в Markdown); **6.3** — импорт диалогов из экспорта ChatGPT
-и Claude; **этап 7** — разметка спикеров; **этап 8** — подсказка для Whisper и правка расшифровки. Спецификации —
+и Claude; **этап 7** — разметка спикеров; **этап 8** — подсказка для Whisper и правка расшифровки; **этап 9** — конспект и вопросы по записи. Спецификации —
 `docs/superpowers/specs/2026-11-04-ai-gateway-stage{1,2,3,4}-design.md`, `…-word-timestamps-design.md`,
 `2026-11-08-ai-gateway-stage5-design.md`, `2026-11-15-ai-gateway-stage6-documents-design.md`,
 `2026-11-17-ai-gateway-stage6.1-edits-archives-design.md`, `2026-11-17-ai-gateway-stage6.2-pdf-docx-design.md` и
 `2026-11-30-ai-gateway-stage6.3-chat-import-design.md`, `2026-12-21-ai-gateway-stage7-diarization-design.md`
 (и прототип выбора движка `…-stage7-diarization-prototype-design.md`),
-`2026-12-26-ai-gateway-stage8-hint-edit-design.md`; они источник истины по API, форматам ответов, кодам ошибок и тестам.
+`2026-12-26-ai-gateway-stage8-hint-edit-design.md`,
+`2026-12-26-ai-gateway-stage9-record-questions-design.md`; они источник истины по API, форматам ответов, кодам ошибок и тестам.
 Если код расходится со спецификацией — сначала уточнить у пользователя, а не молча менять одно
 под другое.
 
@@ -156,6 +157,13 @@ npm run test:e2e             # Playwright: сборка + реальный шл�
   полуинтервал слов, у записи без слов — `id` сегмента. В UI: `transcribe/useLineEditor.ts` (одна
   открытая строка, переход с сохранением), `LineEditor`, `lines.ts`, `storedHint.ts`.
   `AIGW_TEST_DATABASE_URL` — готовая пустая БД для `-m postgres` вместо testcontainers.
+- **Этап 9 — вопросы к записи:** конспект и вопросы — диалог этапа 5 с `transcription_id` и `context`
+  (без `quote`; каскад при удалении записи; `?transcription=` в списке). UI — `web/src/record/`:
+  `context.ts` (строки `[ММ:СС] Имя: текст`, бюджет по `models[].context_length` из `/ui/config`),
+  `request.ts` (промпт; длинная запись → заметки модели по частям, `prepareContext`), `timecodes.ts`
+  (`[12:34]` → ссылка `#t=754`), `RecordQuestions`/`RecordThread`. `context_length` в `models.yaml` —
+  окно, с которым Ollama реально запускает модель (`OLLAMA_CONTEXT_LENGTH`): шлюз его не задаёт, а
+  лишнее Ollama отбрасывает молча. Формат ответа описан в системном промпте, вопрос хранится коротким.
 - **`errors.py`** — все ошибки отдаются в формате OpenAI `{"error": {message, type, param, code}}`
   через `GatewayError`; OOM/ошибка загрузки модели → 503 `model_unavailable` + `Retry-After`.
 - Конфигурация: env с префиксом `AIGW_` (`config.py`, pydantic-settings) + реестр моделей

@@ -6,6 +6,7 @@ import {
   useState,
   type MouseEvent,
   type ReactNode,
+  type RefObject,
 } from "react";
 import type { Transcription } from "../api/types";
 import { CopyButton } from "../components/CopyButton";
@@ -39,6 +40,10 @@ interface Props {
   onReset?: () => void;
   /** Перечитать запись после конфликта правок. */
   onReload?: () => void;
+  /** Блок над текстом: вопросы к записи. */
+  above?: ReactNode;
+  /** Сюда кладётся перемотка плеера — для таймкодов в ответах модели. */
+  seekRef?: RefObject<((time: number) => void) | null>;
 }
 
 type View = "utterances" | "segments";
@@ -74,6 +79,8 @@ export function TranscriptView({
   onEditLine,
   onReset,
   onReload,
+  above,
+  seekRef,
 }: Props) {
   const mediaRef = useRef<HTMLVideoElement & HTMLAudioElement>(null);
   const [playerFailed, setPlayerFailed] = useState(false);
@@ -123,6 +130,14 @@ export function TranscriptView({
     },
     [seekable],
   );
+
+  useEffect(() => {
+    if (seekRef === undefined) return undefined;
+    seekRef.current = seek;
+    return () => {
+      seekRef.current = null;
+    };
+  }, [seekRef, seek]);
 
   const onTimeUpdate = () => {
     const time = mediaRef.current?.currentTime ?? 0;
@@ -249,6 +264,7 @@ export function TranscriptView({
         <p className="sheet muted result-main">Речь не распознана</p>
       ) : (
         <div className="result-main">
+          {above}
           <section className="sheet">
             <div className="sheet-head">
               <h3>Текст</h3>

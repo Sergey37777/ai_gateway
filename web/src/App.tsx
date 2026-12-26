@@ -208,6 +208,7 @@ export function App() {
                     id={route.recordId}
                     localFile={recentFiles.get(route.recordId) ?? null}
                     diarization={configState.config.default_diarization !== null}
+                    chatModels={configState.config.models.filter((m) => m.kind === "chat")}
                     onDeleted={() => {
                       window.location.hash = "history";
                     }}

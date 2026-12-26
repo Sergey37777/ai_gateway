@@ -5,6 +5,8 @@ export type ModelKind = "transcription" | "chat" | "diarization";
 export interface UiModel {
   id: string;
   kind: ModelKind;
+  /** Окно контекста чат-модели в токенах (этап 9). */
+  context_length?: number;
 }
 
 export interface UiLanguage {
@@ -203,6 +205,12 @@ export interface TailResult {
 }
 
 /** Привязка вопроса к документу при создании диалога. */
+/** Привязка вопроса к записи (этап 9): `context` — расшифровка или заметки по ней. */
+export interface TranscriptionLink {
+  id: string;
+  context: string;
+}
+
 export interface DocumentLink {
   id: string;
   quote: string;

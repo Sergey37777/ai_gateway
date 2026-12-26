@@ -208,3 +208,13 @@ test("ответ не прошёл проверку → ApiError «Некорр�
   fetchMock.mockResolvedValue(respond(200, { id: 1 }));
   await expect(getConversation("c1")).rejects.toThrow("Некорректный ответ сервера");
 });
+
+test("вопросы к записи: фильтр списка и привязка при создании", async () => {
+  fetchMock.mockResolvedValue(respond(200, { data: [], next: null }));
+  await listConversations({ transcription: "t 1" });
+  expect(lastCall().url).toBe("/api/conversations?transcription=t+1");
+  fetchMock.mockResolvedValue(respond(201, CONVERSATION));
+  const transcription = { id: "t1", context: "[00:00] Привет" };
+  await createConversation({ title: "Конспект", settings: SETTINGS, messages: [], transcription });
+  expect(bodyOf(lastCall().init)).toMatchObject({ transcription });
+});

@@ -1,0 +1,256 @@
+import { useEffect, useRef, useState, type MouseEvent } from "react";
+import type { streamChat as defaultStreamChat } from "../api/chat";
+import type * as conversationsApi from "../api/conversations";
+import { ApiError, userMessage } from "../api/errors";
+import { Composer } from "../chat/Composer";
+import { Markdown } from "../chat/Markdown";
+import { MessageList } from "../chat/MessageList";
+import { fromApiMessages, titleFrom, toApiSettings } from "../chat/persist";
+import type { ChatSettings } from "../chat/request";
+import { useChatSession } from "../chat/useChatSession";
+import { useConversationSaver } from "../chat/useConversationSaver";
+import { ErrorBanner } from "../components/ErrorBanner";
+import { buildRecordRequest, isNotes } from "./request";
+import { linkedTime, linkTimecodes } from "./timecodes";
+
+export interface RecordDeps {
+  streamChat: typeof defaultStreamChat;
+  listConversations: typeof conversationsApi.listConversations;
+  getConversation: typeof conversationsApi.getConversation;
+  createConversation: typeof conversationsApi.createConversation;
+  replaceTail: typeof conversationsApi.replaceTail;
+  patchConversation: typeof conversationsApi.patchConversation;
+  deleteConversation: typeof conversationsApi.deleteConversation;
+}
+
+/** Открытый диалог: сохранённый (по id) или новый вопрос с готовым контекстом. */
+export type Opened =
+  | { kind: "saved"; id: string }
+  | { kind: "new"; question: string; title: string | null; context: string };
+
+interface Props {
+  record: { id: string; title: string; duration: number };
+  opened: Opened;
+  settings: ChatSettings;
+  models: string[];
+  deps: RecordDeps;
+  /** Перемотка плеера; `null` — плеера нет. */
+  onSeek: ((time: number) => void) | null;
+  onBack: () => void;
+  /** Диалог создан, изменён или удалён — список вопросов устарел. */
+  onChanged: () => void;
+}
+
+type Loading = { kind: "ready" } | { kind: "loading" } | { kind: "error"; message: string };
+
+/** Один вопрос к записи: ответы с таймкодами-ссылками, дальше — диалог как в чате. */
+export function RecordThread({
+  record,
+  opened,
+  settings,
+  models,
+  deps,
+  onSeek,
+  onBack,
+  onChanged,
+}: Props) {
+  const [context, setContext] = useState(opened.kind === "new" ? opened.context : "");
+  const contextRef = useRef(context);
+  const settingsRef = useRef(settings);
+  const [loading, setLoading] = useState<Loading>(
+    opened.kind === "new" ? { kind: "ready" } : { kind: "loading" },
+  );
+  const [actionError, setActionError] = useState<string | null>(null);
+
+  const saver = useConversationSaver({
+    api: deps,
+    onCreated: onChanged,
+    onSaved: onChanged,
+    createExtra: () => ({
+      ...(opened.kind === "new" && {
+        title: opened.title ?? titleFrom(opened.question, false),
+      }),
+      transcription: { id: record.id, context: contextRef.current },
+    }),
+  });
+
+  const session = useChatSession({
+    streamChat: deps.streamChat,
+    buildBody: (history, current) =>
+      buildRecordRequest(history, current, { title: record.title, context: contextRef.current }),
+    settings: () => settingsRef.current,
+    onApply: (next, action) => {
+      if (action.type !== "delta" && action.type !== "usage" && action.type !== "started") {
+        saver.sync(next.messages, toApiSettings(settingsRef.current));
+      }
+    },
+  });
+  const { state, run, stop, busy } = session;
+  const conflict = saver.status.kind === "conflict";
+
+  const load = (id: string) => {
+    setLoading({ kind: "loading" });
+    deps.getConversation(id).then(
+      (conversation) => {
+        saver.reset(conversation);
+        contextRef.current = conversation.context ?? "";
+        setContext(contextRef.current);
+        const saved = conversation.settings.model;
+        settingsRef.current = {
+          ...settingsRef.current,
+          model: models.includes(saved) ? saved : settingsRef.current.model,
+        };
+        session.apply({ type: "load", messages: fromApiMessages(conversation.messages, 0) });
+        setLoading({ kind: "ready" });
+      },
+      (error: unknown) => {
+        setLoading({
+          kind: "error",
+          message:
+            error instanceof ApiError && error.status === 404
+              ? "Вопрос не найден — возможно, его удалили"
+              : userMessage(error),
+        });
+      },
+    );
+  };
+
+  // вопрос задаётся один раз после монтирования; таймер — чтобы проверочное размонтирование
+  // StrictMode не отправило его дважды и не остановило
+  const startRef = useRef(() => {
+    if (opened.kind === "new") run({ type: "send", text: opened.question, images: [] });
+    else load(opened.id);
+  });
+  const stopRef = useRef(stop);
+  useEffect(() => {
+    stopRef.current = stop;
+  });
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      startRef.current();
+    }, 0);
+    return () => {
+      window.clearTimeout(timer);
+      // уход во время ответа — как «Стоп»: обрезанный ответ сохраняется
+      stopRef.current();
+    };
+  }, []);
+
+  const unsafe = busy || saver.unsaved;
+  useEffect(() => {
+    if (!unsafe) return undefined;
+    const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => {
+      window.removeEventListener("beforeunload", onBeforeUnload);
+    };
+  }, [unsafe]);
+
+  const remove = () => {
+    const id = saver.conversationId;
+    if (id === null) {
+      onBack();
+      return;
+    }
+    if (!window.confirm("Удалить вопрос?")) return;
+    session.abort();
+    deps.deleteConversation(id).then(
+      () => {
+        onChanged();
+        onBack();
+      },
+      (error: unknown) => {
+        setActionError(userMessage(error));
+      },
+    );
+  };
+
+  const reload = () => {
+    if (saver.conversationId !== null) load(saver.conversationId);
+  };
+
+  // таймкоды в ответах — ссылки `#t=…`: один обработчик на всю переписку
+  const onAnswerClick = (event: MouseEvent<HTMLDivElement>) => {
+    if (!(event.target instanceof Element)) return;
+    const time = linkedTime(event.target.closest("a")?.getAttribute("href"));
+    if (time === null) return;
+    event.preventDefault();
+    onSeek?.(time);
+  };
+
+  return (
+    <div className="record-thread" onClick={onAnswerClick}>
+      <div className="record-thread-bar">
+        <button type="button" className="button-secondary" onClick={onBack}>
+          ← Все вопросы
+        </button>
+        <button
+          type="button"
+          className="button-secondary button-quiet-danger"
+          aria-label="Удалить вопрос"
+          onClick={remove}
+        >
+          Удалить
+        </button>
+      </div>
+      {loading.kind === "loading" && <p className="muted">Загрузка…</p>}
+      {loading.kind === "error" && <ErrorBanner message={loading.message} />}
+      {actionError !== null && <ErrorBanner message={actionError} />}
+      {loading.kind === "ready" && (
+        <>
+          <MessageList
+            messages={state.messages}
+            busy={busy || conflict}
+            onEdit={(id, text) => {
+              run({ type: "edit", id, text });
+            }}
+            onRegenerate={() => {
+              run({ type: "regenerate" });
+            }}
+            renderAssistant={(message) => (
+              <Markdown
+                text={
+                  onSeek === null
+                    ? message.content
+                    : linkTimecodes(message.content, record.duration)
+                }
+              />
+            )}
+          />
+          {isNotes(context) && (
+            <p className="muted small">
+              Запись длинная: модель отвечает по своим заметкам, а не по полному тексту — точные
+              слова проверяйте в расшифровке.
+            </p>
+          )}
+          {saver.status.kind === "error" && (
+            <div className="chat-save-error" role="status">
+              <span>Не сохранено: {saver.status.message}</span>
+              <button type="button" className="button-secondary" onClick={saver.retry}>
+                Повторить сохранение
+              </button>
+            </div>
+          )}
+          {conflict && (
+            <div className="chat-save-error" role="status">
+              <span>Вопрос изменён в другой вкладке</span>
+              <button type="button" className="button-secondary" onClick={reload}>
+                Загрузить заново
+              </button>
+            </div>
+          )}
+          <Composer
+            disabled={conflict}
+            streaming={busy}
+            onSend={(text, images) => {
+              run({ type: "send", text, images });
+            }}
+            onStop={stop}
+          />
+        </>
+      )}
+    </div>
+  );
+}

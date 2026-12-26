@@ -16,6 +16,7 @@ import type {
   DocumentLink,
   ImportedOrigin,
   TailResult,
+  TranscriptionLink,
 } from "./types";
 
 const BASE = "/api/conversations";
@@ -208,15 +209,16 @@ function path(id: string): string {
   return `${BASE}/${encodeURIComponent(id)}`;
 }
 
-/** Без `document` — обычные диалоги; с ним — вопросы этого документа. */
+/** Без `document` и `transcription` — обычные диалоги; с ними — вопросы документа или записи. */
 export async function listConversations(
-  params: { q?: string; before?: string; document?: string },
+  params: { q?: string; before?: string; document?: string; transcription?: string },
   signal?: AbortSignal,
 ): Promise<ConversationPage> {
   const query = new URLSearchParams();
   if (params.q !== undefined && params.q !== "") query.set("q", params.q);
   if (params.before !== undefined) query.set("before", params.before);
   if (params.document !== undefined) query.set("document", params.document);
+  if (params.transcription !== undefined) query.set("transcription", params.transcription);
   const suffix = query.size > 0 ? `?${query.toString()}` : "";
   const data = await json(`${BASE}${suffix}`, signal ? { signal } : {});
   if (!isRecord(data) || !Array.isArray(data["data"])) throw invalid();
@@ -238,6 +240,7 @@ export async function createConversation(body: {
   settings: ApiChatSettings;
   messages: ApiMessage[];
   document?: DocumentLink;
+  transcription?: TranscriptionLink;
   /** Импортированный диалог (этап 6.3): повтор `source + id` — 409 `conversation_exists`. */
   imported?: ImportedOrigin;
 }): Promise<Conversation> {

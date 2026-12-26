@@ -8,8 +8,7 @@ import { Composer } from "../chat/Composer";
 import { MessageList } from "../chat/MessageList";
 import { fromApiMessages, titleFrom, toApiSettings } from "../chat/persist";
 import type { ChatSettings as RequestSettings } from "../chat/request";
-import { parseMaxTokens, parseTemperature } from "../chat/settings";
-import { readStoredSettings } from "../chat/storedSettings";
+import { questionSettings } from "../chat/questionSettings";
 import { useChatSession } from "../chat/useChatSession";
 import { useConversationSaver } from "../chat/useConversationSaver";
 import { EditableAnswer } from "./EditableAnswer";
@@ -54,21 +53,6 @@ const DEFAULT_QUESTION = "Что это значит?";
 
 type Loading = { kind: "ready" } | { kind: "loading" } | { kind: "error"; message: string };
 
-/** Настройки вопроса: модель — из панели, остальное — последние настройки чата. */
-function initialSettings(models: string[]): RequestSettings {
-  const stored = readStoredSettings();
-  const model = stored !== null && models.includes(stored.model) ? stored.model : (models[0] ?? "");
-  return {
-    model,
-    // системный промпт вопроса — свой (documentSystemPrompt), промпт чата не используется
-    systemPrompt: "",
-    temperature: parseTemperature(stored?.draft.temperature ?? ""),
-    maxTokens: parseMaxTokens(stored?.draft.maxTokens ?? ""),
-    reasoningEffort:
-      stored === null || stored.draft.reasoningEffort === "" ? null : stored.draft.reasoningEffort,
-  };
-}
-
 /** Один вопрос к документу: цитата, первый вопрос (черновик), дальше — диалог как в чате. */
 export function QuestionThread({
   document,
@@ -91,7 +75,7 @@ export function QuestionThread({
     conversationId === null ? { kind: "ready" } : { kind: "loading" },
   );
   const [actionError, setActionError] = useState<string | null>(null);
-  const [initial] = useState(() => initialSettings(models));
+  const [initial] = useState(() => questionSettings(models));
   const settingsRef = useRef<RequestSettings>(initial);
   const [model, setModel] = useState(initial.model);
   const quoteRef = useRef({ quote, context });

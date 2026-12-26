@@ -8,7 +8,13 @@
 import { useEffect, useState } from "react";
 import type { createConversation, patchConversation, replaceTail } from "../api/conversations";
 import { ApiError, userMessage } from "../api/errors";
-import type { ApiChatSettings, ApiMessage, Conversation, DocumentLink } from "../api/types";
+import type {
+  ApiChatSettings,
+  ApiMessage,
+  Conversation,
+  DocumentLink,
+  TranscriptionLink,
+} from "../api/types";
 import { hasUnsaved, planWrite, titleFrom, type WritePlan } from "./persist";
 import type { ChatMessage } from "./state";
 
@@ -27,8 +33,12 @@ export interface SaverOptions {
   onCreated: (conversation: Conversation) => void;
   /** Записаны сообщения существующего диалога: поднять его в панели. */
   onSaved: (meta: { id: string; updated_at: string }) => void;
-  /** Вопрос к документу: своё название и привязка при создании диалога. */
-  createExtra?: () => { title?: string; document?: DocumentLink };
+  /** Вопрос к документу или записи: своё название и привязка при создании диалога. */
+  createExtra?: () => {
+    title?: string;
+    document?: DocumentLink;
+    transcription?: TranscriptionLink;
+  };
 }
 
 export interface SaverView {
@@ -227,6 +237,7 @@ export class ConversationSaver {
           settings: work.settings,
           messages: work.plan.messages,
           ...(extra.document !== undefined && { document: extra.document }),
+          ...(extra.transcription !== undefined && { transcription: extra.transcription }),
         });
         if (epoch !== this.epoch) return;
         this.id = created.id;

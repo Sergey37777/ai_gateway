@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { ApiError } from "../api/errors";
 import type * as api from "../api/transcriptions";
 import type { SpeakerData, Transcription, TranscriptionJob } from "../api/types";
+import { fakeApi, fakeStream } from "../documents/fixtures";
 import { job } from "./fixtures";
 import { RecordScreen } from "./RecordScreen";
 
@@ -343,4 +344,32 @@ test("откат при чужой правке: сообщение и свеж�
   await user.click(await screen.findByRole("button", { name: "Вернуть исходный текст" }));
   expect(await screen.findByRole("alert")).toHaveTextContent("Запись изменена");
   expect(await screen.findByText("Из другой вкладки")).toBeInTheDocument();
+});
+
+test("вопросы к записи: карточка — только при чат-моделях; таймкод перематывает плеер", async () => {
+  const play = vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue();
+  const stream = fakeStream();
+  const { api: questions } = fakeApi();
+  const props = {
+    id: "job-1",
+    localFile: null,
+    onDeleted: () => undefined,
+    deps: deps(),
+    questionDeps: { ...questions, streamChat: stream.streamChat },
+  };
+  const view = render(<RecordScreen {...props} />);
+  await screen.findByText("Привет мир");
+  expect(screen.queryByRole("region", { name: "Спросить о записи" })).toBeNull();
+  view.rerender(<RecordScreen {...props} chatModels={[{ id: "gemma", kind: "chat" }]} />);
+  const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+  await user.click(screen.getByRole("button", { name: "Конспект" }));
+  await vi.waitFor(() => {
+    expect(stream.calls).toHaveLength(1);
+  });
+  stream.call(0).push({ event: { type: "content", text: "Приветствие [00:01]" } });
+  stream.call(0).push({ end: true });
+  await user.click(await screen.findByRole("link", { name: "00:01" }));
+  expect(document.querySelector("audio")?.currentTime).toBe(1);
+  expect(play).toHaveBeenCalled();
+  play.mockRestore();
 });
