@@ -108,12 +108,11 @@ export function RecordScreen({
   const speakersKey = `${job?.diarization?.status ?? "none"}:${String(job?.diarization?.speakers)}`;
   const shownKey = useRef<string | null>(null);
   useEffect(() => {
-    if (loaded === null || job === null || diarizing(job)) return undefined;
-    if (shownKey.current === null) {
-      shownKey.current = speakersKey;
-      return undefined;
-    }
-    if (shownKey.current === speakersKey) return undefined;
+    if (loaded === null || job === null) return undefined;
+    // результат показан — запомнить, при какой разметке: и если она ещё идёт, иначе её конец
+    // остался бы незамеченным
+    shownKey.current ??= speakersKey;
+    if (diarizing(job) || shownKey.current === speakersKey) return undefined;
     shownKey.current = speakersKey;
     const stale = new AbortController();
     getResult(id).then(

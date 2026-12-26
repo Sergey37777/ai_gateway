@@ -373,3 +373,31 @@ test("вопросы к записи: карточка — только при �
   expect(play).toHaveBeenCalled();
   play.mockRestore();
 });
+
+test("запись открыта во время первой разметки — реплики появляются сами", async () => {
+  const running = { status: "running", error: null, progress: 0.5, num_speakers: null } as const;
+  const speakers = { model: "m", turns: [{ start: 0, end: 2, speaker: "S1" }], names: {} };
+  const getTranscription = vi.fn<JobFn>(() =>
+    Promise.resolve(job({ diarization: { ...running, speakers: null } })),
+  );
+  const getResult = vi.fn<(id: string) => Promise<Transcription>>(() => Promise.resolve(RESULT));
+  render(
+    <RecordScreen
+      id="job-1"
+      localFile={null}
+      onDeleted={() => undefined}
+      diarization
+      deps={deps({ getTranscription, getResult })}
+    />,
+  );
+  await screen.findByText("Привет мир");
+  await vi.advanceTimersByTimeAsync(2000);
+  expect(getResult).toHaveBeenCalledTimes(1);
+  getResult.mockResolvedValue({ ...RESULT, speakers });
+  getTranscription.mockResolvedValue(
+    job({ diarization: { ...running, status: "done", progress: null, speakers: 1 } }),
+  );
+  await vi.advanceTimersByTimeAsync(2000);
+  expect(await screen.findByRole("region", { name: "Спикеры" })).toBeInTheDocument();
+  expect(getResult).toHaveBeenCalledTimes(2);
+});
