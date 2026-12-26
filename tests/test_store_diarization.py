@@ -156,6 +156,11 @@ async def test_save_and_clear_speakers(store):
     record = await store.get(tid)
     assert record is not None and record.diarization is None
     assert await store.get_speakers(tid) is None
+    # снятая разметка — не «прежняя»: отмена новой не должна вернуть статус done
+    await store.request_diarization(tid, DiarizationOptions())
+    await store.cancel_diarization(tid)
+    record = await store.get(tid)
+    assert record is not None and record.diarization is None
 
 
 async def test_requeue_running_diarization(store):
