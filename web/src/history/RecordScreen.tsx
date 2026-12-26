@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, userMessage } from "../api/errors";
 import * as api from "../api/transcriptions";
-import type { SpeakerData, Transcription, TranscriptionJob } from "../api/types";
+import type { EditTarget, SpeakerData, Transcription, TranscriptionJob } from "../api/types";
 import { ErrorBanner } from "../components/ErrorBanner";
 import { TitleEditor } from "../components/TitleEditor";
 import { Waveform } from "../components/Waveform";
@@ -23,6 +23,8 @@ type Api = Pick<
   | "requestDiarization"
   | "renameSpeakers"
   | "clearSpeakers"
+  | "editResult"
+  | "resetResult"
 >;
 
 interface Props {
@@ -170,6 +172,32 @@ export function RecordScreen({ id, localFile, onDeleted, diarization = false, de
     setLoaded((prev) => (prev === null ? prev : { ...prev, result: { ...prev.result, speakers } }));
   };
 
+  const setResult = (result: Transcription) => {
+    setLoaded((prev) => (prev === null ? prev : { ...prev, result }));
+  };
+
+  const editLine = async (target: EditTarget, text: string, revision: number) => {
+    const result = await client.editResult(id, target, text, revision);
+    setResult(result);
+    return result;
+  };
+
+  const reload = () => {
+    client.getResult(id).then(setResult, (e: unknown) => {
+      setError(userMessage(e));
+    });
+  };
+
+  const resetText = () => {
+    if (loaded === null) return;
+    if (!window.confirm("Вернуть распознанный текст? Все исправления пропадут.")) return;
+    client.resetResult(id, loaded.result.revision).then(setResult, (e: unknown) => {
+      setError(userMessage(e));
+      // правили в другой вкладке — показать, что там сейчас
+      if (e instanceof ApiError && e.code === "transcription_conflict") reload();
+    });
+  };
+
   const diarizationPanel = diarization && done && job.has_audio && (
     <DiarizationPanel
       diarization={job.diarization}
@@ -229,6 +257,9 @@ export function RecordScreen({ id, localFile, onDeleted, diarization = false, de
               {actions}
             </>
           }
+          onEditLine={editLine}
+          onReset={resetText}
+          onReload={reload}
           onRenameSpeaker={(label, name) => {
             client.renameSpeakers(id, { [label]: name }).then(setSpeakers, (e: unknown) => {
               setError(userMessage(e));

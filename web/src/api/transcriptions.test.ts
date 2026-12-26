@@ -6,6 +6,7 @@ import {
   clearSpeakers,
   createTranscription,
   deleteTranscription,
+  editResult,
   getAudio,
   getResult,
   getTranscription,
@@ -14,6 +15,7 @@ import {
   renameSpeakers,
   renameTranscription,
   requestDiarization,
+  resetResult,
   retryTranscription,
 } from "./transcriptions";
 import type { XhrLike } from "./xhr";
@@ -317,4 +319,37 @@ test("requestDiarization, renameSpeakers, clearSpeakers", async () => {
   await clearSpeakers("6f1c");
   [url, init] = fetchMock.mock.calls[2] ?? [];
   expect(init?.method).toBe("DELETE");
+});
+
+function sentForm(hotwords: string): FormData | null {
+  const xhr = new FakeXhr();
+  void createTranscription(
+    new File(["x"], "a.wav"),
+    { model: "m", language: null, title: null, hotwords },
+    {},
+    () => xhr,
+  );
+  return xhr.body;
+}
+
+test("createTranscription: подсказка уходит полем hotwords, пустая — нет", () => {
+  expect(sentForm("Ляпин, Postgres")?.get("hotwords")).toBe("Ляпин, Postgres");
+  expect(sentForm("")?.has("hotwords")).toBe(false);
+});
+
+test("editResult и resetResult: адрес строки, счётчик и разбор ответа", async () => {
+  const body = { text: "а", segments: [], words: [], revision: 3, edited: true };
+  fetchMock.mockResolvedValue(respond(200, body));
+  const result = await editResult("6f1c", { words: [2, 5] }, "а", 2);
+  expect([result.revision, result.edited]).toEqual([3, true]);
+  let [url, init] = fetchMock.mock.calls[0] ?? [];
+  expect(url).toBe("/api/transcriptions/6f1c/result");
+  expect(init?.method).toBe("PATCH");
+  expect(init?.body).toBe('{"words":[2,5],"text":"а","revision":2}');
+
+  fetchMock.mockResolvedValue(respond(200, { ...body, revision: 4, edited: false }));
+  expect((await resetResult("6f1c", 3)).edited).toBe(false);
+  [url, init] = fetchMock.mock.calls[1] ?? [];
+  expect(url).toBe("/api/transcriptions/6f1c/result/reset");
+  expect(init?.body).toBe('{"revision":3}');
 });

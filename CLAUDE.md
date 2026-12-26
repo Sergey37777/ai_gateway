@@ -9,12 +9,13 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 (3.1), **этап 4** — фоновые задачи и история распознаваний в PostgreSQL, **этап 5** — диалоги
 чата в истории — и **этап 6** — документы (чтение, правка, вопросы к модели); **6.1** — правка
 документа моделью и загрузка архивов; **6.2** — загрузка PDF и DOCX (конвертация в Markdown); **6.3** — импорт диалогов из экспорта ChatGPT
-и Claude; **этап 7** — разметка спикеров. Спецификации —
+и Claude; **этап 7** — разметка спикеров; **этап 8** — подсказка для Whisper и правка расшифровки. Спецификации —
 `docs/superpowers/specs/2026-11-04-ai-gateway-stage{1,2,3,4}-design.md`, `…-word-timestamps-design.md`,
 `2026-11-08-ai-gateway-stage5-design.md`, `2026-11-15-ai-gateway-stage6-documents-design.md`,
 `2026-11-17-ai-gateway-stage6.1-edits-archives-design.md`, `2026-11-17-ai-gateway-stage6.2-pdf-docx-design.md` и
 `2026-11-30-ai-gateway-stage6.3-chat-import-design.md`, `2026-12-21-ai-gateway-stage7-diarization-design.md`
-(и прототип выбора движка `…-stage7-diarization-prototype-design.md`); они источник истины по API, форматам ответов, кодам ошибок и тестам.
+(и прототип выбора движка `…-stage7-diarization-prototype-design.md`),
+`2026-12-26-ai-gateway-stage8-hint-edit-design.md`; они источник истины по API, форматам ответов, кодам ошибок и тестам.
 Если код расходится со спецификацией — сначала уточнить у пользователя, а не молча менять одно
 под другое.
 
@@ -145,6 +146,16 @@ npm run test:e2e             # Playwright: сборка + реальный шл�
   слова совмещаются с репликами разметки на клиенте (`transcribe/speakers.ts`), реплики —
   `UtteranceRow`, легенда с переименованием — `SpeakerLegend`, управление — `DiarizationPanel`.
   Прототип выбора движка — отдельный uv-проект `prototypes/diarization/` (не часть шлюза).
+- **Этап 8 — подсказка и правка расшифровки:** `hotwords` (форма `POST /api/transcriptions`, до 400
+  знаков) → `TranscriptionOptions.hotwords`; с подсказкой `backends/whisper.py` выключает
+  `condition_on_previous_text`, иначе теряются куски речи. Не обрамлять подсказку («Glossary: …», точка
+  в конце): Whisper чаще пропускает начало записи. Правка строки — `edits.py` (чистое слияние по
+  словам: нетронутые слова сохраняют время, новые остаются в сегменте заменённых), в хранилище —
+  `edit_result`/`reset_result` под `SELECT … FOR UPDATE`, `revision` → 409 `transcription_conflict`,
+  распознанный текст — в `transcription_results.original` (NULL — не правили). Адрес строки —
+  полуинтервал слов, у записи без слов — `id` сегмента. В UI: `transcribe/useLineEditor.ts` (одна
+  открытая строка, переход с сохранением), `LineEditor`, `lines.ts`, `storedHint.ts`.
+  `AIGW_TEST_DATABASE_URL` — готовая пустая БД для `-m postgres` вместо testcontainers.
 - **`errors.py`** — все ошибки отдаются в формате OpenAI `{"error": {message, type, param, code}}`
   через `GatewayError`; OOM/ошибка загрузки модели → 503 `model_unavailable` + `Retry-After`.
 - Конфигурация: env с префиксом `AIGW_` (`config.py`, pydantic-settings) + реестр моделей

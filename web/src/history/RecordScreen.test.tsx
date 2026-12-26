@@ -2,6 +2,7 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { ApiError } from "../api/errors";
+import type * as api from "../api/transcriptions";
 import type { SpeakerData, Transcription, TranscriptionJob } from "../api/types";
 import { job } from "./fixtures";
 import { RecordScreen } from "./RecordScreen";
@@ -16,7 +17,21 @@ const RESULT: Transcription = {
     { word: " мир", start: 1, end: 2 },
   ],
   speakers: null,
+  revision: 0,
+  edited: false,
   raw: "{}",
+};
+
+const EDITED: Transcription = {
+  ...RESULT,
+  text: "Привет Мир",
+  segments: [{ id: 0, start: 0, end: 2, text: " Привет Мир" }],
+  words: [
+    { word: " Привет", start: 0, end: 1 },
+    { word: " Мир", start: 1, end: 2 },
+  ],
+  revision: 1,
+  edited: true,
 };
 
 type JobFn = (id: string) => Promise<TranscriptionJob>;
@@ -39,6 +54,8 @@ function deps(overrides: Record<string, unknown> = {}) {
       Promise.resolve({ model: "m", turns: [], names: {} }),
     ),
     clearSpeakers: vi.fn<(id: string) => Promise<void>>(() => Promise.resolve()),
+    editResult: vi.fn<typeof api.editResult>(() => Promise.resolve(EDITED)),
+    resetResult: vi.fn<typeof api.resetResult>(() => Promise.resolve({ ...RESULT, revision: 2 })),
     ...overrides,
   };
 }
@@ -286,4 +303,44 @@ test("разметка: переименование спикера и снят�
   await vi.waitFor(() => {
     expect(screen.queryByRole("region", { name: "Спикеры" })).toBeNull();
   });
+});
+
+test("правка строки и возврат исходного текста", async () => {
+  const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValue(true);
+  const d = deps();
+  const { user } = setup(d);
+  await screen.findByText("Привет мир");
+  await user.click(screen.getByRole("button", { name: "Править строку 00:00:00" }));
+  const field = screen.getByRole("textbox", { name: "Текст строки 00:00:00" });
+  await user.clear(field);
+  await user.type(field, "Привет Мир{Enter}");
+  expect(d.editResult).toHaveBeenCalledWith("job-1", { words: [0, 2] }, "Привет Мир", 0);
+  expect(await screen.findByText("Привет Мир")).toBeInTheDocument();
+  expect(d.getAudio).toHaveBeenCalledTimes(1);
+
+  const reset = screen.getByRole("button", { name: "Вернуть исходный текст" });
+  await user.click(reset);
+  expect(d.resetResult).not.toHaveBeenCalled();
+  await user.click(reset);
+  expect(d.resetResult).toHaveBeenCalledWith("job-1", 1);
+  expect(await screen.findByText("Привет мир")).toBeInTheDocument();
+  expect(screen.queryByText("Текст исправлен")).toBeNull();
+  confirm.mockRestore();
+});
+
+test("откат при чужой правке: сообщение и свежий текст", async () => {
+  vi.spyOn(window, "confirm").mockReturnValue(true);
+  const d = deps({
+    getResult: vi
+      .fn<(id: string) => Promise<Transcription>>()
+      .mockResolvedValueOnce(EDITED)
+      .mockResolvedValue({ ...EDITED, text: "Из другой вкладки", revision: 7 }),
+    resetResult: vi.fn<typeof api.resetResult>(() =>
+      Promise.reject(new ApiError("Запись изменена", 409, "transcription_conflict")),
+    ),
+  });
+  const { user } = setup(d);
+  await user.click(await screen.findByRole("button", { name: "Вернуть исходный текст" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Запись изменена");
+  expect(await screen.findByText("Из другой вкладки")).toBeInTheDocument();
 });

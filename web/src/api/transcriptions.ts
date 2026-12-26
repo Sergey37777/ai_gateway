@@ -6,6 +6,7 @@ import { parseSpeakers, parseTranscription } from "./transcribe";
 import type {
   DiarizationState,
   DiarizationStatus,
+  EditTarget,
   JobStatus,
   SpeakerData,
   Transcription,
@@ -150,6 +151,8 @@ export interface CreateOptions {
   diarize?: boolean;
   /** Число спикеров, если известно; `null` — определить автоматически. */
   numSpeakers?: number | null;
+  /** Имена и термины, которые Whisper должен узнавать (этап 8). */
+  hotwords?: string;
 }
 
 /** Фоновое распознавание: загрузка с прогрессом (XHR), ответ 202 — запись `queued`. */
@@ -164,6 +167,9 @@ export function createTranscription(
   form.append("model", options.model);
   if (options.language !== null) form.append("language", options.language);
   if (options.title !== null) form.append("title", options.title);
+  if (options.hotwords !== undefined && options.hotwords !== "") {
+    form.append("hotwords", options.hotwords);
+  }
   if (options.diarize === true) {
     form.append("diarize", "true");
     if (options.numSpeakers !== undefined && options.numSpeakers !== null) {
@@ -200,6 +206,31 @@ export async function listTranscriptions(
 /** Результат (`verbose_json`, со словами, если сохранены). */
 export async function getResult(id: string): Promise<Transcription> {
   const response = await request(`${BASE}/${encodeURIComponent(id)}/result`);
+  return parseTranscription(await response.text());
+}
+
+/** Правка строки расшифровки; ответ — результат целиком. */
+export async function editResult(
+  id: string,
+  target: EditTarget,
+  text: string,
+  revision: number,
+): Promise<Transcription> {
+  const response = await request(`${BASE}/${encodeURIComponent(id)}/result`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ ...target, text, revision }),
+  });
+  return parseTranscription(await response.text());
+}
+
+/** Возврат к распознанному тексту. */
+export async function resetResult(id: string, revision: number): Promise<Transcription> {
+  const response = await request(`${BASE}/${encodeURIComponent(id)}/result/reset`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ revision }),
+  });
   return parseTranscription(await response.text());
 }
 

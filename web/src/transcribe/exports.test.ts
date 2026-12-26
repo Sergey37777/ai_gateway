@@ -13,6 +13,8 @@ const RESULT: Transcription = {
   ],
   words: [],
   speakers: null,
+  revision: 0,
+  edited: false,
   raw: '{"text":"Привет. Мир."}',
 };
 
@@ -67,6 +69,8 @@ const DIARIZED: Transcription = {
     ],
     names: { S1: "Иван" },
   },
+  revision: 0,
+  edited: false,
   raw: '{"text":"Привет. Здравствуйте.","speakers":{"names":{}}}',
 };
 

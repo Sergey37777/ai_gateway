@@ -64,8 +64,15 @@ export interface Transcription {
   words: Word[];
   /** Разметка спикеров; `null` — её нет. */
   speakers: SpeakerData | null;
+  /** Счётчик правок текста: уходит обратно при сохранении, чужой — 409 (этап 8). */
+  revision: number;
+  /** Текст отличается от распознанного. */
+  edited: boolean;
   raw: string;
 }
+
+/** Строка для правки: полуинтервал слов, а у записи без слов — `id` сегмента. */
+export type EditTarget = { words: readonly [number, number] } | { segment: number };
 
 export type DiarizationStatus = "queued" | "running" | "done" | "failed";
 

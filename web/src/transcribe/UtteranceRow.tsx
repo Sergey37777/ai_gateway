@@ -1,5 +1,7 @@
 import { memo } from "react";
+import { EditButton } from "./EditButton";
 import { formatClock } from "./exports";
+import type { EditableLine } from "./lines";
 import { speakerColor, type Utterance } from "./speakers";
 
 interface Props {
@@ -10,6 +12,7 @@ interface Props {
   activeWord: number | null;
   seekable: boolean;
   onSeek: (time: number) => void;
+  onEdit?: ((line: EditableLine) => void) | undefined;
 }
 
 /**
@@ -24,6 +27,7 @@ export const UtteranceRow = memo(function UtteranceRow({
   activeWord,
   seekable,
   onSeek,
+  onEdit,
 }: Props) {
   const color = `speaker-c${String(speakerColor(utterance.speaker))}`;
   const time = (
@@ -62,6 +66,15 @@ export const UtteranceRow = memo(function UtteranceRow({
               </span>
             ))}
       </span>
+      {/* реплика без слов собрана из сегментов — править её можно только в «Сегментах» */}
+      {onEdit !== undefined && utterance.words.length > 0 && (
+        <EditButton
+          target={{ words: [utterance.from, utterance.from + utterance.words.length] }}
+          start={utterance.start}
+          text={utterance.text}
+          onEdit={onEdit}
+        />
+      )}
     </li>
   );
 });

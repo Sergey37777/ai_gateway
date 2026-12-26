@@ -277,3 +277,22 @@ test("выбор разметки восстанавливается из localS
   expect(screen.getByLabelText("Спикеров")).toHaveValue("");
   window.localStorage.clear();
 });
+
+test("подсказка уходит в запрос и запоминается", async () => {
+  window.localStorage.clear();
+  const createTranscription = vi.fn<CreateFn>(() => Promise.resolve(JOB));
+  const { user } = setup({ createTranscription });
+  const field = screen.getByLabelText("Подсказка");
+  expect(field).toHaveAttribute("maxlength", "400");
+  await user.type(field, "Ляпин, Postgres ");
+  await user.upload(
+    screen.getByLabelText("Аудио или видео файл"),
+    new File(["0"], "a.wav", { type: "audio/wav" }),
+  );
+  await waitFor(() => {
+    expect(createTranscription).toHaveBeenCalled();
+  });
+  expect(createTranscription.mock.calls[0]?.[1].hotwords).toBe("Ляпин, Postgres");
+  expect(window.localStorage.getItem("aigw.transcribe.hint")).toBe("Ляпин, Postgres ");
+  window.localStorage.clear();
+});

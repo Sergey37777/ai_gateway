@@ -18,6 +18,8 @@ const RESULT: Transcription = {
     { word: " вокруг.", start: 2.2, end: 3 },
   ],
   speakers: null,
+  revision: 0,
+  edited: false,
   raw: "{}",
 };
 

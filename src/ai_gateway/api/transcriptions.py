@@ -147,7 +147,9 @@ def _hotwords(value: str | None) -> str | None:
             f"Подсказка — до {MAX_HOTWORDS} символов, без символа NUL",
             param="hotwords",
         )
-    return text or None
+    # точка в конце превращает подсказку в законченную фразу: если запись с неё же и начинается,
+    # Whisper считает эти слова уже сказанными и пропускает их
+    return text.rstrip(" .,;…") or None
 
 
 def _not_ready() -> GatewayError:

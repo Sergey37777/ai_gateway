@@ -22,6 +22,8 @@ export interface Utterance {
   /** Слова реплики; пусто, если у записи нет слов (реплика собрана из сегментов). */
   words: Word[];
   text: string;
+  /** Индекс первого слова реплики в `Transcription.words` (этап 8: адрес правки). */
+  from: number;
 }
 
 export interface SpeakerStat {
@@ -119,7 +121,7 @@ function fromWords(words: readonly Word[], turns: readonly SpeakerTurn[]): Utter
       current.speaker !== speaker ||
       word.start - current.end > UTTERANCE_PAUSE
     ) {
-      current = { speaker, start: word.start, end: word.end, words: [word], text: "" };
+      current = { speaker, start: word.start, end: word.end, words: [word], text: "", from: index };
       result.push(current);
     } else {
       current.words.push(word);
@@ -142,7 +144,7 @@ function fromSegments(segments: readonly Segment[], turns: readonly SpeakerTurn[
       current.speaker !== speaker ||
       segment.start - current.end > UTTERANCE_PAUSE
     ) {
-      current = { speaker, start: segment.start, end: segment.end, words: [], text };
+      current = { speaker, start: segment.start, end: segment.end, words: [], text, from: 0 };
       result.push(current);
     } else {
       current.end = Math.max(current.end, segment.end);

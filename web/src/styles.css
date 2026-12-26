@@ -846,6 +846,72 @@ button.segment-time:hover .timestamp {
   color: var(--signal);
 }
 
+/* правка строки (этап 8): кнопка видна у строки под курсором или в фокусе */
+
+.segment:has(.line-edit) {
+  grid-template-columns: 76px minmax(0, 1fr) auto;
+}
+
+.line-edit {
+  align-self: start;
+  padding: 2px 8px;
+  border: none;
+  background: none;
+  color: var(--signal);
+  font-size: 13px;
+  font-weight: 400;
+  opacity: 0;
+}
+
+.line-edit:hover:not(:disabled) {
+  background: var(--signal-soft);
+  color: var(--signal);
+}
+
+.segment:hover .line-edit,
+.line-edit:focus-visible {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .line-edit {
+    opacity: 1;
+  }
+}
+
+.segment-editing,
+.segment-editing:hover {
+  background: var(--sheet-2);
+}
+
+.line-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.line-editor textarea {
+  width: 100%;
+  resize: vertical;
+}
+
+.line-error {
+  margin: 0;
+  color: var(--danger);
+}
+
+.line-actions,
+.edited-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.field-hint {
+  flex: 1 1 280px;
+}
+
 /* разметка спикеров (этап 7): цвет спикера — через --speaker у строки/элемента легенды */
 
 .speaker-c0 {
@@ -1749,6 +1815,10 @@ button.speaker-name:hover:not(:disabled) {
   .segment {
     grid-template-columns: 64px minmax(0, 1fr);
     gap: 8px;
+  }
+
+  .segment:has(.line-edit) {
+    grid-template-columns: 64px minmax(0, 1fr) auto;
   }
 }
 

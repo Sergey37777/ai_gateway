@@ -15,6 +15,7 @@ import {
   storeDiarizationChoice,
   type DiarizationChoice,
 } from "./storedDiarization";
+import { MAX_HINT, readHint, storeHint } from "./storedHint";
 import { initialTranscribeState, isBusy, progressValue, transcribeReducer } from "./state";
 
 interface Deps {
@@ -42,6 +43,7 @@ export function TranscribeScreen({ config, onDirtyChange, onCreated, deps }: Pro
     setDiarize(next);
     storeDiarizationChoice(next);
   };
+  const [hint, setHint] = useState(readHint);
   const [rejection, setRejection] = useState<string | null>(null);
   const [state, dispatch] = useReducer(transcribeReducer, initialTranscribeState);
   const nextOpId = useRef(1);
@@ -97,6 +99,7 @@ export function TranscribeScreen({ config, onDirtyChange, onCreated, deps }: Pro
           language: language === "" ? null : language,
           // на сервер уходит извлечённая дорожка (.mka) — название берём у исходного видео
           title: plan.kind === "extract" ? file.name : null,
+          ...(hint.trim() !== "" && { hotwords: hint.trim() }),
           ...(diarizationAvailable &&
             diarize.enabled && { diarize: true, numSpeakers: diarize.count }),
         },
@@ -194,6 +197,21 @@ export function TranscribeScreen({ config, onDirtyChange, onCreated, deps }: Pro
               )}
             </div>
           )}
+          <div className="field field-hint">
+            <label htmlFor="transcribe-hint">Подсказка</label>
+            <input
+              id="transcribe-hint"
+              type="text"
+              placeholder="Имена, названия, термины через запятую"
+              maxLength={MAX_HINT}
+              value={hint}
+              disabled={busy}
+              onChange={(event) => {
+                setHint(event.target.value);
+                storeHint(event.target.value);
+              }}
+            />
+          </div>
         </div>
       </div>
       <FilePicker

@@ -1,6 +1,8 @@
 import { memo } from "react";
 import type { Segment, Word } from "../api/types";
+import { EditButton } from "./EditButton";
 import { formatClock } from "./exports";
+import type { EditableLine } from "./lines";
 
 interface Props {
   segment: Segment;
@@ -11,6 +13,9 @@ interface Props {
   /** Плеер работает — таймкод и слова перематывают. */
   seekable: boolean;
   onSeek: (time: number) => void;
+  /** Индекс первого слова сегмента в записи. */
+  from: number;
+  onEdit?: ((line: EditableLine) => void) | undefined;
 }
 
 /** Таймкод сегмента; скобки — только для доступного имени ("[00:00:01]"). */
@@ -37,6 +42,8 @@ export const SegmentRow = memo(function SegmentRow({
   activeWord,
   seekable,
   onSeek,
+  from,
+  onEdit,
 }: Props) {
   const text =
     words.length === 0 ? (
@@ -72,6 +79,16 @@ export const SegmentRow = memo(function SegmentRow({
         </span>
       )}
       <span className="segment-text">{text}</span>
+      {onEdit !== undefined && (
+        <EditButton
+          target={
+            words.length === 0 ? { segment: segment.id } : { words: [from, from + words.length] }
+          }
+          start={segment.start}
+          text={(words.length === 0 ? segment.text : words.map((w) => w.word).join("")).trim()}
+          onEdit={onEdit}
+        />
+      )}
     </li>
   );
 });

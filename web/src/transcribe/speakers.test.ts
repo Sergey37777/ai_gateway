@@ -31,6 +31,8 @@ function transcription(overrides: Partial<Transcription> = {}): Transcription {
     segments: [],
     words: [],
     speakers: SPEAKERS,
+    revision: 0,
+    edited: false,
     raw: "{}",
     ...overrides,
   };

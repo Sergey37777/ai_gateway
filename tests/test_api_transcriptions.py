@@ -250,7 +250,7 @@ async def test_upload_too_large_413(make_client):
 
 async def test_hotwords_saved_and_passed(make_client):
     client = await make_client()
-    body = await create(client, hotwords="  Ляпин, Postgres ")
+    body = await create(client, hotwords="  Ляпин, Postgres., ")
     assert client.store.records[uuid.UUID(body["id"])].params.hotwords == "Ляпин, Postgres"
     await wait_status(client, body["id"], "done")
     assert client.backend.last_options.hotwords == "Ляпин, Postgres"

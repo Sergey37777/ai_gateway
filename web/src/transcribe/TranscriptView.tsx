@@ -9,10 +9,13 @@ import {
 } from "react";
 import type { Transcription } from "../api/types";
 import { CopyButton } from "../components/CopyButton";
+import { LineEditor } from "./LineEditor";
+import { targetKey, wordOffsets } from "./lines";
 import { EXPORT_FORMATS, EXPORTERS, formatClock, speakerText, type ExportFormat } from "./exports";
 import { SegmentRow } from "./SegmentRow";
 import { SpeakerLegend } from "./SpeakerLegend";
-import { buildUtterances, speakerName } from "./speakers";
+import { buildUtterances, speakerColor, speakerName } from "./speakers";
+import { useLineEditor, type SaveLine } from "./useLineEditor";
 import { UtteranceRow } from "./UtteranceRow";
 import { activeIndex, groupWords } from "./words";
 
@@ -30,6 +33,12 @@ interface Props {
   actions?: ReactNode;
   /** Переименование спикера; без него имена в легенде не редактируются. */
   onRenameSpeaker?: (label: string, name: string) => void;
+  /** Сохранение исправленной строки; без него текст только для чтения. */
+  onEditLine?: SaveLine;
+  /** Возврат к распознанному тексту. */
+  onReset?: () => void;
+  /** Перечитать запись после конфликта правок. */
+  onReload?: () => void;
 }
 
 type View = "utterances" | "segments";
@@ -62,6 +71,9 @@ export function TranscriptView({
   downloadName,
   actions,
   onRenameSpeaker,
+  onEditLine,
+  onReset,
+  onReload,
 }: Props) {
   const mediaRef = useRef<HTMLVideoElement & HTMLAudioElement>(null);
   const [playerFailed, setPlayerFailed] = useState(false);
@@ -73,6 +85,17 @@ export function TranscriptView({
   const [view, setView] = useState<View>("utterances");
   const showUtterances = diarized && view === "utterances";
   const names = result.speakers?.names ?? {};
+  const offsets = useMemo(() => wordOffsets(groups), [groups]);
+  const editor = useLineEditor(result, onEditLine);
+  const { edit, closedKey } = editor;
+  const editKey = edit === null ? null : targetKey(edit.target);
+  const onEdit = onEditLine === undefined ? undefined : editor.open;
+  const listRef = useRef<HTMLOListElement>(null);
+  // правка закрыта — фокус возвращается на её строку, а не теряется вместе с полем
+  useEffect(() => {
+    if (editKey !== null || closedKey === null) return;
+    listRef.current?.querySelector<HTMLElement>(`[data-edit="${closedKey}"]`)?.focus();
+  }, [editKey, closedKey]);
   const text = (speakerText(result) ?? result.text).trim();
 
   // object URL не читает файл в память (важно для видео на гигабайты); src ставится напрямую,
@@ -135,6 +158,25 @@ export function TranscriptView({
     },
   };
 
+  const lineEditor = (name?: string, className?: string) =>
+    edit === null ? null : (
+      <LineEditor
+        key={editKey}
+        edit={edit}
+        editor={editor}
+        {...(name !== undefined && { name })}
+        {...(className !== undefined && { className })}
+        {...(onReload !== undefined && { onReload })}
+      />
+    );
+  const rowKeys = showUtterances
+    ? utterances.map((u) => targetKey({ words: [u.from, u.from + u.words.length] }))
+    : result.segments.map((segment, index) => {
+        const from = offsets[index] ?? 0;
+        const count = groups[index]?.length ?? 0;
+        return targetKey(count === 0 ? { segment: segment.id } : { words: [from, from + count] });
+      });
+
   return (
     <div className="result">
       <aside className="result-side">
@@ -185,6 +227,21 @@ export function TranscriptView({
             {...(onRenameSpeaker !== undefined && { onRename: onRenameSpeaker })}
           />
         )}
+        {result.edited && (
+          <div className="edited-note">
+            <span className="muted small">Текст исправлен</span>
+            {onReset !== undefined && (
+              <button
+                type="button"
+                className="button-secondary"
+                disabled={edit !== null}
+                onClick={onReset}
+              >
+                Вернуть исходный текст
+              </button>
+            )}
+          </div>
+        )}
         {actions}
       </aside>
 
@@ -225,30 +282,51 @@ export function TranscriptView({
                 <span className="muted small">Нажмите на слово или таймкод, чтобы перемотать</span>
               )}
             </div>
-            <ol className="segments" onClick={onWordClick}>
+            <ol className="segments" ref={listRef} onClick={onWordClick}>
+              {/* строки перестроились (другой вид, пришла разметка) — черновик не пропадает */}
+              {editKey !== null && !rowKeys.includes(editKey) && lineEditor()}
               {showUtterances
-                ? utterances.map((utterance, index) => (
-                    <UtteranceRow
-                      key={`${String(utterance.start)}-${String(index)}`}
-                      utterance={utterance}
-                      name={speakerName(utterance.speaker, names)}
-                      active={active?.segment === index}
-                      activeWord={active?.segment === index ? active.word : null}
-                      seekable={seekable}
-                      onSeek={seek}
-                    />
-                  ))
-                : result.segments.map((segment, index) => (
-                    <SegmentRow
-                      key={segment.id}
-                      segment={segment}
-                      words={groups[index] ?? []}
-                      active={active?.segment === index}
-                      activeWord={active?.segment === index ? active.word : null}
-                      seekable={seekable}
-                      onSeek={seek}
-                    />
-                  ))}
+                ? utterances.map((utterance, index) =>
+                    rowKeys[index] === editKey ? (
+                      lineEditor(
+                        speakerName(utterance.speaker, names),
+                        `utterance speaker-c${String(speakerColor(utterance.speaker))}`,
+                      )
+                    ) : (
+                      <UtteranceRow
+                        key={`${String(utterance.start)}-${String(index)}`}
+                        utterance={utterance}
+                        name={speakerName(utterance.speaker, names)}
+                        active={active?.segment === index}
+                        activeWord={active?.segment === index ? active.word : null}
+                        seekable={seekable}
+                        onSeek={seek}
+                        onEdit={onEdit}
+                      />
+                    ),
+                  )
+                : result.segments.map((segment, index) =>
+                    rowKeys[index] === editKey ? (
+                      lineEditor()
+                    ) : (
+                      <SegmentRow
+                        key={segment.id}
+                        segment={segment}
+                        words={groups[index] ?? []}
+                        active={active?.segment === index}
+                        activeWord={active?.segment === index ? active.word : null}
+                        seekable={seekable}
+                        onSeek={seek}
+                        from={offsets[index] ?? 0}
+                        // в записи со словами правят слова: у сегмента без них адреса нет
+                        onEdit={
+                          result.words.length > 0 && (groups[index]?.length ?? 0) === 0
+                            ? undefined
+                            : onEdit
+                        }
+                      />
+                    ),
+                  )}
             </ol>
           </section>
         </div>

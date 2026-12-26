@@ -67,6 +67,8 @@ export function parseTranscription(raw: string): Transcription {
     segments: segments.map(parseSegment).filter((s): s is Segment => s !== null),
     words: words.map(parseWord).filter((w): w is Word => w !== null),
     speakers: parseSpeakers(data["speakers"]),
+    revision: typeof data["revision"] === "number" ? data["revision"] : 0,
+    edited: data["edited"] === true,
     raw,
   };
 }
