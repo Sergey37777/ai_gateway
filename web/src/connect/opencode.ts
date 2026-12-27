@@ -5,7 +5,8 @@ import type { UiModel } from "../api/types";
 /** Меньше этого окна агенту тесно: инструкции и описания инструментов сами занимают ~11k. */
 export const AGENT_CONTEXT = 65536;
 const DEFAULT_CONTEXT = 16384;
-const KEY_PLACEHOLDER = "ВСТАВЬТЕ_КЛЮЧ_ШЛЮЗА";
+/** OpenCode подставит переменную окружения сам. */
+const KEY_FROM_ENV = "{env:AIGW_API_KEY}";
 
 /** Модель, которую предложить первой: с самым большим окном. */
 export function agentModel(models: readonly UiModel[]): string {
@@ -17,7 +18,7 @@ export function agentModel(models: readonly UiModel[]): string {
 }
 
 /**
- * Содержимое `opencode.json`: все чат-модели, `selected` — основная. Настоящий ключ в текст не
+ * Содержимое `opencode.json` в формате v1 (v2 его тоже читает): все чат-модели, `selected` — основная. Настоящий ключ в текст не
  * попадает: конфиг копируют в проекты и коммитят.
  */
 export function opencodeConfig(
@@ -40,7 +41,7 @@ export function opencodeConfig(
       aigw: {
         npm: "@ai-sdk/openai-compatible",
         name: "ai_gateway",
-        options: { baseURL: `${origin}/v1`, apiKey: authRequired ? KEY_PLACEHOLDER : "local" },
+        options: { baseURL: `${origin}/v1`, apiKey: authRequired ? KEY_FROM_ENV : "local" },
         models: Object.fromEntries(entries),
       },
     },

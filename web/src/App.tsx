@@ -21,12 +21,17 @@ const ModelsScreen = lazy(() =>
   import("./models/ModelsScreen").then((module) => ({ default: module.ModelsScreen })),
 );
 
+const ConnectScreen = lazy(() =>
+  import("./connect/ConnectScreen").then((module) => ({ default: module.ConnectScreen })),
+);
+
 const TABS: { id: Tab; label: string }[] = [
   { id: "transcribe", label: "Распознавание" },
   { id: "history", label: "История" },
   { id: "chat", label: "Чат" },
   { id: "documents", label: "Документы" },
   { id: "models", label: "Модели" },
+  { id: "connect", label: "Подключение" },
 ];
 
 type ConfigState =
@@ -274,6 +279,18 @@ export function App() {
               {tab === "models" && (
                 <Suspense fallback={<p className="muted">Загрузка…</p>}>
                   <ModelsScreen config={configState.config} onModelsChange={refresh} />
+                </Suspense>
+              )}
+            </section>
+            <section
+              role="tabpanel"
+              id="panel-connect"
+              aria-labelledby="tab-connect"
+              hidden={tab !== "connect"}
+            >
+              {tab === "connect" && (
+                <Suspense fallback={<p className="muted">Загрузка…</p>}>
+                  <ConnectScreen config={configState.config} />
                 </Suspense>
               )}
             </section>

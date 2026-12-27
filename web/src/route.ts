@@ -1,6 +1,6 @@
 /** Маршрут UI в хэше адреса: вкладка, открытая запись истории, диалог чата, документ. */
 
-export type Tab = "transcribe" | "history" | "chat" | "documents" | "models";
+export type Tab = "transcribe" | "history" | "chat" | "documents" | "models" | "connect";
 
 export interface Route {
   tab: Tab;
@@ -46,6 +46,7 @@ export function parseRoute(hash: string): Route {
     };
   }
   if (hash === "#models") return { ...EMPTY, tab: "models" };
+  if (hash === "#connect") return { ...EMPTY, tab: "connect" };
   return { ...EMPTY, tab: "transcribe" };
 }
 

@@ -6,7 +6,6 @@ import type { UiConfig } from "../api/types";
 import { ErrorBanner } from "../components/ErrorBanner";
 import { usePolling } from "../history/poll";
 import { CatalogCard } from "./CatalogCard";
-import { ConnectAgent } from "./ConnectAgent";
 import { formatGb, formatTokens, isGoodFit, looksLikeSource, memoryOf, recommend } from "./fit";
 import { InstalledList } from "./InstalledList";
 import { MemoryBar } from "./MemoryBar";
@@ -252,10 +251,10 @@ export function ModelsScreen({ config, onModelsChange, deps }: Props) {
         </section>
       )}
 
-      <ConnectAgent
-        models={config.models.filter((m) => m.kind === "chat")}
-        authRequired={config.auth_required}
-      />
+      <p className="muted">
+        {"Эти модели можно подключить к ИИ-агенту: "}
+        <a href="#connect">инструкция для OpenCode</a>.
+      </p>
 
       <section aria-labelledby="models-catalog" className="stack">
         <h3 id="models-catalog">Каталог</h3>

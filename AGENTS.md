@@ -176,8 +176,9 @@ npm run test:e2e             # Playwright: сборка + реальный шл�
   мелких файлах HF (`no Location header`) — тогда модель собирается из `files`. `size_vram` из `/api/ps`
   неверен — мерить только `nvidia-smi`. UI — `web/src/models/` (ленивый чанк), выбор варианта — `fit.ts`.
 - **Этап 10 — ИИ-агенты (только UI):** OpenCode ходит в обычный `/v1/chat/completions`, сервер не менялся.
-  Конфиг собирает `web/src/models/opencode.ts`, показывает `ConnectAgent` на вкладке «Модели»; настоящий
-  ключ шлюза в текст не подставлять (конфиг коммитят). Агенту нужно окно от 64k. Проверяется только
+  Вкладка «Подключение» — `web/src/connect/`: `ConnectScreen` (инструкция), `ConfigBlock`, `opencode.ts`
+  (конфиг в формате OpenCode v1 — v2 его тоже читает; проверено на 1.19.5 и 2.6.7). Настоящий ключ в
+  конфиг не подставлять, только `{env:AIGW_API_KEY}`. Агенту нужно окно от 64k. Проверяется только
   OpenCode (решение пользователя); `/v1/messages` и `/v1/responses` не реализованы.
 - **`errors.py`** — все ошибки отдаются в формате OpenAI `{"error": {message, type, param, code}}`
   через `GatewayError`; OOM/ошибка загрузки модели → 503 `model_unavailable` + `Retry-After`.

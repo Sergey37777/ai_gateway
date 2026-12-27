@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { UiModel } from "../api/types";
 import { CopyButton } from "../components/CopyButton";
-import { formatTokens } from "./fit";
+import { formatTokens } from "../models/fit";
 import { AGENT_CONTEXT, agentModel, opencodeConfig } from "./opencode";
 
 interface Props {
@@ -10,26 +10,23 @@ interface Props {
 }
 
 /** Готовый конфиг OpenCode: адрес шлюза, модели и их окна. */
-export function ConnectAgent({ models, authRequired }: Props) {
+export function ConfigBlock({ models, authRequired }: Props) {
   const [picked, setPicked] = useState<string | null>(null);
   const model =
     models.find((m) => m.id === picked) ?? models.find((m) => m.id === agentModel(models));
-  if (model === undefined) return null;
+  if (model === undefined) {
+    return (
+      <p>
+        {"В шлюзе нет чат-моделей. Установите модель на вкладке "}
+        <a href="#models">«Модели»</a>, и здесь появится готовый файл.
+      </p>
+    );
+  }
   const config = opencodeConfig(models, model.id, window.location.origin, authRequired);
   const context = model.context_length ?? 0;
   return (
-    <details className="sheet connect">
-      <summary>Подключить OpenCode</summary>
-      <p className="install-note">
-        {"Сохраните как "}
-        <code>opencode.json</code>
-        {" в папке проекта. Чтобы модели были во всех проектах, добавьте раздел "}
-        <code>provider</code>
-        {" в "}
-        <code>~/.config/opencode/opencode.json</code>.
-        {authRequired && " Вместо заглушки впишите ключ шлюза и не коммитьте файл с ним."}
-      </p>
-      <div className="row">
+    <>
+      <div className="connect-pick">
         <div className="field">
           <label htmlFor="connect-model">Основная модель</label>
           <select
@@ -46,14 +43,14 @@ export function ConnectAgent({ models, authRequired }: Props) {
             ))}
           </select>
         </div>
-        <CopyButton text={config} label="Копировать конфиг" />
+        <CopyButton text={config} label="Копировать файл" />
       </div>
       {context < AGENT_CONTEXT && (
-        <p className="install-note install-bad">
-          {`Окно этой модели — ${formatTokens(context)}. Агенту нужно от ${formatTokens(AGENT_CONTEXT)}: установите ту же модель с большим окном, веса заново не скачиваются.`}
+        <p className="install-bad">
+          {`Окно этой модели — ${formatTokens(context)}, а агенту нужно от ${formatTokens(AGENT_CONTEXT)}. Вернитесь к шагу 1.`}
         </p>
       )}
-      <pre className="connect-config">{config}</pre>
-    </details>
+      <pre className="connect-code connect-config">{config}</pre>
+    </>
   );
 }
