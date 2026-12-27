@@ -11,14 +11,25 @@ from fastapi import FastAPI
 from loguru import logger
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from ai_gateway.api import audio, catalog, chat, cloud, health, models, transcriptions, ui
+from ai_gateway.api import (
+    audio,
+    catalog,
+    chat,
+    cloud,
+    embeddings,
+    health,
+    models,
+    transcriptions,
+    ui,
+)
 from ai_gateway.api import conversations as conversations_api
 from ai_gateway.api import documents as documents_api
 from ai_gateway.api.deps import api_key_valid, invalid_api_key
 from ai_gateway.backends import build_backend
-from ai_gateway.backends.base import ChatBackend
+from ai_gateway.backends.base import ChatBackend, EmbeddingBackend
 from ai_gateway.backends.ollama import OllamaChatBackend
 from ai_gateway.backends.ollama_admin import OllamaAdmin
+from ai_gateway.backends.ollama_embed import OllamaEmbedder
 from ai_gateway.backends.openrouter import OpenRouterClient
 from ai_gateway.cloud import CloudModelStore, CloudService, ConfigFile, SqlCloudModelStore
 from ai_gateway.config import (
@@ -49,10 +60,13 @@ from ai_gateway.web import mount_web
 
 TRANSCRIPTIONS_PATH = "/v1/audio/transcriptions"
 CHAT_PATH = "/v1/chat/completions"
+EMBEDDINGS_PATH = "/v1/embeddings"
 JOBS_PATH = "/api/transcriptions"
 CONVERSATIONS_PATH = "/api/conversations"
 DOCUMENTS_PATH = "/api/documents"
-GUARDED_PATHS = frozenset({TRANSCRIPTIONS_PATH, CHAT_PATH, JOBS_PATH, CONVERSATIONS_PATH})
+GUARDED_PATHS = frozenset(
+    {TRANSCRIPTIONS_PATH, CHAT_PATH, EMBEDDINGS_PATH, JOBS_PATH, CONVERSATIONS_PATH}
+)
 # ключ API нужен OpenAI-совместимому API и собственному API шлюза
 PROTECTED_PREFIXES = ("/v1/", "/api/")
 MIB = 1024 * 1024
@@ -176,7 +190,7 @@ class UploadSizeGuardMiddleware:
         # JSON-тела (чат, диалоги, документы) — «запрос слишком большой», загрузки — «файл…»
         if path.startswith(DOCUMENTS_PATH):
             return chat.request_too_large(self.max_document_mb)
-        if path == CHAT_PATH or path.startswith(CONVERSATIONS_PATH):
+        if path in (CHAT_PATH, EMBEDDINGS_PATH) or path.startswith(CONVERSATIONS_PATH):
             return chat.request_too_large(self.max_upload_mb)
         return file_too_large(self.max_upload_mb)
 
@@ -246,6 +260,7 @@ def create_app(
     gpu: GpuMonitor | None = None,
     cloud_store: CloudModelStore | None = None,
     cloud_client: OpenRouterClient | None = None,
+    embedder: EmbeddingBackend | None = None,
 ) -> FastAPI:
     """Фабрика приложения; реестр, менеджер, чат-бэкенд и хранилища можно внедрить (тесты)."""
     settings = settings if settings is not None else Settings()
@@ -277,6 +292,12 @@ def create_app(
                 settings.ollama_url, read_timeout=settings.ollama_read_timeout
             )
             app.state.chat_backend = own_chat
+        own_embedder: OllamaEmbedder | None = None
+        if embedder is None:
+            own_embedder = OllamaEmbedder(
+                settings.ollama_url, read_timeout=settings.ollama_read_timeout
+            )
+        app.state.embedder = embedder or own_embedder
 
         # история, очередь и диалоги: невнедрённые хранилища — PostgreSQL с миграциями при старте
         engine = None
@@ -353,6 +374,8 @@ def create_app(
             await mgr.shutdown()
             if own_chat is not None:
                 await own_chat.aclose()
+            if own_embedder is not None:
+                await own_embedder.aclose()
             if cloud_client is None:
                 await cloud_service.aclose()
             if own_hub is not None:
@@ -377,6 +400,7 @@ def create_app(
     install_error_handlers(app)
     app.include_router(audio.router, prefix="/v1")
     app.include_router(chat.router, prefix="/v1")
+    app.include_router(embeddings.router, prefix="/v1")
     app.include_router(models.router, prefix="/v1")
     app.include_router(transcriptions.router, prefix="/api")
     app.include_router(conversations_api.router, prefix="/api")

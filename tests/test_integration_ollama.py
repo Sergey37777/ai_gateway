@@ -33,7 +33,12 @@ RED_PNG = REPO_ROOT / "tests" / "fixtures" / "red.png"
 
 TEXT_MODEL = "qwen3-0.6b"
 VISION_MODEL = "qwen2.5vl-3b"
-OLLAMA_NAMES = {TEXT_MODEL: "qwen3:0.6b", VISION_MODEL: "qwen2.5vl:3b"}
+SEARCH_MODEL = "embeddinggemma"
+OLLAMA_NAMES = {
+    TEXT_MODEL: "qwen3:0.6b",
+    VISION_MODEL: "qwen2.5vl:3b",
+    SEARCH_MODEL: "embeddinggemma:latest",
+}
 
 
 @pytest.fixture
@@ -101,6 +106,24 @@ async def test_sdk_chat(openai_client, require_model):
     assert r.choices[0].finish_reason == "stop"
     content = r.choices[0].message.content
     assert isinstance(content, str) and content.strip()
+
+
+async def test_sdk_embeddings(openai_client, require_model):
+    """SDK по умолчанию просит base64 и сам раскодирует; близкие по смыслу фразы — ближе."""
+    require_model(SEARCH_MODEL)
+    r = await openai_client.embeddings.create(
+        model=SEARCH_MODEL,
+        input=["Когда мы запускаемся?", "Выкатываемся в конце марта.", "Кошка просит есть."],
+    )
+    question, near, far = (d.embedding for d in r.data)
+    assert len(question) == 768
+
+    def similarity(other: list[float]) -> float:
+        products: list[float] = [a * b for a, b in zip(question, other, strict=True)]
+        return sum(products)
+
+    assert similarity(near) > similarity(far) + 0.1
+    assert r.usage.prompt_tokens > 0
 
 
 async def test_sdk_stream(openai_client, require_model):

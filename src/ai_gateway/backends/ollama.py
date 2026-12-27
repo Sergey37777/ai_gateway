@@ -27,12 +27,12 @@ def _is_oom(text: str) -> bool:
     return any(marker in lowered for marker in OOM_MARKERS)
 
 
-def _map_error(spec: OllamaSpec, status: int | None, message: str, raw: str) -> GatewayError:
+def map_ollama_error(model: str, status: int | None, message: str, raw: str) -> GatewayError:
     """Ошибка Ollama (HTTP-статус или чанк `error` посреди стрима) → ошибка шлюза."""
     if status == 404:
-        logger.warning("Ollama: модель {} не найдена, тело {}", spec.model, raw[:LOG_LIMIT])
+        logger.warning("Ollama: модель {} не найдена, тело {}", model, raw[:LOG_LIMIT])
         return model_unavailable(
-            f"Модель {spec.model} не скачана в Ollama: выполните `ollama pull {spec.model}`"
+            f"Модель {model} не скачана в Ollama: выполните `ollama pull {model}`"
         )
     if status == 400:
         return GatewayError(400, "invalid_request_error", message)
@@ -41,9 +41,18 @@ def _map_error(spec: OllamaSpec, status: int | None, message: str, raw: str) -> 
         logger.warning(
             "Ollama недоступна или не хватает памяти: статус {}, тело {}", status, raw[:LOG_LIMIT]
         )
-        return model_unavailable(f"Ollama не смогла выполнить запрос к модели {spec.model}")
+        return model_unavailable(f"Ollama не смогла выполнить запрос к модели {model}")
     logger.warning("Ollama вернула ошибку: статус {}, тело {}", status, raw[:LOG_LIMIT])
     return GatewayError(502, "upstream_error", "Ошибка Ollama")
+
+
+def map_ollama_transport_error(error: httpx.TransportError) -> GatewayError:
+    """Ошибки соединения; ConnectTimeout (подкласс TimeoutException) проверяется раньше."""
+    if isinstance(error, httpx.ConnectError | httpx.ConnectTimeout):
+        return model_unavailable("Ollama недоступна")
+    if isinstance(error, httpx.TimeoutException):
+        return GatewayError(504, "upstream_timeout", "Ollama не ответила вовремя")
+    return GatewayError(502, "upstream_error", "Соединение с Ollama прервано")
 
 
 class OllamaChatBackend(OpenAiProxy[OllamaSpec]):
@@ -76,15 +85,10 @@ class OllamaChatBackend(OpenAiProxy[OllamaSpec]):
         raw: str,
         headers: Mapping[str, str],
     ) -> GatewayError:
-        return _map_error(spec, status, message, raw)
+        return map_ollama_error(spec.model, status, message, raw)
 
     def map_transport_error(self, error: httpx.TransportError) -> GatewayError:
-        """Ошибки соединения; ConnectTimeout (подкласс TimeoutException) проверяется раньше."""
-        if isinstance(error, httpx.ConnectError | httpx.ConnectTimeout):
-            return model_unavailable("Ollama недоступна")
-        if isinstance(error, httpx.TimeoutException):
-            return GatewayError(504, "upstream_timeout", "Ollama не ответила вовремя")
-        return GatewayError(502, "upstream_error", "Соединение с Ollama прервано")
+        return map_ollama_transport_error(error)
 
     async def ping(self) -> bool:
         try:

@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from ai_gateway.app import create_app
 from ai_gateway.backends.ollama import OllamaChatBackend
 from ai_gateway.backends.ollama_admin import OllamaAdmin
+from ai_gateway.backends.ollama_embed import OllamaEmbedder
 from ai_gateway.config import Settings
 from ai_gateway.db.engine import create_engine
 from ai_gateway.gpu import GpuMonitor
@@ -55,6 +56,13 @@ REGISTRY_DATA: dict[str, Any] = {
     },
 }
 
+# модель поиска (этап 11) есть не у всех: без неё работает поиск по словам
+EMBEDDING_MODEL: dict[str, Any] = {
+    "backend": "ollama-embedding",
+    "model": "embeddinggemma",
+    "min_score": 0.5,
+}
+
 
 @pytest.fixture(autouse=True)
 def restore_logging() -> Iterator[None]:
@@ -90,6 +98,7 @@ class MakeClient(Protocol):
         backend: FakeTranscriptionBackend | None = None,
         ollama: FakeOllama | None = None,
         web_dir: Path | None = None,
+        embedding: bool = False,
     ) -> Awaitable[GatewayClient]: ...
 
 
@@ -97,6 +106,7 @@ class MakeClient(Protocol):
 async def make_client(tmp_path: Path) -> AsyncIterator[MakeClient]:
     clients: list[GatewayClient] = []
     chat_backends: list[OllamaChatBackend] = []
+    embedders: list[OllamaEmbedder] = []
     # lifespan каждого приложения (воркер, хранилище) закрывается после теста
     lifespans = contextlib.AsyncExitStack()
 
@@ -108,12 +118,15 @@ async def make_client(tmp_path: Path) -> AsyncIterator[MakeClient]:
         backend: FakeTranscriptionBackend | None = None,
         ollama: FakeOllama | None = None,
         web_dir: Path | None = None,
+        embedding: bool = False,
     ) -> GatewayClient:
         fake_ollama = ollama if ollama is not None else FakeOllama()
         chat_backend = OllamaChatBackend(
             "http://ollama", read_timeout=5, transport=fake_ollama.transport
         )
         chat_backends.append(chat_backend)
+        embedder = OllamaEmbedder("http://ollama", read_timeout=5, transport=fake_ollama.transport)
+        embedders.append(embedder)
         fake = backend if backend is not None else FakeTranscriptionBackend()
         settings = Settings(
             _env_file=None,
@@ -125,7 +138,11 @@ async def make_client(tmp_path: Path) -> AsyncIterator[MakeClient]:
             web_dir=web_dir if web_dir is not None else tmp_path / "no-web",
             data_dir=tmp_path / f"data-{len(clients)}",
         )
-        registry = ModelRegistry.from_dict(copy.deepcopy(REGISTRY_DATA), default_ttl=600)
+        data = copy.deepcopy(REGISTRY_DATA)
+        if embedding:
+            data["models"]["search"] = EMBEDDING_MODEL
+            data["default_embedding"] = "search"
+        registry = ModelRegistry.from_dict(data, default_ttl=600)
         factory: Callable[..., FakeTranscriptionBackend] = lambda _spec: fake  # noqa: E731
         manager = ModelManager(registry.whisper_specs(), factory)
         store = InMemoryTranscriptionStore()
@@ -140,6 +157,7 @@ async def make_client(tmp_path: Path) -> AsyncIterator[MakeClient]:
             registry=registry,
             manager=manager,
             chat_backend=chat_backend,
+            embedder=embedder,
             store=store,
             conversations=conversations,
             documents=documents,
@@ -173,6 +191,8 @@ async def make_client(tmp_path: Path) -> AsyncIterator[MakeClient]:
     await lifespans.aclose()
     for chat_backend in chat_backends:
         await chat_backend.aclose()
+    for embedder in embedders:
+        await embedder.aclose()
 
 
 @pytest.fixture(scope="session")

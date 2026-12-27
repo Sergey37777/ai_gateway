@@ -1,6 +1,7 @@
 """Тестовые двойники: управляемые часы и бэкенд распознавания без реальной модели."""
 
 import asyncio
+import hashlib
 import json
 import struct
 import threading
@@ -306,14 +307,34 @@ def parse_sse(data: bytes) -> list[JsonObject]:
     return chunks
 
 
+# темы поддельной модели поиска: слова одной темы дают близкие векторы
+FAKE_TOPICS = (("срок", "запуск", "выкат", "март"), ("кош", "живот", "корм"), ("бюджет", "деньг"))
+
+
+def fake_vector(text: str) -> list[float]:
+    """Вектор по темам; последние числа различают тексты внутри одной темы."""
+    lowered = text.lower()
+    topics = [float(sum(lowered.count(w) for w in words)) for words in FAKE_TOPICS]
+    digest = hashlib.sha256(text.encode()).digest()
+    return [*topics, digest[0] / 2550, digest[1] / 2550 + 0.01]
+
+
 class FakeOllama:
     """Фейк Ollama поверх `httpx.MockTransport` с очередью ответов."""
 
     def __init__(self, *, up: bool = True) -> None:
         self.up = up
         self.requests: list[JsonObject] = []
+        # `/api/embed` (этап 11): запросы целиком и ответ вместо векторов
+        self.embed_requests: list[JsonObject] = []
+        self.embed_error: httpx.Response | Exception | None = None
         self._queue: list[httpx.Response | Exception] = []
         self.transport = httpx.MockTransport(self._handle)
+
+    @property
+    def embedded(self) -> list[object]:
+        """Тексты, для которых считали векторы, — по запросам."""
+        return [r["input"] for r in self.embed_requests]
 
     def queue(self, item: httpx.Response | Exception) -> None:
         self._queue.append(item)
@@ -326,6 +347,17 @@ class FakeOllama:
             if not self.up:
                 raise httpx.ConnectError("Ollama недоступна", request=request)
             return httpx.Response(200, json={"version": "test"})
+        if request.url.path == "/api/embed":
+            body = json.loads(request.content)
+            self.embed_requests.append(body)
+            if isinstance(self.embed_error, Exception):
+                raise self.embed_error
+            if self.embed_error is not None:
+                return self.embed_error
+            vectors = [fake_vector(text) for text in body["input"]]
+            return httpx.Response(
+                200, json={"embeddings": vectors, "prompt_eval_count": len(vectors)}
+            )
         if request.url.path == "/v1/chat/completions":
             self.requests.append(json.loads(request.content))
             if not self._queue:

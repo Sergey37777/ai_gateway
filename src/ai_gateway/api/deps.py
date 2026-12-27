@@ -4,7 +4,7 @@ import secrets
 
 from fastapi import Request
 
-from ai_gateway.backends.base import ChatBackend
+from ai_gateway.backends.base import ChatBackend, EmbeddingBackend
 from ai_gateway.cloud import CloudService
 from ai_gateway.config import Settings
 from ai_gateway.conversations import ConversationStore
@@ -36,6 +36,11 @@ def get_manager(request: Request) -> ModelManager:
 def get_chat_backend(request: Request) -> ChatBackend:
     backend: ChatBackend = request.app.state.chat_backend
     return backend
+
+
+def get_embedder(request: Request) -> EmbeddingBackend:
+    embedder: EmbeddingBackend = request.app.state.embedder
+    return embedder
 
 
 def get_store(request: Request) -> TranscriptionStore:

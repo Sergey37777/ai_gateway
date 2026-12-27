@@ -1,5 +1,4 @@
-"""Реестр моделей: имя или алиас → `WhisperSpec` / `OllamaSpec` / `DiarizationSpec`, валидация
-при старте."""
+"""Реестр моделей: имя или алиас → спецификация нужного типа, валидация при старте."""
 
 from collections.abc import Mapping
 from pathlib import Path
@@ -69,7 +68,36 @@ class DiarizationSpec(BaseModel):
     max_concurrency: int = Field(default=1, ge=1)
 
 
-ConfiguredSpec = WhisperSpec | OllamaSpec | DiarizationSpec
+class EmbeddingSpec(BaseModel):
+    """Модель поиска по смыслу (этап 11): Ollama превращает текст в вектор.
+
+    Приставки размечают вопрос и текст так, как модель видела при обучении; `{title}` в
+    `document_prefix` — место подписи источника. `min_score` — близость, ниже которой находка
+    считается случайной; подбирается замером и у каждой модели своя.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    name: str
+    backend: Literal["ollama-embedding"]
+    model: str
+    query_prefix: str = ""
+    document_prefix: str = ""
+    min_score: float = Field(default=0.0, ge=0.0, le=1.0)
+    # на процессоре модель поиска не вытесняет чат и Whisper из видеопамяти
+    on_cpu: bool = True
+
+    def query_text(self, query: str) -> str:
+        return self.query_prefix + query
+
+    def document_text(self, title: str, text: str) -> str:
+        """Текст фрагмента с подписью; без `{title}` в приставке подпись — первой строкой."""
+        if "{title}" in self.document_prefix:
+            return self.document_prefix.replace("{title}", title) + text
+        return f"{self.document_prefix}{title}\n{text}"
+
+
+ConfiguredSpec = WhisperSpec | OllamaSpec | DiarizationSpec | EmbeddingSpec
 ChatSpec = OllamaSpec | CloudSpec
 AnySpec = ConfiguredSpec | CloudSpec
 # модели, веса которых шлюз грузит сам (ModelManager): Ollama ведёт свою память сама
@@ -78,17 +106,20 @@ ManagedSpec = WhisperSpec | DiarizationSpec
 ModelSpec = Annotated[ConfiguredSpec, Field(discriminator="backend")]
 _SPEC_ADAPTER: TypeAdapter[ConfiguredSpec] = TypeAdapter(ModelSpec)
 
-ModelKind = Literal["transcription", "chat", "diarization"]
+ModelKind = Literal["transcription", "chat", "diarization", "embedding"]
 # бэкенды моделей, которые грузит шлюз (им нужен TTL по умолчанию)
 _MANAGED_BACKENDS = frozenset({"whisper", "sherpa-onnx"})
 
 
 def spec_kind(spec: AnySpec) -> ModelKind:
-    """Тип модели: whisper — речь, ollama и облако — чат, sherpa-onnx — разметка спикеров."""
+    """Тип модели: whisper — речь, ollama и облако — чат, sherpa-onnx — разметка спикеров,
+    ollama-embedding — поиск."""
     if isinstance(spec, WhisperSpec):
         return "transcription"
     if isinstance(spec, DiarizationSpec):
         return "diarization"
+    if isinstance(spec, EmbeddingSpec):
+        return "embedding"
     return "chat"
 
 
@@ -105,12 +136,14 @@ class ModelRegistry:
         aliases: Mapping[str, str],
         default_transcription: str,
         default_diarization: str | None = None,
+        default_embedding: str | None = None,
     ) -> None:
         self._specs = dict(specs)
         self._installed: set[str] = set()
         self._aliases = dict(aliases)
         self._default_transcription = default_transcription
         self._default_diarization = default_diarization
+        self._default_embedding = default_embedding
 
     def add_chat(self, spec: ChatSpec) -> None:
         """Добавляет или заменяет установленную из UI модель; занятое имя — `ValueError`."""
@@ -183,7 +216,17 @@ class ModelRegistry:
                     f"default_diarization ссылается на {diarization}, а это не модель разметки"
                 )
 
-        return cls(specs, aliases, default, diarization)
+        embedding = data.get("default_embedding")
+        if embedding is not None:
+            if not isinstance(embedding, str) or not embedding:
+                raise RegistryError("default_embedding должен быть именем модели")
+            embedding = aliases.get(embedding, embedding)
+            if not isinstance(specs.get(embedding), EmbeddingSpec):
+                raise RegistryError(
+                    f"default_embedding ссылается на {embedding}, а это не модель поиска"
+                )
+
+        return cls(specs, aliases, default, diarization, embedding)
 
     @classmethod
     def from_file(cls, path: Path, *, default_ttl: int) -> "ModelRegistry":
@@ -206,6 +249,11 @@ class ModelRegistry:
         """Модель разметки спикеров по умолчанию; `None` — разметка не настроена."""
         return self._default_diarization
 
+    @property
+    def default_embedding(self) -> str | None:
+        """Модель поиска по смыслу; `None` — поиск работает только по словам."""
+        return self._default_embedding
+
     @overload
     def resolve(self, name: str | None, kind: Literal["transcription"]) -> WhisperSpec: ...
 
@@ -215,13 +263,16 @@ class ModelRegistry:
     @overload
     def resolve(self, name: str | None, kind: Literal["diarization"]) -> DiarizationSpec: ...
 
+    @overload
+    def resolve(self, name: str | None, kind: Literal["embedding"]) -> EmbeddingSpec: ...
+
     def resolve(self, name: str | None, kind: ModelKind) -> AnySpec:
         """Имя или алиас → спецификация нужного типа.
 
-        Пустое имя: для распознавания — модель по умолчанию, для чата — 400.
+        Пустое имя: для распознавания — модель по умолчанию, для чата и поиска — 400.
         Неизвестное имя → 404, модель другого типа → 400 `model_not_supported`.
         """
-        if not name and kind == "chat":
+        if not name and kind in ("chat", "embedding"):
             raise GatewayError(400, "invalid_request_error", "Не указана модель", param="model")
         if not name and kind == "diarization" and self._default_diarization is None:
             raise diarization_unavailable()

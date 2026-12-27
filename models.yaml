@@ -26,4 +26,13 @@ models:
     backend: ollama
     model: "gemma4:12b"
     context_length: 32768    # = OLLAMA_CONTEXT_LENGTH нативной Ollama; от него зависит контекст вопросов
+  # поиск по смыслу (этап 11): выбор и порог — замер на русском архиве
+  embeddinggemma:
+    backend: ollama-embedding
+    model: embeddinggemma
+    query_prefix: "task: search result | query: "
+    document_prefix: "title: {title} | text: "
+    min_score: 0.3
+    on_cpu: true
 default_diarization: speakers
+default_embedding: embeddinggemma

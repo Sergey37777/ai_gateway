@@ -241,3 +241,56 @@ def test_gateway_error_type(status, error_type):
 def test_spec_kind(registry):
     assert spec_kind(registry.resolve("whisper-large-v3", "transcription")) == "transcription"
     assert spec_kind(registry.resolve("qwen3-14b", "chat")) == "chat"
+
+
+def _with_embedding(**extra: Any) -> dict[str, Any]:
+    data = copy.deepcopy(DATA)
+    data["models"]["search"] = {"backend": "ollama-embedding", "model": "embeddinggemma"} | extra
+    data["default_embedding"] = "search"
+    return data
+
+
+def test_embedding_spec_parsed():
+    registry = ModelRegistry.from_dict(_with_embedding(min_score=0.3), default_ttl=600)
+    spec = registry.resolve("search", "embedding")
+    assert (spec.model, spec.on_cpu, spec.min_score) == ("embeddinggemma", True, 0.3)
+    assert spec_kind(spec) == "embedding"
+    assert registry.default_embedding == "search"
+
+
+def test_embedding_is_optional(registry):
+    assert registry.default_embedding is None
+
+
+@pytest.mark.parametrize("target", ["qwen3-14b", "ghost", 5])
+def test_default_embedding_must_be_an_embedding_model(target):
+    data = _with_embedding() | {"default_embedding": target}
+    with pytest.raises(RegistryError, match="default_embedding"):
+        ModelRegistry.from_dict(data, default_ttl=600)
+
+
+@pytest.mark.parametrize("score", [-0.1, 1.1])
+def test_min_score_range(score):
+    with pytest.raises(RegistryError, match="search"):
+        ModelRegistry.from_dict(_with_embedding(min_score=score), default_ttl=600)
+
+
+def test_embedding_texts():
+    data = _with_embedding(query_prefix="query: ", document_prefix="title: {title} | text: ")
+    spec = ModelRegistry.from_dict(data, default_ttl=600).resolve("search", "embedding")
+    assert spec.query_text("сроки {title}") == "query: сроки {title}"
+    assert spec.document_text("План {text}", "март") == "title: План {text} | text: март"
+
+
+def test_embedding_texts_without_title_placeholder():
+    spec = ModelRegistry.from_dict(_with_embedding(), default_ttl=600).resolve(
+        "search", "embedding"
+    )
+    assert spec.query_text("сроки") == "сроки"
+    assert spec.document_text("План", "март") == "План\nмарт"
+
+
+def test_repo_models_have_search():
+    prod = ModelRegistry.from_file(REPO_ROOT / "models.yaml", default_ttl=600)
+    spec = prod.resolve(prod.default_embedding, "embedding")
+    assert (spec.model, spec.min_score, spec.on_cpu) == ("embeddinggemma", 0.3, True)

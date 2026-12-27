@@ -1,6 +1,6 @@
 /** Типы ответов шлюза, которые использует UI. */
 
-export type ModelKind = "transcription" | "chat" | "diarization";
+export type ModelKind = "transcription" | "chat" | "diarization" | "embedding";
 
 export interface UiModel {
   id: string;

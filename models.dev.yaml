@@ -23,4 +23,13 @@ models:
     embedding: wespeaker_en_voxceleb_resnet34_LM.onnx
     threshold: 0.75        # лучший для wespeaker в прототипе 7.0
     ttl: 120
+  # поиск по смыслу (этап 11): выбор и порог — замер на русском архиве
+  embeddinggemma:
+    backend: ollama-embedding
+    model: embeddinggemma
+    query_prefix: "task: search result | query: "
+    document_prefix: "title: {title} | text: "
+    min_score: 0.3
+    on_cpu: true
 default_diarization: speakers
+default_embedding: embeddinggemma

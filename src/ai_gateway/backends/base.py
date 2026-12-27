@@ -1,12 +1,12 @@
 """Протоколы бэкендов и типы результата распознавания."""
 
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Callable, Sequence
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Protocol, runtime_checkable
 
-from ai_gateway.registry import OllamaSpec
+from ai_gateway.registry import EmbeddingSpec, OllamaSpec
 
 # JSON-объект: значения разбираются через isinstance, без Any
 JsonObject = dict[str, object]
@@ -132,6 +132,22 @@ class DiarizationBackend(LoadableBackend, Protocol):
     ) -> list[SpeakerTurn]:
         """Блокирующая разметка файла; `hooks` — ход 0..1 и остановка (`TranscriptionCancelled`)."""
         ...
+
+
+@dataclass(frozen=True, slots=True)
+class Embeddings:
+    """Векторы в порядке текстов и число прочитанных токенов."""
+
+    vectors: list[list[float]]
+    tokens: int
+
+
+class EmbeddingBackend(Protocol):
+    """Модель поиска (этап 11): тексты → векторы."""
+
+    async def embed(self, spec: EmbeddingSpec, texts: Sequence[str]) -> Embeddings: ...
+
+    async def aclose(self) -> None: ...
 
 
 class ChatBackend(Protocol):
