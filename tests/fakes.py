@@ -7,10 +7,10 @@ import struct
 import threading
 import uuid
 from collections.abc import AsyncIterator, Callable, Sequence
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import httpx
 
@@ -63,6 +63,8 @@ from ai_gateway.errors import (
 from ai_gateway.gpu import Gpu
 from ai_gateway.installed import CheckResult, InstalledModel
 from ai_gateway.registry import DiarizationSpec, WhisperSpec
+from ai_gateway.search.chunks import Chunk
+from ai_gateway.search.store import FailedSource, IndexStatus, SourceKind, StaleSource
 from ai_gateway.store import (
     Claim,
     Cursor,
@@ -72,6 +74,7 @@ from ai_gateway.store import (
     NewTranscription,
     Page,
     Status,
+    TranscriptionParams,
     TranscriptionRecord,
 )
 
@@ -367,6 +370,20 @@ class FakeOllama:
                 raise item
             return item
         return httpx.Response(404)
+
+
+def new_transcription(
+    title: str = "Планёрка", status: Literal["queued", "running"] = "running"
+) -> NewTranscription:
+    return NewTranscription(
+        id=uuid.uuid4(),
+        status=status,
+        source="ui",
+        title=title,
+        filename="a.wav",
+        params=TranscriptionParams("m", "ru", None, 0.0, True),
+        upload_path="uploads/a.wav",
+    )
 
 
 class InMemoryTranscriptionStore:
@@ -1299,3 +1316,121 @@ class FakeOpenRouter:
             events.append({"id": "gen-1", "model": "x", "choices": [], "usage": usage})
         text = ": OPENROUTER PROCESSING\n\n" + "".join(f"data: {json.dumps(e)}\n\n" for e in events)
         return httpx.Response(200, text=text + "data: [DONE]\n\n")
+
+
+@dataclass
+class IndexedSource:
+    """Запись `InMemorySearchStore`: источник, фрагменты и их векторы."""
+
+    source: StaleSource
+    model: str | None
+    error: str | None
+    at: datetime
+    chunks: list[Chunk]
+    vectors: list[list[float]] | None
+
+
+class InMemorySearchStore:
+    """`SearchStore` в памяти поверх фейков записей, документов и диалогов."""
+
+    def __init__(
+        self,
+        records: InMemoryTranscriptionStore,
+        documents: InMemoryDocumentStore,
+        conversations: InMemoryConversationStore,
+    ) -> None:
+        self._records = records
+        self._documents = documents
+        self._conversations = conversations
+        self._sources: dict[uuid.UUID, IndexedSource] = {}
+        self.available = True
+
+    def _check(self) -> None:
+        if not self.available:
+            raise database_unavailable()
+
+    def _every(self) -> list[tuple[SourceKind, uuid.UUID, str, str, datetime]]:
+        records = self._records
+        found: list[tuple[SourceKind, uuid.UUID, str, str, datetime]] = []
+        for tid, r in records.records.items():
+            if r.status == "done" and tid in records.results:
+                state = repr((r.title, records.revisions.get(tid, 0), records.speakers.get(tid)))
+                found.append(("transcription", tid, r.title, state, r.finished_at or r.created_at))
+        for did, d in self._documents.documents.items():
+            state = repr((d.meta.title, d.meta.format, d.meta.revision))
+            found.append(("document", did, d.meta.title, state, d.meta.updated_at))
+        for cid, c in self._conversations.conversations.items():
+            if c.meta.context is None:
+                state = repr((c.meta.title, c.meta.revision))
+                found.append(("conversation", cid, c.meta.title, state, c.meta.updated_at))
+        return found
+
+    @property
+    def sources(self) -> dict[uuid.UUID, IndexedSource]:
+        """Индекс без удалённых источников (в БД их убирает каскад)."""
+        alive = {sid for _, sid, *_ in self._every()}
+        self._sources = {sid: s for sid, s in self._sources.items() if sid in alive}
+        return self._sources
+
+    async def stale(
+        self, *, model: str | None, quiet_before: datetime, retry_before: datetime, limit: int
+    ) -> list[StaleSource]:
+        self._check()
+        found: list[tuple[bool, datetime, StaleSource]] = []
+        for kind, sid, title, state, at in self._every():
+            row = self.sources.get(sid)
+            known = row is not None and row.source.fingerprint == state
+            fresh = (
+                row is not None
+                and known
+                and (model is None or row.model == model)
+                and not (row.error is not None and row.at < retry_before)
+            )
+            if not fresh and (kind == "transcription" or at <= quiet_before):
+                source = StaleSource(kind, sid, title, state, known)
+                found.append((kind == "transcription", at, source))
+        found.sort(key=lambda item: (item[0], item[1]), reverse=True)
+        return [source for *_, source in found[:limit]]
+
+    async def replace(
+        self,
+        source: StaleSource,
+        *,
+        model: str | None,
+        chunks: Sequence[Chunk],
+        vectors: Sequence[Sequence[float]] | None,
+        at: datetime,
+        error: str | None = None,
+    ) -> bool:
+        self._check()
+        if source.id not in {sid for _, sid, *_ in self._every()}:
+            return False
+        packed = None if vectors is None else [list(v) for v in vectors]
+        self._sources[source.id] = IndexedSource(source, model, error, at, list(chunks), packed)
+        return True
+
+    async def status(self, model: str | None) -> IndexStatus:
+        self._check()
+        every, rows = self._every(), self.sources
+        ready = [
+            sid
+            for _, sid, _, state, _ in every
+            if sid in rows
+            and rows[sid].source.fingerprint == state
+            and rows[sid].error is None
+            and (model is None or rows[sid].model == model)
+        ]
+        failed = [
+            FailedSource(kind, sid, title, rows[sid].error or "")
+            for kind, sid, title, *_ in every
+            if sid in rows and rows[sid].error is not None
+        ]
+        chunks = sum(len(s.chunks) for s in rows.values())
+        return IndexStatus(len(every), len(ready), chunks, failed)
+
+
+def empty_search_store() -> InMemorySearchStore:
+    """Пустой индекс для приложений, которым поиск не нужен."""
+    return InMemorySearchStore(
+        InMemoryTranscriptionStore(), InMemoryDocumentStore(), InMemoryConversationStore()
+    )

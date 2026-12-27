@@ -294,3 +294,14 @@ def test_repo_models_have_search():
     prod = ModelRegistry.from_file(REPO_ROOT / "models.yaml", default_ttl=600)
     spec = prod.resolve(prod.default_embedding, "embedding")
     assert (spec.model, spec.min_score, spec.on_cpu) == ("embeddinggemma", 0.3, True)
+
+
+def test_index_key_follows_model_and_document_prefix():
+    """Другая модель или приставка текста — другие векторы; порог и приставка вопроса — нет."""
+
+    def key(**extra: Any) -> str:
+        registry = ModelRegistry.from_dict(_with_embedding(**extra), default_ttl=600)
+        return registry.resolve("search", "embedding").index_key
+
+    assert key() == key(min_score=0.4, query_prefix="q: ")
+    assert len({key(), key(model="bge-m3"), key(document_prefix="passage: ")}) == 3

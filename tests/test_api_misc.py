@@ -11,6 +11,7 @@ from tests.fakes import (
     InMemoryDocumentStore,
     InMemoryModelStore,
     InMemoryTranscriptionStore,
+    empty_search_store,
 )
 
 IDS = ["gpt-4o-mini", "qwen3-14b", "whisper-1", "whisper-large-v3", "whisper-large-v3-turbo"]
@@ -164,6 +165,7 @@ async def test_lifespan_builds_from_settings(tmp_path):
         documents=InMemoryDocumentStore(),
         models_store=InMemoryModelStore(),
         cloud_store=InMemoryCloudModelStore(),
+        search_store=empty_search_store(),
     )
     async with app.router.lifespan_context(app):
         assert (tmp_path / "data" / "uploads").is_dir()
@@ -194,6 +196,7 @@ async def test_lifespan_keeps_injected_chat_backend(tmp_path):
         documents=InMemoryDocumentStore(),
         models_store=InMemoryModelStore(),
         cloud_store=InMemoryCloudModelStore(),
+        search_store=empty_search_store(),
     )
     async with app.router.lifespan_context(app):
         assert app.state.chat_backend is injected

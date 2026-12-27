@@ -11,8 +11,10 @@ from sqlalchemy import (
     DateTime,
     Float,
     ForeignKey,
+    Identity,
     Index,
     Integer,
+    LargeBinary,
     Text,
     func,
 )
@@ -120,12 +122,15 @@ DOCUMENT_SEARCH = (
     "setweight(to_tsvector('russian'::regconfig, title), 'A') || "
     "to_tsvector('russian'::regconfig, left(text, 1000000))"
 )
-# обычный диалог, вопрос к документу (этап 6) или вопрос к записи (этап 9)
+# обычный диалог, вопрос к документу (этап 6), к записи (этап 9) или к архиву (этап 11)
 CONVERSATION_DOCUMENT = (
-    "(document_id IS NULL AND transcription_id IS NULL AND quote IS NULL AND context IS NULL) "
-    "OR (document_id IS NOT NULL AND transcription_id IS NULL "
+    "(sources IS NULL AND document_id IS NULL AND transcription_id IS NULL "
+    "AND quote IS NULL AND context IS NULL) "
+    "OR (sources IS NULL AND document_id IS NOT NULL AND transcription_id IS NULL "
     "AND quote IS NOT NULL AND context IS NOT NULL) "
-    "OR (transcription_id IS NOT NULL AND document_id IS NULL "
+    "OR (sources IS NULL AND transcription_id IS NOT NULL AND document_id IS NULL "
+    "AND quote IS NULL AND context IS NOT NULL) "
+    "OR (sources IS NOT NULL AND document_id IS NULL AND transcription_id IS NULL "
     "AND quote IS NULL AND context IS NOT NULL)"
 )
 
@@ -193,6 +198,8 @@ class ConversationRow(Base):
     transcription_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("transcriptions.id", ondelete="CASCADE")
     )
+    # вопрос к архиву (этап 11): найденные фрагменты; остаются и после удаления источника
+    sources: Mapped[list[dict[str, object]] | None] = mapped_column(JSONB(none_as_null=True))
     import_source: Mapped[str | None] = mapped_column(Text)
     import_id: Mapped[str | None] = mapped_column(Text)
 
@@ -270,3 +277,57 @@ class CloudModelRow(Base):
     output_price: Mapped[float] = mapped_column(Float)
     vision: Mapped[bool] = mapped_column(Boolean)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+CHUNK_SEARCH = "to_tsvector('russian'::regconfig, caption || ' ' || text)"
+
+
+class SearchSourceRow(Base):
+    """Проиндексированный источник (этап 11): ровно одна из трёх ссылок."""
+
+    __tablename__ = "search_sources"
+    __table_args__ = (
+        CheckConstraint(
+            "num_nonnulls(transcription_id, document_id, conversation_id) = 1",
+            name="ck_search_sources_one",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    transcription_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("transcriptions.id", ondelete="CASCADE"), unique=True
+    )
+    document_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("documents.id", ondelete="CASCADE"), unique=True
+    )
+    conversation_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("conversations.id", ondelete="CASCADE"), unique=True
+    )
+    # состояние источника, по которому построен индекс; не совпало — источник изменился
+    fingerprint: Mapped[str] = mapped_column(Text)
+    # чьи векторы у фрагментов (`EmbeddingSpec.index_key`); NULL — только тексты
+    model: Mapped[str | None] = mapped_column(Text)
+    error: Mapped[str | None] = mapped_column(Text)
+    indexed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class SearchChunkRow(Base):
+    """Фрагмент источника: текст, место в источнике и вектор (float32, нормированный)."""
+
+    __tablename__ = "search_chunks"
+    __table_args__ = (Index("ix_search_chunks_search", "search", postgresql_using="gin"),)
+
+    source_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("search_sources.id", ondelete="CASCADE"), primary_key=True
+    )
+    position: Mapped[int] = mapped_column(Integer, primary_key=True)
+    text: Mapped[str] = mapped_column(Text)
+    caption: Mapped[str] = mapped_column(Text)
+    vector: Mapped[bytes | None] = mapped_column(LargeBinary)
+    start_at: Mapped[float | None] = mapped_column(Float)
+    end_at: Mapped[float | None] = mapped_column(Float)
+    char_start: Mapped[int | None] = mapped_column(Integer)
+    char_end: Mapped[int | None] = mapped_column(Integer)
+    message: Mapped[int | None] = mapped_column(Integer)
+    speakers: Mapped[list[str]] = mapped_column(JSONB)
+    search: Mapped[str] = mapped_column(TSVECTOR, Computed(CHUNK_SEARCH, persisted=True))

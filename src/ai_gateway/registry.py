@@ -1,5 +1,6 @@
 """Реестр моделей: имя или алиас → спецификация нужного типа, валидация при старте."""
 
+import hashlib
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Annotated, Literal, overload
@@ -86,6 +87,12 @@ class EmbeddingSpec(BaseModel):
     min_score: float = Field(default=0.0, ge=0.0, le=1.0)
     # на процессоре модель поиска не вытесняет чат и Whisper из видеопамяти
     on_cpu: bool = True
+
+    @property
+    def index_key(self) -> str:
+        """Чьи векторы лежат в индексе: с другой моделью или приставкой их не сравнить."""
+        prefix = hashlib.sha256(self.document_prefix.encode()).hexdigest()[:8]
+        return f"{self.model}:{prefix}"
 
     def query_text(self, query: str) -> str:
         return self.query_prefix + query

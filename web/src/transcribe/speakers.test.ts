@@ -110,9 +110,12 @@ test("имена, цвета, метки и доли", () => {
   expect(stats[0]?.share).toBeCloseTo(4.5 / 6.5);
 });
 
+function span(row: (string | number)[]) {
+  return { start: Number(row[0]), end: Number(row[1]) };
+}
+
 // те же примеры проверяет pytest: поиск делит записи на реплики на сервере (этап 11)
 test.each(examples)("общий пример: $name", ({ turns, words, segments, expected }) => {
-  const span = (row: (string | number)[]) => ({ start: Number(row[0]), end: Number(row[1]) });
   const t = transcription({
     words: words.map((w) => word(String(w[0]), Number(w[1]), Number(w[2]))),
     segments: segments.map((s, id) => ({ id, text: String(s[0]), ...span(s.slice(1)) })),

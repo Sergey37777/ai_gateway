@@ -369,3 +369,43 @@ async def test_0009_cloud_models_and_downgrade(pg_engine, postgres_url):
     assert "cloud_models" not in await _tables(pg_engine)
     await asyncio.to_thread(migrate, postgres_url)
     assert "cloud_models" in await _tables(pg_engine)
+
+
+SEARCH_TABLES = {"search_sources", "search_chunks"}
+
+
+async def test_0010_search_tables_and_downgrade(pg_engine, postgres_url):
+    assert SEARCH_TABLES <= await _tables(pg_engine)
+    insert = text(
+        "INSERT INTO conversations (id, title, settings, context, sources) "
+        "VALUES (:id, :title, '{}', :context, cast(:sources AS jsonb))"
+    )
+    async with pg_engine.begin() as connection:
+        await _insert_conversation(connection, "обычный")
+        answer = {"id": uuid.uuid4(), "title": "ответ", "context": "к", "sources": "[]"}
+        await connection.execute(insert, answer)
+    # источники без контекста и вопрос к документу с источниками — нарушение CHECK
+    with pytest.raises(IntegrityError):
+        async with pg_engine.begin() as connection:
+            await connection.execute(insert, answer | {"id": uuid.uuid4(), "context": None})
+    await asyncio.to_thread(downgrade, postgres_url, "0009")
+    assert not SEARCH_TABLES & await _tables(pg_engine)
+    async with pg_engine.connect() as connection:
+        titles = await connection.execute(text("SELECT title FROM conversations"))
+        assert [row[0] for row in titles] == ["обычный"]
+    await asyncio.to_thread(migrate, postgres_url)
+    assert SEARCH_TABLES <= await _tables(pg_engine)
+
+
+async def test_search_source_belongs_to_exactly_one(pg_engine):
+    insert = text(
+        "INSERT INTO search_sources (document_id, conversation_id, fingerprint, indexed_at) "
+        "VALUES (:did, :cid, 'f', now())"
+    )
+    async with pg_engine.begin() as connection:
+        did, cid = await _insert_document(connection), await _insert_conversation(connection)
+        await connection.execute(insert, {"did": did, "cid": None})
+    for bad in ({"did": None, "cid": None}, {"did": did, "cid": cid}, {"did": did, "cid": None}):
+        with pytest.raises(IntegrityError):
+            async with pg_engine.begin() as connection:
+                await connection.execute(insert, bad)

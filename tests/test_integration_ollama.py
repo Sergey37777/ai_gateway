@@ -24,6 +24,7 @@ from tests.fakes import (
     InMemoryDocumentStore,
     InMemoryModelStore,
     InMemoryTranscriptionStore,
+    empty_search_store,
 )
 
 pytestmark = pytest.mark.integration
@@ -79,6 +80,7 @@ async def app(settings: Settings) -> AsyncIterator[FastAPI]:
         documents=InMemoryDocumentStore(),
         models_store=InMemoryModelStore(),
         cloud_store=InMemoryCloudModelStore(),
+        search_store=empty_search_store(),
     )
     async with application.router.lifespan_context(application):
         yield application

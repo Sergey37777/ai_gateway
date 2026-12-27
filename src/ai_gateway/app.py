@@ -55,6 +55,8 @@ from ai_gateway.installer import ModelInstaller
 from ai_gateway.jobs import TranscriptionService, Worker
 from ai_gateway.lifecycle import ModelManager
 from ai_gateway.registry import ModelRegistry
+from ai_gateway.search.indexer import Indexer
+from ai_gateway.search.store import SearchStore, SqlSearchStore
 from ai_gateway.store import SqlTranscriptionStore, TranscriptionStore
 from ai_gateway.web import mount_web
 
@@ -261,6 +263,7 @@ def create_app(
     cloud_store: CloudModelStore | None = None,
     cloud_client: OpenRouterClient | None = None,
     embedder: EmbeddingBackend | None = None,
+    search_store: SearchStore | None = None,
 ) -> FastAPI:
     """Фабрика приложения; реестр, менеджер, чат-бэкенд и хранилища можно внедрить (тесты)."""
     settings = settings if settings is not None else Settings()
@@ -306,7 +309,8 @@ def create_app(
         docs: DocumentStore | None = app.state.documents
         installed: ModelStore | None = models_store
         cloud_models: CloudModelStore | None = cloud_store
-        if None in (jobs_store, chats, docs, installed, cloud_models):
+        index: SearchStore | None = search_store
+        if None in (jobs_store, chats, docs, installed, cloud_models, index):
             engine = create_engine(settings.database_url)
             await asyncio.to_thread(migrate, settings.database_url)
             sessions = make_sessions(engine)
@@ -315,8 +319,9 @@ def create_app(
             docs = docs or SqlDocumentStore(sessions)
             installed = installed or SqlModelStore(sessions)
             cloud_models = cloud_models or SqlCloudModelStore(sessions)
+            index = index or SqlSearchStore(sessions)
         assert jobs_store is not None and chats is not None and docs is not None
-        assert installed is not None and cloud_models is not None
+        assert installed is not None and cloud_models is not None and index is not None
         app.state.conversations = chats
         app.state.documents = docs
         files = DataDir(settings.data_dir)
@@ -361,13 +366,21 @@ def create_app(
 
         sweeper = asyncio.create_task(mgr.run_sweeper(settings.sweep_interval))
         worker = asyncio.create_task(Worker(service, jobs_store).run())
+        search_spec = (
+            None
+            if reg.default_embedding is None
+            else reg.resolve(reg.default_embedding, "embedding")
+        )
+        indexer = Indexer(index, jobs_store, docs, chats, app.state.embedder, search_spec)
+        app.state.indexer = indexer
+        indexing = asyncio.create_task(indexer.run())
         try:
             yield
         finally:
             # прерванная задача останется running и при следующем старте вернётся в очередь
-            for task in (worker, sweeper):
+            for task in (worker, sweeper, indexing):
                 task.cancel()
-            for task in (worker, sweeper):
+            for task in (worker, sweeper, indexing):
                 with contextlib.suppress(asyncio.CancelledError):
                     await task
             await installer.shutdown()
