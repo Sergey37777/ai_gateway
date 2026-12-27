@@ -102,7 +102,7 @@ test("выбор программы: своя настройка, честная
   const user = userEvent.setup();
   window.localStorage.setItem("aigw.apiKey", "secret-key");
   render(<ArchiveGuide authRequired deps={fakeApi()} />);
-  expect(screen.getByText(/^Проверено с OpenCode/)).toBeInTheDocument();
+  expect(screen.getByText(/^Проверено с OpenCode 1\.19\.5 и 2\.6\.7/)).toBeInTheDocument();
   expect(screen.getByText(/export AIGW_API_KEY/)).toBeInTheDocument();
   await user.selectOptions(screen.getByLabelText("Программа"), "Hermes");
   expect(document.querySelector(".connect-config")?.textContent).toContain("mcp_servers:");

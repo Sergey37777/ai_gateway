@@ -27,7 +27,7 @@ export const MCP_CLIENTS: readonly McpClient[] = [
   {
     id: "opencode",
     name: "OpenCode",
-    verified: "OpenCode 1.19.5 и моделью gemma4:12b",
+    verified: "OpenCode 1.19.5 и 2.6.7 на модели gemma4:12b",
     where:
       "Добавьте раздел mcp в opencode.json проекта или в общий файл ~/.config/opencode/opencode.json.",
     config: (url, auth) =>
@@ -42,7 +42,8 @@ export const MCP_CLIENTS: readonly McpClient[] = [
           },
         },
       }),
-    check: "Команда opencode mcp list покажет ai_gateway со словом connected.",
+    check:
+      "Команда opencode mcp list покажет ai_gateway со словом connected. OpenCode 2 при первом запуске в папке может ответить «No MCP servers configured» — повторите команду.",
   },
   {
     id: "claude-code",
