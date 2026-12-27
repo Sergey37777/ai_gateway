@@ -3,7 +3,9 @@
 import { ApiError } from "./errors";
 import { jsonInit, request } from "./http";
 import { isRecord } from "./json";
+import { parseHit } from "./search";
 import type {
+  AnswerSource,
   ApiAssistantMessage,
   ApiChatSettings,
   ApiMessage,
@@ -15,6 +17,7 @@ import type {
   ConversationPage,
   DocumentLink,
   ImportedOrigin,
+  SearchLink,
   TailResult,
   TranscriptionLink,
 } from "./types";
@@ -148,6 +151,19 @@ export function parseMeta(value: unknown): ConversationMeta | null {
   };
 }
 
+function parseSources(value: unknown): AnswerSource[] | null | undefined {
+  if (value === undefined || value === null) return null;
+  if (!Array.isArray(value)) return undefined;
+  const sources: AnswerSource[] = [];
+  // номера в ответе — позиции источников: пропускать непонятный нельзя
+  for (const item of value) {
+    const hit = parseHit(item);
+    if (hit === null || !isRecord(item)) return undefined;
+    sources.push({ ...hit, deleted: item["deleted"] === true });
+  }
+  return sources;
+}
+
 export function parseConversation(value: unknown): Conversation | null {
   const meta = parseMeta(value);
   if (meta === null || !isRecord(value) || !Array.isArray(value["messages"])) return null;
@@ -157,7 +173,9 @@ export function parseConversation(value: unknown): Conversation | null {
     if (message === null) return null;
     messages.push(message);
   }
-  return { ...meta, messages };
+  const sources = parseSources(value["sources"]);
+  if (sources === undefined) return null;
+  return { ...meta, messages, ...(sources !== null && { sources }) };
 }
 
 export function parseItem(value: unknown): ConversationItem | null {
@@ -211,7 +229,14 @@ function path(id: string): string {
 
 /** Без `document` и `transcription` — обычные диалоги; с ними — вопросы документа или записи. */
 export async function listConversations(
-  params: { q?: string; before?: string; document?: string; transcription?: string },
+  params: {
+    q?: string;
+    before?: string;
+    document?: string;
+    transcription?: string;
+    /** Ответы по архиву. */
+    search?: boolean;
+  },
   signal?: AbortSignal,
 ): Promise<ConversationPage> {
   const query = new URLSearchParams();
@@ -219,6 +244,7 @@ export async function listConversations(
   if (params.before !== undefined) query.set("before", params.before);
   if (params.document !== undefined) query.set("document", params.document);
   if (params.transcription !== undefined) query.set("transcription", params.transcription);
+  if (params.search === true) query.set("search", "true");
   const suffix = query.size > 0 ? `?${query.toString()}` : "";
   const data = await json(`${BASE}${suffix}`, signal ? { signal } : {});
   if (!isRecord(data) || !Array.isArray(data["data"])) throw invalid();
@@ -241,6 +267,7 @@ export async function createConversation(body: {
   messages: ApiMessage[];
   document?: DocumentLink;
   transcription?: TranscriptionLink;
+  search?: SearchLink;
   /** Импортированный диалог (этап 6.3): повтор `source + id` — 409 `conversation_exists`. */
   imported?: ImportedOrigin;
 }): Promise<Conversation> {

@@ -158,7 +158,11 @@ export function fakeApi(initial: ApiDocument[] = [], questions: Conversation[] =
     listConversations: vi.fn<ConversationsApi["listConversations"]>((params) =>
       Promise.resolve({
         data: [...conversations.values()]
-          .filter((c) => c.document_id === (params.document ?? null))
+          .filter(
+            (c) =>
+              c.document_id === (params.document ?? null) &&
+              ((c.sources ?? null) !== null) === (params.search ?? false),
+          )
           .map((c) => ({
             id: c.id,
             title: c.title,
@@ -188,7 +192,8 @@ export function fakeApi(initial: ApiDocument[] = [], questions: Conversation[] =
         updated_at: STAMP,
         document_id: body.document?.id ?? null,
         quote: body.document?.quote ?? null,
-        context: body.document?.context ?? null,
+        context: body.document?.context ?? body.search?.context ?? null,
+        sources: body.search?.sources.map((s) => ({ ...s, deleted: false })) ?? null,
       };
       conversations.set(conversation.id, conversation);
       return Promise.resolve(conversation);

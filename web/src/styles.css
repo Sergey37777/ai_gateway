@@ -1308,6 +1308,28 @@ button.speaker-name:hover:not(:disabled) {
   -webkit-line-clamp: 4;
 }
 
+.search-heading {
+  margin-bottom: 8px;
+}
+
+.search-number {
+  color: var(--signal);
+}
+
+.search-deleted,
+.search-deleted:hover {
+  background: none;
+  opacity: 0.7;
+}
+
+a.record-question {
+  text-decoration: none;
+}
+
+a.record-question:hover {
+  background: var(--sheet-2);
+}
+
 .search-stale {
   opacity: 0.6;
 }

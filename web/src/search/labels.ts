@@ -15,12 +15,10 @@ export function timeRange(start: number, end: number): string {
   return `${timecode(start, long)}–${timecode(end, long)}`;
 }
 
-/** Путь заголовков документа без его названия; нет — `null`. */
+/** Подпись без названия: путь заголовков документа или вопрос, на который отвечает сообщение. */
 export function section(hit: SearchHit): string | null {
   const head = `${hit.title} › `;
-  return hit.kind === "document" && hit.caption.startsWith(head)
-    ? hit.caption.slice(head.length)
-    : null;
+  return hit.caption.startsWith(head) ? hit.caption.slice(head.length) : null;
 }
 
 /** Текст находки; у документа — без решёток заголовков Markdown. */

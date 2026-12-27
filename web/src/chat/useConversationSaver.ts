@@ -13,6 +13,7 @@ import type {
   ApiMessage,
   Conversation,
   DocumentLink,
+  SearchLink,
   TranscriptionLink,
 } from "../api/types";
 import { hasUnsaved, planWrite, titleFrom, type WritePlan } from "./persist";
@@ -27,18 +28,21 @@ export interface SaverApi {
   patchConversation: typeof patchConversation;
 }
 
+export interface CreateExtra {
+  title?: string;
+  document?: DocumentLink;
+  transcription?: TranscriptionLink;
+  search?: SearchLink;
+}
+
 export interface SaverOptions {
   api: SaverApi;
   /** Создан новый диалог: адрес и боковая панель. */
   onCreated: (conversation: Conversation) => void;
   /** Записаны сообщения существующего диалога: поднять его в панели. */
   onSaved: (meta: { id: string; updated_at: string }) => void;
-  /** Вопрос к документу или записи: своё название и привязка при создании диалога. */
-  createExtra?: () => {
-    title?: string;
-    document?: DocumentLink;
-    transcription?: TranscriptionLink;
-  };
+  /** Вопрос к документу, записи или архиву: своё название и привязка при создании диалога. */
+  createExtra?: () => CreateExtra;
 }
 
 export interface SaverView {
@@ -238,6 +242,7 @@ export class ConversationSaver {
           messages: work.plan.messages,
           ...(extra.document !== undefined && { document: extra.document }),
           ...(extra.transcription !== undefined && { transcription: extra.transcription }),
+          ...(extra.search !== undefined && { search: extra.search }),
         });
         if (epoch !== this.epoch) return;
         this.id = created.id;

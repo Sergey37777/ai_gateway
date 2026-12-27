@@ -179,6 +179,8 @@ export interface ConversationMeta {
 
 export interface Conversation extends ConversationMeta {
   messages: ApiMessage[];
+  /** Ответ по архиву (этап 11): найденные фрагменты; у остальных — `null`. */
+  sources?: AnswerSource[] | null;
 }
 
 /** Элемент списка диалогов; `snippet` — только в результатах поиска (`null` — совпало название). */
@@ -277,6 +279,17 @@ export interface SearchHit {
   char_end: number | null;
   /** Позиция сообщения в диалоге. */
   message: number | null;
+}
+
+/** Источник сохранённого ответа; `deleted` — его больше нет, осталась цитата. */
+export interface AnswerSource extends SearchHit {
+  deleted?: boolean;
+}
+
+/** Привязка ответа к архиву: что видела модель и где это найдено. */
+export interface SearchLink {
+  context: string;
+  sources: SearchHit[];
 }
 
 /** `words` — модель поиска не участвовала: искали только по словам. */

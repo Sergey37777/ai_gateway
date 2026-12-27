@@ -2,6 +2,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { ApiError } from "../api/errors";
+import type { listConversations } from "../api/conversations";
 import type { getSearchStatus, searchArchive } from "../api/search";
 import type { SearchResult } from "../api/types";
 import { DIALOG_HIT, DOCUMENT_HIT, hit, status } from "./fixtures";
@@ -14,6 +15,9 @@ function setup(overrides: { search?: typeof searchArchive; status?: typeof getSe
     searchArchive: vi.fn<typeof searchArchive>(overrides.search ?? (() => Promise.resolve(FOUND))),
     getSearchStatus: vi.fn<typeof getSearchStatus>(
       overrides.status ?? (() => Promise.resolve(status())),
+    ),
+    listConversations: vi.fn<typeof listConversations>(() =>
+      Promise.resolve({ data: [], next: null }),
     ),
   };
   const user = userEvent.setup({ advanceTimers: (ms) => vi.advanceTimersByTime(ms) });

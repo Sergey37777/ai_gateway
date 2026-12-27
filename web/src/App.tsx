@@ -9,7 +9,14 @@ import { ChatScreen } from "./chat/ChatScreen";
 import { HistoryScreen } from "./history/HistoryScreen";
 import { RecordScreen } from "./history/RecordScreen";
 import { CloudNames } from "./cloud/label";
-import { conversationHash, documentHash, parseRoute, recordHash, type Tab } from "./route";
+import {
+  conversationHash,
+  documentHash,
+  parseRoute,
+  recordHash,
+  searchHash,
+  type Tab,
+} from "./route";
 import { SearchScreen } from "./search/SearchScreen";
 import { TranscribeScreen } from "./transcribe/TranscribeScreen";
 
@@ -70,6 +77,8 @@ export function App() {
   const [documentsMounted, setDocumentsMounted] = useState(tab === "documents");
   if (tab === "documents" && !documentsMounted) setDocumentsMounted(true);
   // поиск тоже: «назад» из найденной записи возвращает к находкам
+  const [answerId, setAnswerId] = useState(route.searchId);
+  if (tab === "search" && route.searchId !== answerId) setAnswerId(route.searchId);
   const [searchMounted, setSearchMounted] = useState(tab === "search");
   if (tab === "search" && !searchMounted) setSearchMounted(true);
 
@@ -176,17 +185,19 @@ export function App() {
     const conversationId = id === "chat" ? chatId : null;
     const documentId = id === "documents" ? docRoute.id : null;
     const questionId = id === "documents" ? docRoute.question : null;
+    const searchId = id === "search" ? answerId : null;
     setRoute({
       tab: id,
       recordId: null,
       conversationId,
       documentId,
       questionId,
-      searchId: null,
+      searchId,
       at: null,
     });
     if (conversationId !== null) window.location.hash = conversationHash(conversationId);
     else if (documentId !== null) window.location.hash = documentHash(documentId, questionId);
+    else if (searchId !== null) window.location.hash = searchHash(searchId);
     else window.location.hash = id;
   };
 
@@ -292,7 +303,13 @@ export function App() {
               aria-labelledby="tab-search"
               hidden={tab !== "search"}
             >
-              {searchMounted && <SearchScreen visible={tab === "search"} />}
+              {searchMounted && (
+                <SearchScreen
+                  visible={tab === "search"}
+                  answerId={answerId}
+                  models={configState.config.models.filter((m) => m.kind === "chat")}
+                />
+              )}
             </section>
             <section
               role="tabpanel"

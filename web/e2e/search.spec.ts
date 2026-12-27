@@ -105,3 +105,70 @@ test("переход к разделу документа, строке текс
   const deleted = await Promise.all(created.map((url) => page.request.delete(url)));
   expect(deleted.every((response) => response.ok())).toBe(true);
 });
+
+test("вопрос модели: ответ со ссылкой, сохранение, удалённый источник", async ({ page }) => {
+  const created = await page.request.post("/api/documents", {
+    data: { title: "План", filename: "a.md", format: "markdown", text: "# План\n\nВ марте." },
+  });
+  const document: unknown = await created.json();
+  const id =
+    typeof document === "object" && document !== null && "id" in document
+      ? String(document.id)
+      : "";
+  // находки и модель подменены (документ попадает в индекс только через минуту тишины)
+  await page.route("**/api/search", async (route) => {
+    const hit = {
+      kind: "document",
+      id,
+      title: "План",
+      caption: "План › План",
+      created_at: "2026-12-12T10:00:00Z",
+      text: "# План\n\nВ марте.",
+      score: 0.03,
+      start: null,
+      end: null,
+      speakers: [],
+      char_start: 0,
+      char_end: 16,
+      message: null,
+    };
+    await route.fulfill({ json: { mode: "hybrid", data: [hit] } });
+  });
+  await page.route("**/v1/chat/completions", async (route) => {
+    const chunk = {
+      id: "x",
+      object: "chat.completion.chunk",
+      created: 0,
+      model: "m",
+      choices: [{ index: 0, delta: { content: "Запуск в марте [1]." }, finish_reason: null }],
+    };
+    await route.fulfill({
+      contentType: "text/event-stream",
+      body: `data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n`,
+    });
+  });
+  await page.goto("/#search");
+  await page.getByRole("searchbox", { name: "Что найти" }).fill("когда запуск");
+  await page.getByRole("button", { name: "Спросить модель" }).click();
+  await page.getByRole("link", { name: "[1]", exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(`#documents/${id}\\?at=0$`));
+  await expect(page.locator(".doc-body").getByText("В марте.")).toBeVisible();
+  await page.goBack();
+  await expect(page).toHaveURL(/#search\/.+/);
+  const chats = await page.request.get("/api/conversations");
+  expect(await chats.text()).not.toContain("когда запуск");
+
+  expect((await page.request.delete(`/api/documents/${id}`)).ok()).toBe(true);
+  await page.reload();
+  await expect(page.getByText("Запуск в марте [1].")).toBeVisible();
+  const sources = page.getByRole("region", { name: "Источники" });
+  await expect(sources).toContainText("источник удалён");
+  await expect(sources.getByRole("link")).toHaveCount(0);
+  await page.setViewportSize({ width: 390, height: 800 });
+  await expectNoOverflow(page);
+
+  page.on("dialog", (dialog) => void dialog.accept());
+  await page.getByRole("button", { name: "Удалить вопрос" }).click();
+  await expect(page.getByRole("searchbox", { name: "Что найти" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Прежние вопросы" })).toHaveCount(0);
+});

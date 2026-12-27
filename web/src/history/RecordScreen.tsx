@@ -173,7 +173,10 @@ export function RecordScreen({
   }
 
   const remove = () => {
-    if (!window.confirm(`Удалить запись «${job.title}»? Текст и аудио пропадут.`)) return;
+    const question =
+      `Удалить запись «${job.title}»? Текст и аудио пропадут. ` +
+      "Цитаты из неё в сохранённых ответах поиска останутся.";
+    if (!window.confirm(question)) return;
     client.deleteTranscription(id).then(onDeleted, (e: unknown) => {
       setError(userMessage(e));
     });

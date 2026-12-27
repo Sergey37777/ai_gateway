@@ -199,7 +199,9 @@ test("переименование и удаление с вопросами", a
   expect(fake.api.renameDocument).toHaveBeenCalledWith("d1", "Итоги");
   expect(await screen.findByRole("heading", { level: 2, name: "Итоги" })).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Удалить" }));
-  expect(window.confirm).toHaveBeenCalledWith("Удалить документ «Итоги» и 1 вопрос?");
+  expect(window.confirm).toHaveBeenCalledWith(
+    "Удалить документ «Итоги» и 1 вопрос? Цитаты из него в сохранённых ответах поиска останутся.",
+  );
   await waitFor(() => {
     expect(fake.api.deleteDocument).toHaveBeenCalledWith("d1");
   });

@@ -1,17 +1,32 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { userMessage } from "../api/errors";
+import { streamChat } from "../api/chat";
+import * as conversationsApi from "../api/conversations";
 import * as searchApi from "../api/search";
-import type { SearchKind, SearchResult, SearchStatus } from "../api/types";
+import type { AnswerSource, SearchKind, SearchResult, SearchStatus, UiModel } from "../api/types";
+import type { AnswerDeps, Opened } from "../chat/AnswerThread";
+import { questionSettings } from "../chat/questionSettings";
+import { modelLabel, useIsCloud } from "../cloud/label";
 import { ErrorBanner } from "../components/ErrorBanner";
 import { usePolling } from "../history/poll";
+import { CloudNotice } from "../record/CloudNotice";
+import { contextBudget, DEFAULT_WINDOW } from "../record/context";
+import { searchHash } from "../route";
+import { buildSources } from "./context";
 import { HitCard } from "./HitCard";
 import { IndexState } from "./IndexState";
+import { SavedAnswers } from "./SavedAnswers";
+import { SearchThread } from "./SearchThread";
 
-type Deps = Pick<typeof searchApi, "searchArchive" | "getSearchStatus">;
+type Deps = Pick<typeof searchApi, "searchArchive" | "getSearchStatus"> & AnswerDeps;
 
 interface Props {
   /** Вкладка показана: скрытая сервер не опрашивает, но находки помнит. */
   visible: boolean;
+  /** `#search/<id>` — сохранённый ответ; `null` — поиск. */
+  answerId?: string | null;
+  /** Чат-модели шлюза: пусто — только поиск, без ответа модели. */
+  models?: UiModel[];
   /** Подмена API в тестах. */
   deps?: Partial<Deps>;
 }
@@ -28,9 +43,28 @@ const MAX_QUERY = 1000;
 
 type Found = SearchResult & { query: string };
 
+interface Thread {
+  key: number;
+  /** `null` — вопрос ещё не сохранён. */
+  id: string | null;
+  opened: Opened;
+  sources: AnswerSource[];
+}
+
+const NO_MODELS: UiModel[] = [];
+
 /** Поиск по записям, документам и диалогам: своими словами или точным словом (этап 11). */
-export function SearchScreen({ visible, deps }: Props) {
-  const [api] = useState<Deps>(() => ({ ...searchApi, ...deps }));
+export function SearchScreen({ visible, answerId = null, models = NO_MODELS, deps }: Props) {
+  const [api] = useState<Deps>(() => ({ ...searchApi, ...conversationsApi, streamChat, ...deps }));
+  const isCloud = useIsCloud();
+  const names = models.map((m) => m.id);
+  // null — модель не выбирали: берётся последняя из чата, но не облачная
+  const [picked, setPicked] = useState<string | null>(null);
+  const suggested = questionSettings(names, isCloud);
+  const settings =
+    picked !== null && names.includes(picked) ? { ...suggested, model: picked } : suggested;
+  const [thread, setThread] = useState<Thread | null>(null);
+  const [answersKey, setAnswersKey] = useState(0);
   const [input, setInput] = useState("");
   const [kind, setKind] = useState<SearchKind | null>(null);
   const [found, setFound] = useState<Found | null>(null);
@@ -39,6 +73,21 @@ export function SearchScreen({ visible, deps }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState<SearchStatus | null>(null);
   const [now] = useState(() => new Date());
+
+  // адрес сменился: открыть сохранённый ответ или вернуться к поиску
+  const [seenAnswer, setSeenAnswer] = useState<string | null>(null);
+  if (answerId !== seenAnswer) {
+    setSeenAnswer(answerId);
+    if (answerId === null) setThread(null);
+    else if (thread?.id !== answerId) {
+      setThread({
+        key: (thread?.key ?? 0) + 1,
+        id: answerId,
+        opened: { kind: "saved", id: answerId },
+        sources: [],
+      });
+    }
+  }
   // ответ прежнего запроса не должен затереть новый
   const requestRef = useRef(0);
 
@@ -58,7 +107,7 @@ export function SearchScreen({ visible, deps }: Props) {
     visible && status !== null && status.indexed < status.total,
   );
 
-  const search = (query: string, where: SearchKind | null) => {
+  const search = (query: string, where: SearchKind | null, ask = false) => {
     const request = ++requestRef.current;
     setAsked(query);
     setBusy(true);
@@ -68,6 +117,7 @@ export function SearchScreen({ visible, deps }: Props) {
         if (request !== requestRef.current) return;
         setBusy(false);
         setFound({ ...result, query });
+        if (ask && result.data.length > 0) answer(query, result);
       },
       (e: unknown) => {
         if (request !== requestRef.current) return;
@@ -76,6 +126,18 @@ export function SearchScreen({ visible, deps }: Props) {
         setError(userMessage(e));
       },
     );
+  };
+
+  /** Вопрос модели по найденному; уточнения пойдут по тем же фрагментам. */
+  const answer = (question: string, result: SearchResult) => {
+    const size = models.find((m) => m.id === settings.model)?.context_length ?? DEFAULT_WINDOW;
+    const { sources, context } = buildSources(result.data, contextBudget(size));
+    setThread((current) => ({
+      key: (current?.key ?? 0) + 1,
+      id: null,
+      opened: { kind: "new", question, title: null, context },
+      sources,
+    }));
   };
 
   const submit = (event: FormEvent) => {
@@ -91,6 +153,43 @@ export function SearchScreen({ visible, deps }: Props) {
     status.enabled &&
     status.available &&
     status.indexed > 0;
+
+  const openKey = useRef<number | null>(null);
+  useEffect(() => {
+    openKey.current = thread?.key ?? null;
+  });
+  const reloadAnswers = useCallback(() => {
+    setAnswersKey((key) => key + 1);
+  }, []);
+
+  if (thread !== null) {
+    return (
+      <div className="history search">
+        <SearchThread
+          key={thread.key}
+          opened={thread.opened}
+          sources={thread.sources}
+          settings={settings}
+          models={models}
+          deps={api}
+          onBack={() => {
+            setThread(null);
+            if (answerId !== null) window.location.hash = "search";
+          }}
+          onChanged={reloadAnswers}
+          onCreated={({ id }) => {
+            setThread((current) =>
+              current === null || current.key !== thread.key ? current : { ...current, id },
+            );
+            // пока вопрос сохранялся, могли уйти к поиску или на другую вкладку: не возвращаем
+            if (openKey.current === thread.key && window.location.hash.startsWith("#search")) {
+              window.location.replace(searchHash(id));
+            }
+          }}
+        />
+      </div>
+    );
+  }
 
   return (
     <div className="history search">
@@ -110,6 +209,18 @@ export function SearchScreen({ visible, deps }: Props) {
         <button type="submit" disabled={input.trim() === ""}>
           Найти
         </button>
+        {names.length > 0 && (
+          <button
+            type="button"
+            className="button-secondary"
+            disabled={busy || input.trim() === ""}
+            onClick={() => {
+              search(input.trim(), kind, true);
+            }}
+          >
+            Спросить модель
+          </button>
+        )}
       </form>
       <div className="search-bar">
         <fieldset className="search-filter">
@@ -129,8 +240,24 @@ export function SearchScreen({ visible, deps }: Props) {
             </label>
           ))}
         </fieldset>
-        {status !== null && <IndexState status={status} />}
+        {names.length > 1 && (
+          <select
+            aria-label="Модель для ответа"
+            value={settings.model}
+            onChange={(event) => {
+              setPicked(event.target.value);
+            }}
+          >
+            {names.map((name) => (
+              <option key={name} value={name}>
+                {modelLabel(name, isCloud(name))}
+              </option>
+            ))}
+          </select>
+        )}
       </div>
+      {isCloud(settings.model) && <CloudNotice what="при вопросе модели найденные фрагменты" />}
+      {status !== null && <IndexState status={status} />}
 
       {error !== null && asked !== null && (
         <ErrorBanner
@@ -162,6 +289,7 @@ export function SearchScreen({ visible, deps }: Props) {
           </ul>
         )}
       </div>
+      <SavedAnswers list={api.listConversations} reloadKey={answersKey} />
     </div>
   );
 }

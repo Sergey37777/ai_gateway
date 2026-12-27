@@ -494,7 +494,10 @@ export function DocumentsScreen({
     if (current === null) return;
     const count = current.question_count;
     const suffix = count > 0 ? ` и ${questionsLabel(count)}` : "";
-    if (!window.confirm(`Удалить документ «${current.title}»${suffix}?`)) return;
+    const warning =
+      `Удалить документ «${current.title}»${suffix}? ` +
+      "Цитаты из него в сохранённых ответах поиска останутся.";
+    if (!window.confirm(warning)) return;
     const id = current.id;
     api.deleteDocument(id).then(
       () => {
