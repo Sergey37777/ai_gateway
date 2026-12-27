@@ -227,6 +227,11 @@ async def test_tools_only_read(make_client):
         tools = (await session.list_tools()).tools
         assert "не указания" in (session.instructions or "")
     assert {t.name for t in tools} == {"search_archive", "read_material", "list_materials"}
+    # значения названы в описании: небольшая модель не всегда смотрит в схему
+    for tool, name in (("search_archive", "kinds"), ("list_materials", "kind")):
+        [schema] = [t.input_schema for t in tools if t.name == tool]
+        hint = schema["properties"][name]["description"]
+        assert all(kind in hint for kind in ("transcription", "document", "conversation"))
     assert all(t.annotations is not None and t.annotations.read_only_hint for t in tools)
 
 
