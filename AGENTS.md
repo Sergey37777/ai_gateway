@@ -192,7 +192,7 @@ npm run test:e2e             # Playwright: сборка + реальный шл�
   `default_embedding`; нет ключа — только слова), `backends/ollama_embed.py` (нативный `/api/embed`:
   `truncate: false` — иначе Ollama режет текст молча, `num_gpu: 0` — на процессоре), `/v1/embeddings`.
   Пакет `search/`: `chunks.py` (фрагменты ~1000 знаков, смещения — UTF-16, как в JS), `utterances.py`
-  (порт `transcribe/speakers.ts`; общие примеры — `tests/fixtures/utterances.json`), `store.py`
+  (порт `transcribe/speakers.ts`; общие примеры — `web/src/transcribe/utterances.fixture.json`), `store.py`
   (таблицы `search_sources`/`search_chunks`, отпечатки источников), `indexer.py` (фон, по одному
   источнику; вызовов из мест записи нет — изменения находит сверка), `vectors.py` (матрица numpy в памяти,
   векторы в `bytea`, без pgvector), `ranking.py` (RRF; вес слов 2 до двух слов в запросе, иначе 0,1 —

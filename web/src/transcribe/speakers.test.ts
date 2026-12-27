@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import type { SpeakerData, Transcription, Word } from "../api/types";
-import examples from "../../../tests/fixtures/utterances.json";
+import examples from "./utterances.fixture.json";
 import {
   assignSpeakers,
   buildUtterances,

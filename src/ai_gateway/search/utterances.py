@@ -1,7 +1,7 @@
 """Реплики записи: слова Whisper + разметка спикеров.
 
 Повторяет `web/src/transcribe/speakers.ts`; одинаковое поведение закрепляют общие примеры
-`tests/fixtures/utterances.json` — их проверяют и pytest, и Vitest.
+`web/src/transcribe/utterances.fixture.json` — их проверяют и pytest, и Vitest.
 """
 
 import math

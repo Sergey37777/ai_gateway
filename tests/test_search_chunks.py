@@ -20,7 +20,9 @@ from ai_gateway.search.chunks import (
 from ai_gateway.search.utterances import utterances
 
 EXAMPLES = json.loads(
-    (Path(__file__).parent / "fixtures" / "utterances.json").read_text(encoding="utf-8")
+    (Path(__file__).parents[1] / "web/src/transcribe/utterances.fixture.json").read_text(
+        encoding="utf-8"
+    )
 )
 
 
