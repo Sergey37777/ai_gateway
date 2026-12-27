@@ -2,7 +2,6 @@
 
 import asyncio
 import contextlib
-import os
 import time
 from collections.abc import AsyncIterator, Callable
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
@@ -21,6 +20,7 @@ from ai_gateway.backends.openrouter import CloudOffer, OpenRouterClient
 from ai_gateway.db.models import CloudModelRow
 from ai_gateway.db.session import session_scope
 from ai_gateway.errors import GatewayError, model_exists
+from ai_gateway.private_file import write_private
 from ai_gateway.registry import CloudSpec, ModelRegistry
 
 _USAGE_TTL = 60.0
@@ -111,13 +111,7 @@ class ConfigFile:
             return CloudConfig()
 
     def save(self, config: CloudConfig) -> None:
-        self._path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-        draft = self._path.with_suffix(".tmp")
-        draft.unlink(missing_ok=True)
-        descriptor = os.open(draft, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-        with os.fdopen(descriptor, "w", encoding="utf-8") as out:
-            out.write(config.model_dump_json())
-        draft.replace(self._path)
+        write_private(self._path, config.model_dump_json())
 
 
 @dataclass(frozen=True, slots=True)

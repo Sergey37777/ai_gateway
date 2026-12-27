@@ -2530,6 +2530,24 @@ a.record-question:hover {
   margin-top: 0;
 }
 
+.installed > form {
+  flex: 1 1 100%;
+}
+
+.gateway-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.gateway-name {
+  margin: 0;
+}
+
+.gateway-url {
+  overflow-wrap: anywhere;
+}
+
 .cloud-key {
   flex: 1 1 260px;
 }

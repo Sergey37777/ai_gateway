@@ -9,7 +9,7 @@ import { MessageList } from "../chat/MessageList";
 import { fromApiMessages, titleFrom, toApiSettings } from "../chat/persist";
 import type { ChatSettings as RequestSettings } from "../chat/request";
 import { questionSettings } from "../chat/questionSettings";
-import { modelLabel, useIsCloud } from "../cloud/label";
+import { useIsCloud, useModelLabel } from "../cloud/label";
 import { useChatSession } from "../chat/useChatSession";
 import { useConversationSaver } from "../chat/useConversationSaver";
 import { EditableAnswer } from "./EditableAnswer";
@@ -77,6 +77,7 @@ export function QuestionThread({
   );
   const [actionError, setActionError] = useState<string | null>(null);
   const isCloud = useIsCloud();
+  const modelLabel = useModelLabel();
   const [initial] = useState(() => questionSettings(models, isCloud));
   const settingsRef = useRef<RequestSettings>(initial);
   const [model, setModel] = useState(initial.model);
@@ -263,12 +264,12 @@ export function QuestionThread({
               >
                 {models.map((m) => (
                   <option key={m} value={m}>
-                    {modelLabel(m, isCloud(m))}
+                    {modelLabel(m)}
                   </option>
                 ))}
               </select>
             ) : (
-              <span className="muted small">{modelLabel(model, isCloud(model))}</span>
+              <span className="muted small">{modelLabel(model)}</span>
             )}
             <button type="submit" disabled={question.trim() === "" || models.length === 0}>
               Спросить

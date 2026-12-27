@@ -1,6 +1,7 @@
 """Реестр моделей: имя или алиас → спецификация нужного типа, валидация при старте."""
 
 import hashlib
+import uuid
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Annotated, Literal, overload
@@ -47,6 +48,19 @@ class CloudSpec(BaseModel):
     context_length: int
     # цены нулевые: предел трат к модели не относится
     free: bool = False
+
+
+class GatewaySpec(BaseModel):
+    """Чат-модель стороннего шлюза (этап 14): добавляется из UI, траты не учитываются."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    name: str
+    model: str
+    context_length: int
+    gateway_id: uuid.UUID
+    # название шлюза — подпись модели в списках
+    provider: str
 
 
 class DiarizationSpec(BaseModel):
@@ -105,8 +119,8 @@ class EmbeddingSpec(BaseModel):
 
 
 ConfiguredSpec = WhisperSpec | OllamaSpec | DiarizationSpec | EmbeddingSpec
-ChatSpec = OllamaSpec | CloudSpec
-AnySpec = ConfiguredSpec | CloudSpec
+ChatSpec = OllamaSpec | CloudSpec | GatewaySpec
+AnySpec = ConfiguredSpec | CloudSpec | GatewaySpec
 # модели, веса которых шлюз грузит сам (ModelManager): Ollama ведёт свою память сама
 ManagedSpec = WhisperSpec | DiarizationSpec
 

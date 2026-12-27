@@ -9,6 +9,7 @@ from tests.fakes import (
     InMemoryCloudModelStore,
     InMemoryConversationStore,
     InMemoryDocumentStore,
+    InMemoryGatewayStore,
     InMemoryModelStore,
     InMemoryTranscriptionStore,
     empty_search_store,
@@ -165,6 +166,7 @@ async def test_lifespan_builds_from_settings(tmp_path):
         documents=InMemoryDocumentStore(),
         models_store=InMemoryModelStore(),
         cloud_store=InMemoryCloudModelStore(),
+        gateway_store=InMemoryGatewayStore(),
         search_store=empty_search_store(),
     )
     async with app.router.lifespan_context(app):
@@ -196,6 +198,7 @@ async def test_lifespan_keeps_injected_chat_backend(tmp_path):
         documents=InMemoryDocumentStore(),
         models_store=InMemoryModelStore(),
         cloud_store=InMemoryCloudModelStore(),
+        gateway_store=InMemoryGatewayStore(),
         search_store=empty_search_store(),
     )
     async with app.router.lifespan_context(app):

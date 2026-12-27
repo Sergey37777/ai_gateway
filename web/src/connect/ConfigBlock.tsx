@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { UiModel } from "../api/types";
-import { modelLabel } from "../cloud/label";
+import { useModelLabel } from "../cloud/label";
 import { CopyButton } from "../components/CopyButton";
 import { formatTokens } from "../models/fit";
 import { AGENT_CONTEXT, agentModel, opencodeConfig } from "./opencode";
@@ -12,6 +12,7 @@ interface Props {
 
 /** Готовый конфиг OpenCode: адрес шлюза, модели и их окна. */
 export function ConfigBlock({ models, authRequired }: Props) {
+  const modelLabel = useModelLabel();
   const [picked, setPicked] = useState<string | null>(null);
   const model =
     models.find((m) => m.id === picked) ?? models.find((m) => m.id === agentModel(models));
@@ -51,7 +52,12 @@ export function ConfigBlock({ models, authRequired }: Props) {
           {`Окно этой модели — ${formatTokens(context)}, а агенту нужно от ${formatTokens(AGENT_CONTEXT)}. Вернитесь к шагу 1.`}
         </p>
       )}
-      {model.cloud === true && (
+      {model.provider !== undefined && (
+        <p className="install-bad">
+          {`Это модель стороннего шлюза: код из запросов уходит владельцу «${model.provider}», а расход здесь не отслеживается.`}
+        </p>
+      )}
+      {model.cloud === true && model.provider === undefined && (
         <p className="install-bad">
           Это облачная модель: код из запросов уходит в интернет, а длинная задача агента может
           стоить несколько долларов. Предел трат — на вкладке «Модели».

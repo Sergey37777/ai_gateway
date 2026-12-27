@@ -397,6 +397,15 @@ async def test_0010_search_tables_and_downgrade(pg_engine, postgres_url):
     assert SEARCH_TABLES <= await _tables(pg_engine)
 
 
+async def test_0011_gateways_and_downgrade(pg_engine, postgres_url):
+    tables = {"gateways", "gateway_models"}
+    assert tables <= await _tables(pg_engine)
+    await asyncio.to_thread(downgrade, postgres_url, "0010")
+    assert not tables & await _tables(pg_engine)
+    await asyncio.to_thread(migrate, postgres_url)
+    assert tables <= await _tables(pg_engine)
+
+
 async def test_search_source_belongs_to_exactly_one(pg_engine):
     insert = text(
         "INSERT INTO search_sources (document_id, conversation_id, fingerprint, indexed_at) "

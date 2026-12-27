@@ -9,6 +9,8 @@ export interface UiModel {
   context_length?: number;
   /** Облачная модель (этап 13): запрос уходит в интернет и может стоить денег. */
   cloud?: boolean;
+  /** Название стороннего шлюза (этап 14); у OpenRouter поля нет. */
+  provider?: string;
 }
 
 export interface UiLanguage {

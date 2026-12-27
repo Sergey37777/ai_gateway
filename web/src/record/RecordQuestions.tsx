@@ -4,7 +4,7 @@ import * as conversationsApi from "../api/conversations";
 import { isAbortError, userMessage } from "../api/errors";
 import type { ConversationItem, Transcription, UiModel } from "../api/types";
 import { questionSettings } from "../chat/questionSettings";
-import { modelLabel, useIsCloud } from "../cloud/label";
+import { useIsCloud, useModelLabel } from "../cloud/label";
 import { ErrorBanner } from "../components/ErrorBanner";
 import { formatDate } from "../history/format";
 import { CloudNotice } from "./CloudNotice";
@@ -42,6 +42,7 @@ const contexts = new Map<string, string>();
 export function RecordQuestions({ record, result, models, onSeek, deps }: Props) {
   const [api] = useState<RecordDeps>(() => ({ streamChat, ...conversationsApi, ...deps }));
   const isCloud = useIsCloud();
+  const modelLabel = useModelLabel();
   const names = models.map((m) => m.id);
   const [settings, setSettings] = useState(() => questionSettings(names, isCloud));
   const [mode, setMode] = useState<Mode>({ kind: "list" });
@@ -150,7 +151,7 @@ export function RecordQuestions({ record, result, models, onSeek, deps }: Props)
           >
             {names.map((name) => (
               <option key={name} value={name}>
-                {modelLabel(name, isCloud(name))}
+                {modelLabel(name)}
               </option>
             ))}
           </select>
@@ -206,7 +207,7 @@ export function RecordQuestions({ record, result, models, onSeek, deps }: Props)
 
       {mode.kind === "list" && (
         <>
-          {isCloud(settings.model) && <CloudNotice />}
+          {isCloud(settings.model) && <CloudNotice model={settings.model} />}
           <form className="record-ask" onSubmit={submit}>
             <button
               type="button"

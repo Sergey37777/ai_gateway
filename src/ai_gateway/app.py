@@ -7,6 +7,7 @@ import uuid
 from collections.abc import AsyncIterator
 from typing import TextIO
 
+import httpx
 from fastapi import FastAPI
 from loguru import logger
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
@@ -17,6 +18,7 @@ from ai_gateway.api import (
     chat,
     cloud,
     embeddings,
+    gateways,
     health,
     models,
     transcriptions,
@@ -49,6 +51,7 @@ from ai_gateway.errors import (
     internal_error,
 )
 from ai_gateway.files import DataDir, file_too_large
+from ai_gateway.gateways import GatewayService, GatewayStore, KeysFile, SqlGatewayStore
 from ai_gateway.gpu import GpuMonitor
 from ai_gateway.hub import ModelHub
 from ai_gateway.installed import ModelStore, SqlModelStore
@@ -272,6 +275,8 @@ def create_app(
     gpu: GpuMonitor | None = None,
     cloud_store: CloudModelStore | None = None,
     cloud_client: OpenRouterClient | None = None,
+    gateway_store: GatewayStore | None = None,
+    gateway_client: httpx.AsyncClient | None = None,
     embedder: EmbeddingBackend | None = None,
     search_store: SearchStore | None = None,
 ) -> FastAPI:
@@ -319,8 +324,9 @@ def create_app(
         docs: DocumentStore | None = app.state.documents
         installed: ModelStore | None = models_store
         cloud_models: CloudModelStore | None = cloud_store
+        custom: GatewayStore | None = gateway_store
         index: SearchStore | None = search_store
-        if None in (jobs_store, chats, docs, installed, cloud_models, index):
+        if None in (jobs_store, chats, docs, installed, cloud_models, custom, index):
             engine = create_engine(settings.database_url)
             await asyncio.to_thread(migrate, settings.database_url)
             sessions = make_sessions(engine)
@@ -329,9 +335,11 @@ def create_app(
             docs = docs or SqlDocumentStore(sessions)
             installed = installed or SqlModelStore(sessions)
             cloud_models = cloud_models or SqlCloudModelStore(sessions)
+            custom = custom or SqlGatewayStore(sessions)
             index = index or SqlSearchStore(sessions)
         assert jobs_store is not None and chats is not None and docs is not None
         assert installed is not None and cloud_models is not None and index is not None
+        assert custom is not None
         app.state.conversations = chats
         app.state.documents = docs
         files = DataDir(settings.data_dir)
@@ -374,6 +382,20 @@ def create_app(
         app.state.cloud = cloud_service
         await cloud_service.restore()
 
+        async def cloud_names() -> set[str]:
+            return {model.name for model in await cloud_service.models()}
+
+        # сторонние шлюзы (этап 14) — последними: занятые имена остаются за прежними моделями
+        gateway_service = GatewayService(
+            store=custom,
+            registry=reg,
+            file=KeysFile(settings.data_dir / "secrets" / "gateways.json"),
+            client=gateway_client,
+            taken=cloud_names,
+        )
+        app.state.gateways = gateway_service
+        await gateway_service.restore()
+
         sweeper = asyncio.create_task(mgr.run_sweeper(settings.sweep_interval))
         worker = asyncio.create_task(Worker(service, jobs_store).run())
         search_spec = (
@@ -403,6 +425,8 @@ def create_app(
                 await own_embedder.aclose()
             if cloud_client is None:
                 await cloud_service.aclose()
+            if gateway_client is None:
+                await gateway_service.aclose()
             if own_hub is not None:
                 await own_hub.aclose()
             if own_admin is not None:
@@ -432,6 +456,7 @@ def create_app(
     app.include_router(documents_api.router, prefix="/api")
     app.include_router(catalog.router, prefix="/api")
     app.include_router(cloud.router, prefix="/api")
+    app.include_router(gateways.router, prefix="/api")
     app.include_router(search_api.router, prefix="/api")
     app.include_router(health.router)
     app.include_router(ui.router)

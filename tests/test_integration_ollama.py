@@ -22,6 +22,7 @@ from tests.fakes import (
     InMemoryCloudModelStore,
     InMemoryConversationStore,
     InMemoryDocumentStore,
+    InMemoryGatewayStore,
     InMemoryModelStore,
     InMemoryTranscriptionStore,
     empty_search_store,
@@ -80,6 +81,7 @@ async def app(settings: Settings) -> AsyncIterator[FastAPI]:
         documents=InMemoryDocumentStore(),
         models_store=InMemoryModelStore(),
         cloud_store=InMemoryCloudModelStore(),
+        gateway_store=InMemoryGatewayStore(),
         search_store=empty_search_store(),
     )
     async with application.router.lifespan_context(application):

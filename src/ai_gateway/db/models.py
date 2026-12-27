@@ -279,6 +279,32 @@ class CloudModelRow(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
+class GatewayRow(Base):
+    """Сторонний шлюз (этап 14); ключ в БД не хранится."""
+
+    __tablename__ = "gateways"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    name: Mapped[str] = mapped_column(Text, unique=True)
+    url: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class GatewayModelRow(Base):
+    """Чат-модель стороннего шлюза."""
+
+    __tablename__ = "gateway_models"
+
+    name: Mapped[str] = mapped_column(Text, primary_key=True)
+    gateway_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("gateways.id", ondelete="CASCADE"), index=True
+    )
+    # имя у шлюза
+    model: Mapped[str] = mapped_column(Text)
+    context_length: Mapped[int] = mapped_column(Integer)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
 CHUNK_SEARCH = "to_tsvector('russian'::regconfig, caption || ' ' || text)"
 
 

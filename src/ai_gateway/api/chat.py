@@ -1,4 +1,4 @@
-"""POST /v1/chat/completions — чат, совместимый с OpenAI: прокси к Ollama и OpenRouter."""
+"""POST /v1/chat/completions — чат, совместимый с OpenAI: Ollama, OpenRouter и сторонние шлюзы."""
 
 import json
 import time
@@ -14,7 +14,7 @@ from loguru import logger
 from starlette.responses import Response, StreamingResponse
 from starlette.types import Send
 
-from ai_gateway.api.deps import get_chat_backend, get_cloud, get_registry
+from ai_gateway.api.deps import get_chat_backend, get_cloud, get_gateways, get_registry
 from ai_gateway.backends.base import ChatBackend, JsonObject
 from ai_gateway.chat import (
     ChatCompletionRequest,
@@ -23,7 +23,7 @@ from ai_gateway.chat import (
     normalize_request,
 )
 from ai_gateway.errors import GatewayError, internal_error
-from ai_gateway.registry import CloudSpec, ModelRegistry
+from ai_gateway.registry import CloudSpec, GatewaySpec, ModelRegistry
 
 router = APIRouter()
 
@@ -131,6 +131,9 @@ async def chat_completions(
     if isinstance(spec, CloudSpec):
         cloud = get_cloud(request)
         complete, stream = partial(cloud.complete, spec), partial(cloud.stream, spec)
+    elif isinstance(spec, GatewaySpec):
+        gateways = get_gateways(request)
+        complete, stream = partial(gateways.complete, spec), partial(gateways.stream, spec)
     else:
         complete, stream = partial(backend.complete, spec), partial(backend.stream, spec)
     started = time.monotonic()

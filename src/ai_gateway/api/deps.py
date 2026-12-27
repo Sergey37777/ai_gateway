@@ -10,6 +10,7 @@ from ai_gateway.config import Settings
 from ai_gateway.conversations import ConversationStore
 from ai_gateway.documents import DocumentStore
 from ai_gateway.errors import GatewayError
+from ai_gateway.gateways import GatewayService
 from ai_gateway.hub import ModelHub
 from ai_gateway.installer import ModelInstaller
 from ai_gateway.jobs import TranscriptionService
@@ -78,6 +79,11 @@ def get_installer(request: Request) -> ModelInstaller:
 def get_cloud(request: Request) -> CloudService:
     cloud: CloudService = request.app.state.cloud
     return cloud
+
+
+def get_gateways(request: Request) -> GatewayService:
+    gateways: GatewayService = request.app.state.gateways
+    return gateways
 
 
 def get_search(request: Request) -> SearchService:

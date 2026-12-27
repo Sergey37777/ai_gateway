@@ -4,7 +4,7 @@ import type { streamChat as defaultStreamChat } from "../api/chat";
 import type * as conversationsApi from "../api/conversations";
 import { ApiError, userMessage } from "../api/errors";
 import type { Conversation, UiModel } from "../api/types";
-import { modelLabel } from "../cloud/label";
+import { useModelLabel } from "../cloud/label";
 import { ErrorBanner } from "../components/ErrorBanner";
 import { CloudNotice } from "../record/CloudNotice";
 import { contextBudget, DEFAULT_WINDOW } from "../record/context";
@@ -83,6 +83,7 @@ export function AnswerThread({
   onCreated,
   onLoaded,
 }: Props) {
+  const modelLabel = useModelLabel();
   const [context, setContext] = useState(opened.kind === "new" ? opened.context : "");
   const contextRef = useRef(context);
   const settingsRef = useRef(settings);
@@ -266,7 +267,7 @@ export function AnswerThread({
             }}
             renderAssistant={(message) => renderAnswer(message.content)}
           />
-          {current?.cloud === true && <CloudNotice what={labels.cloud} />}
+          {current?.cloud === true && <CloudNotice model={current.id} what={labels.cloud} />}
           {current !== undefined && !fits(current) && (
             <p className="install-bad small">{labels.unfitNote}</p>
           )}

@@ -6,7 +6,7 @@ import * as searchApi from "../api/search";
 import type { AnswerSource, SearchKind, SearchResult, SearchStatus, UiModel } from "../api/types";
 import type { AnswerDeps, Opened } from "../chat/AnswerThread";
 import { questionSettings } from "../chat/questionSettings";
-import { modelLabel, useIsCloud } from "../cloud/label";
+import { useIsCloud, useModelLabel } from "../cloud/label";
 import { ErrorBanner } from "../components/ErrorBanner";
 import { usePolling } from "../history/poll";
 import { CloudNotice } from "../record/CloudNotice";
@@ -57,6 +57,7 @@ const NO_MODELS: UiModel[] = [];
 export function SearchScreen({ visible, answerId = null, models = NO_MODELS, deps }: Props) {
   const [api] = useState<Deps>(() => ({ ...searchApi, ...conversationsApi, streamChat, ...deps }));
   const isCloud = useIsCloud();
+  const modelLabel = useModelLabel();
   const names = models.map((m) => m.id);
   // null — модель не выбирали: берётся последняя из чата, но не облачная
   const [picked, setPicked] = useState<string | null>(null);
@@ -250,13 +251,15 @@ export function SearchScreen({ visible, answerId = null, models = NO_MODELS, dep
           >
             {names.map((name) => (
               <option key={name} value={name}>
-                {modelLabel(name, isCloud(name))}
+                {modelLabel(name)}
               </option>
             ))}
           </select>
         )}
       </div>
-      {isCloud(settings.model) && <CloudNotice what="при вопросе модели найденные фрагменты" />}
+      {isCloud(settings.model) && (
+        <CloudNotice model={settings.model} what="при вопросе модели найденные фрагменты" />
+      )}
       {status !== null && <IndexState status={status} />}
       <SavedAnswers
         list={api.listConversations}

@@ -26,6 +26,7 @@ from ai_gateway.hub import ModelHub
 from ai_gateway.lifecycle import ModelManager
 from ai_gateway.registry import ModelRegistry
 from tests.fakes import (
+    FakeCustomGateway,
     FakeHub,
     FakeOllama,
     FakeOllamaServer,
@@ -34,6 +35,7 @@ from tests.fakes import (
     InMemoryCloudModelStore,
     InMemoryConversationStore,
     InMemoryDocumentStore,
+    InMemoryGatewayStore,
     InMemoryModelStore,
     InMemorySearchStore,
     InMemoryTranscriptionStore,
@@ -86,6 +88,7 @@ class GatewayClient(httpx.AsyncClient):
     server: FakeOllamaServer
     hub: FakeHub
     cloud: FakeOpenRouter
+    custom: FakeCustomGateway
     search: InMemorySearchStore
     app: FastAPI
 
@@ -153,7 +156,7 @@ async def make_client(tmp_path: Path) -> AsyncIterator[MakeClient]:
         store.conversations = conversations
         documents.conversations = conversations
         models, server, hub = InMemoryModelStore(), FakeOllamaServer(), FakeHub()
-        router = FakeOpenRouter()
+        router, custom = FakeOpenRouter(), FakeCustomGateway()
         search = InMemorySearchStore(store, documents, conversations)
         app = create_app(
             settings,
@@ -167,6 +170,8 @@ async def make_client(tmp_path: Path) -> AsyncIterator[MakeClient]:
             models_store=models,
             cloud_store=InMemoryCloudModelStore(),
             cloud_client=router.client,
+            gateway_store=InMemoryGatewayStore(),
+            gateway_client=httpx.AsyncClient(transport=custom.transport),
             search_store=search,
             hub=ModelHub(transport=hub.transport),
             ollama_admin=OllamaAdmin(
@@ -186,7 +191,7 @@ async def make_client(tmp_path: Path) -> AsyncIterator[MakeClient]:
         client.conversations = conversations
         client.documents = documents
         client.models, client.server, client.hub = models, server, hub
-        client.cloud = router
+        client.cloud, client.custom = router, custom
         client.search = search
         client.app = app
         clients.append(client)
@@ -241,7 +246,9 @@ async def pg_engine(postgres_url: str) -> AsyncIterator[AsyncEngine]:
     engine = create_engine(postgres_url)
     yield engine
     async with engine.begin() as connection:
-        tables = "transcriptions, conversations, documents, installed_models, cloud_models"
-        # search_sources и search_chunks чистит CASCADE
+        tables = (
+            "transcriptions, conversations, documents, installed_models, cloud_models, gateways"
+        )
+        # search_sources, search_chunks и gateway_models чистит CASCADE
         await connection.execute(text(f"TRUNCATE {tables} CASCADE"))
     await engine.dispose()

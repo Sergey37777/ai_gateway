@@ -2,7 +2,7 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { streamChat as defaultStreamChat } from "../api/chat";
 import * as conversationsApi from "../api/conversations";
 import { ApiError, userMessage } from "../api/errors";
-import { modelLabel } from "../cloud/label";
+import { useModelLabel } from "../cloud/label";
 import type { ApiChatSettings, Conversation, ConversationItem } from "../api/types";
 import { ErrorBanner } from "../components/ErrorBanner";
 import { reveal } from "../components/reveal";
@@ -63,6 +63,7 @@ export function ChatScreen({
   const api = { ...conversationsApi, streamChat: defaultStreamChat, ...deps };
   const models = config.models.filter((m) => m.kind === "chat");
   const firstModel = models[0]?.id ?? "";
+  const modelLabel = useModelLabel();
   const [initial] = useState(() => readStoredSettings());
   const [model, setModel] = useState(() =>
     initial !== null && models.some((m) => m.id === initial.model) ? initial.model : firstModel,

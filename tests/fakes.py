@@ -63,6 +63,7 @@ from ai_gateway.errors import (
     linked_transcription_not_found,
     transcription_conflict,
 )
+from ai_gateway.gateways import Gateway, GatewayModel
 from ai_gateway.gpu import Gpu
 from ai_gateway.installed import CheckResult, InstalledModel
 from ai_gateway.registry import DiarizationSpec, WhisperSpec
@@ -1338,6 +1339,78 @@ class FakeOpenRouter:
             events.append({"id": "gen-1", "model": "x", "choices": [], "usage": usage})
         text = ": OPENROUTER PROCESSING\n\n" + "".join(f"data: {json.dumps(e)}\n\n" for e in events)
         return httpx.Response(200, text=text + "data: [DONE]\n\n")
+
+
+class InMemoryGatewayStore:
+    """`GatewayStore` в памяти (этап 14)."""
+
+    def __init__(self) -> None:
+        self._gateways: dict[uuid.UUID, Gateway] = {}
+        self._models: dict[str, GatewayModel] = {}
+
+    async def gateways(self) -> list[Gateway]:
+        return list(self._gateways.values())
+
+    async def models(self) -> list[GatewayModel]:
+        return list(self._models.values())
+
+    async def add(self, gateway: Gateway) -> None:
+        self._gateways[gateway.id] = gateway
+
+    async def update(self, gateway: Gateway) -> None:
+        self._gateways[gateway.id] = gateway
+
+    async def delete(self, gateway_id: uuid.UUID) -> None:
+        self._gateways.pop(gateway_id, None)
+        self._models = {n: m for n, m in self._models.items() if m.gateway_id != gateway_id}
+
+    async def add_model(self, model: GatewayModel) -> None:
+        self._models[model.name] = model
+
+    async def delete_model(self, name: str) -> None:
+        self._models.pop(name, None)
+
+
+CUSTOM_KEY = "gw-secret-key-a1b2"
+CUSTOM_URL = "https://custom.example/v1"
+
+
+class FakeCustomGateway:
+    """Сторонний шлюз; `other.example` пускает без ключа, `down.example` не отвечает."""
+
+    def __init__(self) -> None:
+        self.models: list[JsonObject] | None = [
+            {"id": "gpt", "context_length": 128_000},
+            {"id": "claude"},
+        ]
+        self.requests: list[JsonObject] = []
+        self.auth: list[str | None] = []
+        self.failure: httpx.Response | None = None
+        self.transport = httpx.MockTransport(self._handle)
+
+    def _handle(self, request: httpx.Request) -> httpx.Response:
+        host, path = request.url.host, request.url.path
+        if host == "down.example":
+            raise httpx.ConnectError("нет")
+        auth = request.headers.get("authorization")
+        self.auth.append(auth)
+        if host != "other.example" and auth != f"Bearer {CUSTOM_KEY}":
+            return httpx.Response(401, json={"error": {"message": "Invalid key"}})
+        if path == "/v1/models" and self.models is not None:
+            return httpx.Response(200, json={"data": self.models})
+        if path != "/v1/chat/completions":
+            return httpx.Response(404, text="<html>Not Found</html>")
+        body = json.loads(request.content)
+        self.requests.append(body)
+        if self.failure is not None:
+            return self.failure
+        if not body["stream"]:
+            message = {"role": "assistant", "content": "ок", "reasoning": "думаю"}
+            choice = {"index": 0, "message": message, "finish_reason": "stop"}
+            return httpx.Response(200, json={"id": "1", "model": "другая", "choices": [choice]})
+        delta = {"index": 0, "delta": {"content": "ок"}, "finish_reason": None}
+        event = json.dumps({"id": "1", "model": "другая", "choices": [delta]})
+        return httpx.Response(200, text=f"data: {event}\n\ndata: [DONE]\n\n")
 
 
 @dataclass
