@@ -8,6 +8,7 @@ import { ErrorBanner } from "../components/ErrorBanner";
 import { reveal } from "../components/reveal";
 import { documentHash } from "../route";
 import type { ScreenProps } from "../screen";
+import { AgentAccess } from "../connect/AgentAccess";
 import { AskButton } from "./AskButton";
 import { buildContext } from "./context";
 import { DocumentHeader, type ViewMode } from "./DocumentHeader";
@@ -609,6 +610,7 @@ export function DocumentsScreen({
           <>
             <DocumentHeader
               title={current.title}
+              access={<AgentAccess kind="document" id={current.id} />}
               mode={effectiveMode}
               canSplit={!narrow}
               onMode={changeMode}

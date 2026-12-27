@@ -36,6 +36,7 @@ class VectorIndex:
         self._keys: list[ChunkKey] = []
         self._matrix: Matrix = np.empty((0, 0), dtype=np.float32)
         self._row_kinds: npt.NDArray[np.str_] = np.empty(0, dtype=np.str_)
+        self._row_sources: npt.NDArray[np.int64] = np.empty(0, dtype=np.int64)
 
     def __len__(self) -> int:
         return len(self._keys)
@@ -71,6 +72,7 @@ class VectorIndex:
         )
         self._keys = [(sid, p) for sid, (positions, _) in parts.items() for p in positions]
         self._row_kinds = np.array([kinds[sid] for sid, _ in self._keys], dtype=np.str_)
+        self._row_sources = np.array([sid for sid, _ in self._keys], dtype=np.int64)
         # части — окна общей матрицы, а не вторая копия всех векторов
         self._parts, start = {}, 0
         for sid, (positions, _) in parts.items():
@@ -86,6 +88,7 @@ class VectorIndex:
         min_score: float,
         kinds: Collection[str] | None,
         limit: int,
+        sources: Collection[int] | None = None,
     ) -> list[ChunkKey]:
         """Ближайшие фрагменты не ниже `min_score`, от самого близкого."""
         if not self._keys:
@@ -94,6 +97,8 @@ class VectorIndex:
         allowed = scores >= min_score
         if kinds is not None:
             allowed &= np.isin(self._row_kinds, list(kinds))
+        if sources is not None:
+            allowed &= np.isin(self._row_sources, list(sources))
         rows = np.flatnonzero(allowed)
         if len(rows) > limit:
             rows = rows[np.argpartition(-scores[rows], limit - 1)[:limit]]

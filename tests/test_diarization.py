@@ -42,6 +42,7 @@ from tests.fakes import (
     InMemoryGatewayStore,
     InMemoryModelStore,
     InMemoryTranscriptionStore,
+    empty_agent_store,
     empty_search_store,
     fake_encode,
 )
@@ -447,6 +448,7 @@ async def api(tmp_path: Path) -> AsyncIterator[tuple[httpx.AsyncClient, Env]]:
         cloud_store=InMemoryCloudModelStore(),
         gateway_store=InMemoryGatewayStore(),
         search_store=empty_search_store(),
+        agent_store=empty_agent_store(),
     )
     async with app.router.lifespan_context(app):
         service: TranscriptionService = app.state.service

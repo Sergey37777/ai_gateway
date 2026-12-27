@@ -15,6 +15,7 @@ from typing import Any, Literal
 
 import httpx
 
+from ai_gateway.agents.store import Material
 from ai_gateway.backends.base import (
     DiarizationOptions,
     JsonObject,
@@ -1512,7 +1513,11 @@ class InMemorySearchStore:
         return True
 
     async def words(
-        self, query: str, kinds: Collection[SourceKind] | None, limit: int
+        self,
+        query: str,
+        kinds: Collection[SourceKind] | None,
+        limit: int,
+        sources: Collection[int] | None = None,
     ) -> list[ChunkKey]:
         """Совпадение начала слова — вместо русской морфологии PostgreSQL."""
         self._check()
@@ -1520,6 +1525,8 @@ class InMemorySearchStore:
         found: list[tuple[int, ChunkKey]] = []
         for s in self.sources.values():
             if kinds is not None and s.source.kind not in kinds:
+                continue
+            if sources is not None and s.number not in sources:
                 continue
             for position, chunk in enumerate(s.chunks):
                 text = f"{chunk.caption} {chunk.text}".lower()
@@ -1589,3 +1596,38 @@ def empty_search_store() -> InMemorySearchStore:
     return InMemorySearchStore(
         InMemoryTranscriptionStore(), InMemoryDocumentStore(), InMemoryConversationStore()
     )
+
+
+class InMemoryAgentAccessStore:
+    """`AgentAccessStore` в памяти поверх `InMemorySearchStore` (этап 15)."""
+
+    def __init__(self, search: InMemorySearchStore) -> None:
+        self._search = search
+        self._open: set[tuple[SourceKind, uuid.UUID]] = set()
+
+    async def materials(self) -> list[Material]:
+        self._search._check()
+        found = [
+            Material(kind, sid, title, self._search._created_at(sid), (kind, sid) in self._open)
+            for kind, sid, title, *_ in self._search._every()
+        ]
+        return sorted(found, key=lambda m: (m.created_at, m.id), reverse=True)
+
+    async def find(self, kind: SourceKind, sid: uuid.UUID) -> Material | None:
+        every = await self.materials()
+        return next((m for m in every if (m.kind, m.id) == (kind, sid) and m.allowed), None)
+
+    async def set_allowed(
+        self, items: Collection[tuple[SourceKind, uuid.UUID]], allowed: bool
+    ) -> int:
+        known = {(m.kind, m.id) for m in await self.materials()} & set(items)
+        self._open = self._open | known if allowed else self._open - known
+        return len(known)
+
+    async def sources(self) -> set[int]:
+        opened = {m.id for m in await self.materials() if m.allowed}
+        return {s.number for sid, s in self._search.sources.items() if sid in opened}
+
+
+def empty_agent_store() -> InMemoryAgentAccessStore:
+    return InMemoryAgentAccessStore(empty_search_store())

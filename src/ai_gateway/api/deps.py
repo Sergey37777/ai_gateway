@@ -4,6 +4,7 @@ import secrets
 
 from fastapi import Request
 
+from ai_gateway.agents.store import AgentAccessStore
 from ai_gateway.backends.base import ChatBackend, EmbeddingBackend
 from ai_gateway.cloud import CloudService
 from ai_gateway.config import Settings
@@ -94,6 +95,11 @@ def get_search(request: Request) -> SearchService:
 def get_indexer(request: Request) -> Indexer:
     indexer: Indexer = request.app.state.indexer
     return indexer
+
+
+def get_agent_access(request: Request) -> AgentAccessStore:
+    access: AgentAccessStore = request.app.state.agent_access
+    return access
 
 
 def api_key_valid(authorization: str, expected: str) -> bool:

@@ -46,10 +46,16 @@ class SearchService:
         self._lock = asyncio.Lock()
 
     async def search(
-        self, query: str, kinds: Collection[SourceKind] | None, limit: int
+        self,
+        query: str,
+        kinds: Collection[SourceKind] | None,
+        limit: int,
+        sources: Collection[int] | None = None,
     ) -> SearchResult:
+        """`sources` — искать только в этих источниках: отбор до ранжирования."""
         meaning, words = await asyncio.gather(
-            self._by_meaning(query, kinds), self._store.words(query, kinds, CANDIDATES)
+            self._by_meaning(query, kinds, sources),
+            self._store.words(query, kinds, CANDIDATES, sources),
         )
         if meaning is None:
             ranked = fuse([], words, 1.0)
@@ -67,7 +73,10 @@ class SearchService:
         )
 
     async def _by_meaning(
-        self, query: str, kinds: Collection[SourceKind] | None
+        self,
+        query: str,
+        kinds: Collection[SourceKind] | None,
+        sources: Collection[int] | None,
     ) -> list[ChunkKey] | None:
         """Ближайшие фрагменты; `None` — сравнивать нечем."""
         spec = self._spec
@@ -92,6 +101,7 @@ class SearchService:
                 min_score=spec.min_score,
                 kinds=kinds,
                 limit=CANDIDATES,
+                sources=sources,
             )
 
     async def _refresh(self, model: str, size: int) -> None:

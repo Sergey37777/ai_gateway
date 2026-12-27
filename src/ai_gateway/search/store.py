@@ -135,9 +135,16 @@ class SearchStore(Protocol):
     async def status(self, model: str | None) -> IndexStatus: ...
 
     async def words(
-        self, query: str, kinds: Collection[SourceKind] | None, limit: int
+        self,
+        query: str,
+        kinds: Collection[SourceKind] | None,
+        limit: int,
+        sources: Collection[int] | None = None,
     ) -> list[ChunkKey]:
-        """Фрагменты хотя бы с одним словом запроса, лучшие — первыми."""
+        """Фрагменты хотя бы с одним словом запроса, лучшие — первыми.
+
+        `sources` — искать только в этих источниках.
+        """
         ...
 
     async def vector_sources(self, model: str) -> list[VectorSource]: ...
@@ -304,7 +311,11 @@ class SqlSearchStore:
             )
 
     async def words(
-        self, query: str, kinds: Collection[SourceKind] | None, limit: int
+        self,
+        query: str,
+        kinds: Collection[SourceKind] | None,
+        limit: int,
+        sources: Collection[int] | None = None,
     ) -> list[ChunkKey]:
         # «или» вместо «и»: в вопросе всегда есть слова, которых нет в нужном месте. Лексемы
         # уже экранированы plainto_tsquery, а « & » внутри лексемы не бывает
@@ -319,6 +330,9 @@ class SqlSearchStore:
         )
         if kinds is not None:
             statement = statement.join(SearchSourceRow).where(_source_kind().in_(kinds))
+        if sources is not None:
+            ids = cast(list(sources), ARRAY(BigInteger))
+            statement = statement.where(row.source_id == any_(ids))
         async with self._session() as session:
             return [(sid, position) for sid, position in await session.execute(statement)]
 

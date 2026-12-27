@@ -10,9 +10,14 @@ from typing import TextIO
 import httpx
 from fastapi import FastAPI
 from loguru import logger
+from starlette.routing import Route
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from ai_gateway.agents.server import McpEndpoint
+from ai_gateway.agents.store import AgentAccessStore, SqlAgentAccessStore
+from ai_gateway.agents.tools import ArchiveTools
 from ai_gateway.api import (
+    agents,
     audio,
     catalog,
     chat,
@@ -72,6 +77,7 @@ JOBS_PATH = "/api/transcriptions"
 CONVERSATIONS_PATH = "/api/conversations"
 DOCUMENTS_PATH = "/api/documents"
 SEARCH_PATH = "/api/search"
+MCP_PATH = "/mcp"
 GUARDED_PATHS = frozenset(
     {
         TRANSCRIPTIONS_PATH,
@@ -82,8 +88,8 @@ GUARDED_PATHS = frozenset(
         SEARCH_PATH,
     }
 )
-# ключ API нужен OpenAI-совместимому API и собственному API шлюза
-PROTECTED_PREFIXES = ("/v1/", "/api/")
+# ключ API нужен OpenAI-совместимому API, собственному API шлюза и агентам
+PROTECTED_PREFIXES = ("/v1/", "/api/", MCP_PATH)
 MIB = 1024 * 1024
 LOG_FORMAT = (
     "<green>{time:YYYY-MM-DD HH:mm:ss.SSS}</green> | <level>{level: <8}</level> | "
@@ -146,7 +152,7 @@ class RequestContextMiddleware:
 
 
 class ApiKeyMiddleware:
-    """Проверяет `Authorization: Bearer <key>` для `/v1/*` и `/api/*`, если ключ задан.
+    """Проверяет `Authorization: Bearer <key>` для `/v1/*`, `/api/*` и `/mcp`, если ключ задан.
 
     Именно middleware, а не зависимость FastAPI: зависимости выполняются после разбора
     multipart, и клиент без ключа успевал бы записать файл на диск.
@@ -279,9 +285,11 @@ def create_app(
     gateway_client: httpx.AsyncClient | None = None,
     embedder: EmbeddingBackend | None = None,
     search_store: SearchStore | None = None,
+    agent_store: AgentAccessStore | None = None,
 ) -> FastAPI:
     """Фабрика приложения; реестр, менеджер, чат-бэкенд и хранилища можно внедрить (тесты)."""
     settings = settings if settings is not None else Settings()
+    mcp = McpEndpoint()
 
     @contextlib.asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -326,7 +334,8 @@ def create_app(
         cloud_models: CloudModelStore | None = cloud_store
         custom: GatewayStore | None = gateway_store
         index: SearchStore | None = search_store
-        if None in (jobs_store, chats, docs, installed, cloud_models, custom, index):
+        access: AgentAccessStore | None = agent_store
+        if None in (jobs_store, chats, docs, installed, cloud_models, custom, index, access):
             engine = create_engine(settings.database_url)
             await asyncio.to_thread(migrate, settings.database_url)
             sessions = make_sessions(engine)
@@ -337,9 +346,11 @@ def create_app(
             cloud_models = cloud_models or SqlCloudModelStore(sessions)
             custom = custom or SqlGatewayStore(sessions)
             index = index or SqlSearchStore(sessions)
+            access = access or SqlAgentAccessStore(sessions)
         assert jobs_store is not None and chats is not None and docs is not None
         assert installed is not None and cloud_models is not None and index is not None
-        assert custom is not None
+        assert custom is not None and access is not None
+        app.state.agent_access = access
         app.state.conversations = chats
         app.state.documents = docs
         files = DataDir(settings.data_dir)
@@ -408,8 +419,10 @@ def create_app(
         app.state.search = SearchService(index, app.state.embedder, search_spec)
         indexing = asyncio.create_task(indexer.run())
         app.state.indexing = indexing
+        tools = ArchiveTools(access, app.state.search, jobs_store, docs, chats)
         try:
-            yield
+            async with mcp.serve(tools):
+                yield
         finally:
             # прерванная задача останется running и при следующем старте вернётся в очередь
             for task in (worker, sweeper, indexing):
@@ -458,6 +471,8 @@ def create_app(
     app.include_router(cloud.router, prefix="/api")
     app.include_router(gateways.router, prefix="/api")
     app.include_router(search_api.router, prefix="/api")
+    app.include_router(agents.router, prefix="/api")
+    app.router.routes.append(Route(MCP_PATH, mcp))
     app.include_router(health.router)
     app.include_router(ui.router)
     # статика UI — последней: `/v1/*`, `/health`, `/ui/config` матчатся раньше

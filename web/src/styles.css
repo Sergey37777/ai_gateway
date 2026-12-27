@@ -2458,6 +2458,66 @@ a.record-question:hover {
   color: var(--signal);
 }
 
+.connect-parts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 20px;
+}
+
+.materials {
+  max-height: 340px;
+  margin: 12px 0 0;
+  padding: 0;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--r-m);
+  list-style: none;
+}
+
+.materials li + li {
+  border-top: 1px solid var(--line);
+}
+
+.material {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px 12px;
+  padding: 10px 14px;
+  cursor: pointer;
+}
+
+.material-title {
+  color: var(--ink);
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+
+.agent-access {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+}
+
+.agent-access label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+
+@media (max-width: 640px) {
+  .material {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .material > .small {
+    grid-column: 2;
+  }
+}
+
 .connect-steps {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

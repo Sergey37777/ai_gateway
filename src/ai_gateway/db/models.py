@@ -357,3 +357,26 @@ class SearchChunkRow(Base):
     message: Mapped[int | None] = mapped_column(Integer)
     speakers: Mapped[list[str]] = mapped_column(JSONB)
     search: Mapped[str] = mapped_column(TSVECTOR, Computed(CHUNK_SEARCH, persisted=True))
+
+
+class AgentAccessRow(Base):
+    """Материал открыт ИИ-агентам (этап 15); нет строки — закрыт. Ровно одна из трёх ссылок."""
+
+    __tablename__ = "agent_access"
+    __table_args__ = (
+        CheckConstraint(
+            "num_nonnulls(transcription_id, document_id, conversation_id) = 1",
+            name="ck_agent_access_one",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    transcription_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("transcriptions.id", ondelete="CASCADE"), unique=True
+    )
+    document_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("documents.id", ondelete="CASCADE"), unique=True
+    )
+    conversation_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("conversations.id", ondelete="CASCADE"), unique=True
+    )

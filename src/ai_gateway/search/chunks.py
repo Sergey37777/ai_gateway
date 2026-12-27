@@ -118,11 +118,17 @@ def _lines(utterance: Utterance, names: dict[str, str]) -> Iterator[_Line]:
         )
 
 
+def transcript_lines(result: TranscriptionResult, speakers: Speakers | None) -> Iterator[_Line]:
+    """Реплики по порядку, длинные — кусками; имя спикера — в начале текста."""
+    names = speakers.names if speakers is not None else {}
+    for utterance in utterances(result, speakers):
+        yield from _lines(utterance, names)
+
+
 def transcription_chunks(
     title: str, result: TranscriptionResult, speakers: Speakers | None
 ) -> list[Chunk]:
     """Реплики подряд; короткая последняя повторяется в начале следующего фрагмента."""
-    names = speakers.names if speakers is not None else {}
     chunks: list[Chunk] = []
     current: list[_Line] = []
 
@@ -137,15 +143,14 @@ def transcription_chunks(
             )
         )
 
-    for utterance in utterances(result, speakers):
-        for line in _lines(utterance, names):
-            following = len(line.text) + 1
-            if current and _closes(len("\n".join(x.text for x in current)), following):
-                close()
-                last = len(current[-1].text)
-                repeat = len(current) > 1 and last < SHORT and last + following <= LIMIT
-                current = current[-1:] if repeat else []
-            current.append(line)
+    for line in transcript_lines(result, speakers):
+        following = len(line.text) + 1
+        if current and _closes(len("\n".join(x.text for x in current)), following):
+            close()
+            last = len(current[-1].text)
+            repeat = len(current) > 1 and last < SHORT and last + following <= LIMIT
+            current = current[-1:] if repeat else []
+        current.append(line)
     if current:
         close()
     return chunks

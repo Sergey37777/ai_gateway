@@ -32,6 +32,7 @@ from tests.fakes import (
     FakeOllamaServer,
     FakeOpenRouter,
     FakeTranscriptionBackend,
+    InMemoryAgentAccessStore,
     InMemoryCloudModelStore,
     InMemoryConversationStore,
     InMemoryDocumentStore,
@@ -173,6 +174,7 @@ async def make_client(tmp_path: Path) -> AsyncIterator[MakeClient]:
             gateway_store=InMemoryGatewayStore(),
             gateway_client=httpx.AsyncClient(transport=custom.transport),
             search_store=search,
+            agent_store=InMemoryAgentAccessStore(search),
             hub=ModelHub(transport=hub.transport),
             ollama_admin=OllamaAdmin(
                 "http://ollama", transport=server.transport, sleep=lambda _s: asyncio.sleep(0)
@@ -249,6 +251,6 @@ async def pg_engine(postgres_url: str) -> AsyncIterator[AsyncEngine]:
         tables = (
             "transcriptions, conversations, documents, installed_models, cloud_models, gateways"
         )
-        # search_sources, search_chunks и gateway_models чистит CASCADE
+        # search_sources, search_chunks, agent_access и gateway_models чистит CASCADE
         await connection.execute(text(f"TRUNCATE {tables} CASCADE"))
     await engine.dispose()

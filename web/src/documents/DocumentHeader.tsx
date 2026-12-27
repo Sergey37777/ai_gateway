@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { TitleEditor } from "../components/TitleEditor";
 import { questionsLabel } from "./format";
 
@@ -24,6 +24,8 @@ interface Props {
   onDelete: () => void;
   /** Кнопка «Оглавление» (когда колонки оглавления нет). */
   onOutline: (() => void) | null;
+  /** Переключатель «Доступно агентам». */
+  access?: ReactNode;
 }
 
 /** Шапка документа: название, режим просмотра, вопросы, скачивание, удаление, сохранение. */
@@ -40,6 +42,7 @@ export function DocumentHeader({
   onDownload,
   onDelete,
   onOutline,
+  access,
 }: Props) {
   const [renaming, setRenaming] = useState(false);
   return (
@@ -60,6 +63,7 @@ export function DocumentHeader({
           <h2 className="chat-title">{title}</h2>
         )}
         {saveLabel !== null && <span className="muted small doc-save">{saveLabel}</span>}
+        {access}
       </div>
       <div className="doc-header-bar">
         <div className="doc-modes" role="radiogroup" aria-label="Вид">

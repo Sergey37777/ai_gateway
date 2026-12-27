@@ -418,3 +418,18 @@ async def test_search_source_belongs_to_exactly_one(pg_engine):
         with pytest.raises(IntegrityError):
             async with pg_engine.begin() as connection:
                 await connection.execute(insert, bad)
+
+
+async def test_0012_agent_access_and_downgrade(pg_engine, postgres_url):
+    assert "agent_access" in await _tables(pg_engine)
+    await asyncio.to_thread(downgrade, postgres_url, "0011")
+    assert "agent_access" not in await _tables(pg_engine)
+    await asyncio.to_thread(migrate, postgres_url)
+    insert = text("INSERT INTO agent_access (document_id, conversation_id) VALUES (:did, :cid)")
+    async with pg_engine.begin() as connection:
+        did, cid = await _insert_document(connection), await _insert_conversation(connection)
+        await connection.execute(insert, {"did": did, "cid": None})
+    for bad in ({"did": None, "cid": None}, {"did": did, "cid": cid}, {"did": did, "cid": None}):
+        with pytest.raises(IntegrityError):
+            async with pg_engine.begin() as connection:
+                await connection.execute(insert, bad)

@@ -8,6 +8,7 @@ import { ErrorBanner } from "../components/ErrorBanner";
 import { reveal } from "../components/reveal";
 import { conversationHash } from "../route";
 import type { ScreenProps } from "../screen";
+import { AgentAccess } from "../connect/AgentAccess";
 import { ChatSettings } from "./ChatSettings";
 import { Composer } from "./Composer";
 import { ConversationHeader } from "./ConversationHeader";
@@ -387,6 +388,11 @@ export function ChatScreen({
             saving={status.kind === "saving"}
             onRename={rename}
             onDelete={remove}
+            access={
+              saver.conversationId !== null && (
+                <AgentAccess kind="conversation" id={saver.conversationId} />
+              )
+            }
           />
         )}
 

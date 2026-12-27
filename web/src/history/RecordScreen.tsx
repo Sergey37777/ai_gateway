@@ -9,6 +9,7 @@ import type {
   UiModel,
 } from "../api/types";
 import { ErrorBanner } from "../components/ErrorBanner";
+import { AgentAccess } from "../connect/AgentAccess";
 import { TitleEditor } from "../components/TitleEditor";
 import { Waveform } from "../components/Waveform";
 import { RecordQuestions } from "../record/RecordQuestions";
@@ -251,6 +252,7 @@ export function RecordScreen({
 
   const actions = (
     <div className="record-actions">
+      {done && <AgentAccess kind="transcription" id={id} />}
       <button
         type="button"
         className="button-secondary"

@@ -12,6 +12,7 @@ from tests.fakes import (
     InMemoryGatewayStore,
     InMemoryModelStore,
     InMemoryTranscriptionStore,
+    empty_agent_store,
     empty_search_store,
 )
 
@@ -168,6 +169,7 @@ async def test_lifespan_builds_from_settings(tmp_path):
         cloud_store=InMemoryCloudModelStore(),
         gateway_store=InMemoryGatewayStore(),
         search_store=empty_search_store(),
+        agent_store=empty_agent_store(),
     )
     async with app.router.lifespan_context(app):
         assert (tmp_path / "data" / "uploads").is_dir()
@@ -200,6 +202,7 @@ async def test_lifespan_keeps_injected_chat_backend(tmp_path):
         cloud_store=InMemoryCloudModelStore(),
         gateway_store=InMemoryGatewayStore(),
         search_store=empty_search_store(),
+        agent_store=empty_agent_store(),
     )
     async with app.router.lifespan_context(app):
         assert app.state.chat_backend is injected
