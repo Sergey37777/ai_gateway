@@ -9,7 +9,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 (3.1), **этап 4** — фоновые задачи и история распознаваний в PostgreSQL, **этап 5** — диалоги
 чата в истории — и **этап 6** — документы (чтение, правка, вопросы к модели); **6.1** — правка
 документа моделью и загрузка архивов; **6.2** — загрузка PDF и DOCX (конвертация в Markdown); **6.3** — импорт диалогов из экспорта ChatGPT
-и Claude; **этап 7** — разметка спикеров; **этап 8** — подсказка для Whisper и правка расшифровки; **этап 9** — конспект и вопросы по записи; **этап 12** — браузер моделей под свою видеокарту (сделан раньше 10 и 11). Спецификации —
+и Claude; **этап 7** — разметка спикеров; **этап 8** — подсказка для Whisper и правка расшифровки; **этап 9** — конспект и вопросы по записи; **этап 12** — браузер моделей под свою видеокарту (сделан раньше 10 и 11); **этап 10** — подключение OpenCode к локальным моделям. Спецификации —
 `docs/superpowers/specs/2026-11-04-ai-gateway-stage{1,2,3,4}-design.md`, `…-word-timestamps-design.md`,
 `2026-11-08-ai-gateway-stage5-design.md`, `2026-11-15-ai-gateway-stage6-documents-design.md`,
 `2026-11-17-ai-gateway-stage6.1-edits-archives-design.md`, `2026-11-17-ai-gateway-stage6.2-pdf-docx-design.md` и
@@ -175,6 +175,10 @@ npm run test:e2e             # Playwright: сборка + реальный шл�
   (`ModelRegistry.add_chat`), модели из `models.yaml` не меняются. `ollama pull` 0.40.13 спотыкается на
   мелких файлах HF (`no Location header`) — тогда модель собирается из `files`. `size_vram` из `/api/ps`
   неверен — мерить только `nvidia-smi`. UI — `web/src/models/` (ленивый чанк), выбор варианта — `fit.ts`.
+- **Этап 10 — ИИ-агенты (только UI):** OpenCode ходит в обычный `/v1/chat/completions`, сервер не менялся.
+  Конфиг собирает `web/src/models/opencode.ts`, показывает `ConnectAgent` на вкладке «Модели»; настоящий
+  ключ шлюза в текст не подставлять (конфиг коммитят). Агенту нужно окно от 64k. Проверяется только
+  OpenCode (решение пользователя); `/v1/messages` и `/v1/responses` не реализованы.
 - **`errors.py`** — все ошибки отдаются в формате OpenAI `{"error": {message, type, param, code}}`
   через `GatewayError`; OOM/ошибка загрузки модели → 503 `model_unavailable` + `Retry-After`.
 - Конфигурация: env с префиксом `AIGW_` (`config.py`, pydantic-settings) + реестр моделей

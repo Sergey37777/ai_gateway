@@ -2307,3 +2307,23 @@ button.speaker-name:hover:not(:disabled) {
     grid-column: 1 / -1;
   }
 }
+
+.connect summary {
+  cursor: pointer;
+  font-weight: 500;
+}
+
+.connect .row {
+  margin-top: 12px;
+}
+
+.connect-config {
+  max-height: 360px;
+  margin: 14px 0 0;
+  padding: 14px 16px;
+  overflow: auto;
+  background: var(--sheet-2);
+  border-radius: var(--r-m);
+  font-family: var(--mono);
+  font-size: 13px;
+}

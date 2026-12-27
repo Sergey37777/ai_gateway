@@ -1,0 +1,49 @@
+/** Конфиг OpenCode для чат-моделей шлюза. */
+
+import type { UiModel } from "../api/types";
+
+/** Меньше этого окна агенту тесно: инструкции и описания инструментов сами занимают ~11k. */
+export const AGENT_CONTEXT = 65536;
+const DEFAULT_CONTEXT = 16384;
+const KEY_PLACEHOLDER = "ВСТАВЬТЕ_КЛЮЧ_ШЛЮЗА";
+
+/** Модель, которую предложить первой: с самым большим окном. */
+export function agentModel(models: readonly UiModel[]): string {
+  let best: UiModel | undefined;
+  for (const model of models) {
+    if ((model.context_length ?? 0) > (best?.context_length ?? -1)) best = model;
+  }
+  return best?.id ?? "";
+}
+
+/**
+ * Содержимое `opencode.json`: все чат-модели, `selected` — основная. Настоящий ключ в текст не
+ * попадает: конфиг копируют в проекты и коммитят.
+ */
+export function opencodeConfig(
+  models: readonly UiModel[],
+  selected: string,
+  origin: string,
+  authRequired: boolean,
+): string {
+  const entries = models.map((model) => {
+    const context = model.context_length ?? DEFAULT_CONTEXT;
+    // место под ответ OpenCode вычитает из окна, когда решает, пора ли сжимать разговор
+    const output = Math.min(8192, Math.floor(context / 4));
+    return [model.id, { name: model.id, tool_call: true, limit: { context, output } }] as const;
+  });
+  const config = {
+    $schema: "https://opencode.ai/config.json",
+    model: `aigw/${selected}`,
+    small_model: `aigw/${selected}`,
+    provider: {
+      aigw: {
+        npm: "@ai-sdk/openai-compatible",
+        name: "ai_gateway",
+        options: { baseURL: `${origin}/v1`, apiKey: authRequired ? KEY_PLACEHOLDER : "local" },
+        models: Object.fromEntries(entries),
+      },
+    },
+  };
+  return JSON.stringify(config, null, 2);
+}
