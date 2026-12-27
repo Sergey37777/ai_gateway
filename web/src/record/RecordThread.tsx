@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type MouseEvent } from "react";
 import type { streamChat as defaultStreamChat } from "../api/chat";
 import type * as conversationsApi from "../api/conversations";
 import { ApiError, userMessage } from "../api/errors";
+import type { UiModel } from "../api/types";
 import { Composer } from "../chat/Composer";
 import { Markdown } from "../chat/Markdown";
 import { MessageList } from "../chat/MessageList";
@@ -9,7 +10,10 @@ import { fromApiMessages, titleFrom, toApiSettings } from "../chat/persist";
 import type { ChatSettings } from "../chat/request";
 import { useChatSession } from "../chat/useChatSession";
 import { useConversationSaver } from "../chat/useConversationSaver";
+import { modelLabel } from "../cloud/label";
 import { ErrorBanner } from "../components/ErrorBanner";
+import { CloudNotice } from "./CloudNotice";
+import { contextBudget, DEFAULT_WINDOW } from "./context";
 import { buildRecordRequest, isNotes } from "./request";
 import { linkedTime, linkTimecodes } from "./timecodes";
 
@@ -32,7 +36,7 @@ interface Props {
   record: { id: string; title: string; duration: number };
   opened: Opened;
   settings: ChatSettings;
-  models: string[];
+  models: UiModel[];
   deps: RecordDeps;
   /** Перемотка плеера; `null` — плеера нет. */
   onSeek: ((time: number) => void) | null;
@@ -57,6 +61,7 @@ export function RecordThread({
   const [context, setContext] = useState(opened.kind === "new" ? opened.context : "");
   const contextRef = useRef(context);
   const settingsRef = useRef(settings);
+  const [model, setModel] = useState(settings.model);
   const [loading, setLoading] = useState<Loading>(
     opened.kind === "new" ? { kind: "ready" } : { kind: "loading" },
   );
@@ -88,6 +93,15 @@ export function RecordThread({
   const { state, run, stop, busy } = session;
   const conflict = saver.status.kind === "conflict";
 
+  // действует со следующего вопроса или перегенерации
+  const changeModel = (name: string) => {
+    settingsRef.current = { ...settingsRef.current, model: name };
+    setModel(name);
+  };
+  // расшифровка подобрана под окно первой модели: лишнее Ollama отбросила бы молча
+  const fits = (m: UiModel) => context.length <= contextBudget(m.context_length ?? DEFAULT_WINDOW);
+  const current = models.find((m) => m.id === model);
+
   const load = (id: string) => {
     setLoading({ kind: "loading" });
     deps.getConversation(id).then(
@@ -96,10 +110,7 @@ export function RecordThread({
         contextRef.current = conversation.context ?? "";
         setContext(contextRef.current);
         const saved = conversation.settings.model;
-        settingsRef.current = {
-          ...settingsRef.current,
-          model: models.includes(saved) ? saved : settingsRef.current.model,
-        };
+        if (models.some((m) => m.id === saved)) changeModel(saved);
         session.apply({ type: "load", messages: fromApiMessages(conversation.messages, 0) });
         setLoading({ kind: "ready" });
       },
@@ -186,6 +197,24 @@ export function RecordThread({
         <button type="button" className="button-secondary" onClick={onBack}>
           ← Все вопросы
         </button>
+        {models.length > 1 && loading.kind === "ready" && (
+          <select
+            aria-label="Модель для ответа"
+            value={model}
+            disabled={busy || conflict}
+            onChange={(event) => {
+              changeModel(event.target.value);
+              saver.syncSettings(toApiSettings(settingsRef.current));
+            }}
+          >
+            {models.map((m) => (
+              <option key={m.id} value={m.id} disabled={!fits(m)}>
+                {modelLabel(m.id, m.cloud === true)}
+                {fits(m) ? "" : " — запись не поместится"}
+              </option>
+            ))}
+          </select>
+        )}
         <button
           type="button"
           className="button-secondary button-quiet-danger"
@@ -219,6 +248,13 @@ export function RecordThread({
               />
             )}
           />
+          {current?.cloud === true && <CloudNotice />}
+          {current !== undefined && !fits(current) && (
+            <p className="install-bad small">
+              Запись не помещается в окно этой модели: ответ будет неполным. Выберите другую модель
+              или задайте вопрос заново.
+            </p>
+          )}
           {isNotes(context) && (
             <p className="muted small">
               Запись длинная: модель отвечает по своим заметкам, а не по полному тексту — точные

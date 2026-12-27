@@ -7,6 +7,7 @@ import { questionSettings } from "../chat/questionSettings";
 import { modelLabel, useIsCloud } from "../cloud/label";
 import { ErrorBanner } from "../components/ErrorBanner";
 import { formatDate } from "../history/format";
+import { CloudNotice } from "./CloudNotice";
 import { contextBudget, DEFAULT_WINDOW, transcriptLines } from "./context";
 import { RecordThread, type Opened, type RecordDeps } from "./RecordThread";
 import { prepareContext, SUMMARY, TASKS } from "./request";
@@ -191,7 +192,7 @@ export function RecordQuestions({ record, result, models, onSeek, deps }: Props)
           record={{ ...record, duration: result.duration }}
           opened={mode.opened}
           settings={settings}
-          models={names}
+          models={models}
           deps={api}
           onSeek={onSeek}
           onBack={() => {
@@ -205,6 +206,7 @@ export function RecordQuestions({ record, result, models, onSeek, deps }: Props)
 
       {mode.kind === "list" && (
         <>
+          {isCloud(settings.model) && <CloudNotice />}
           <form className="record-ask" onSubmit={submit}>
             <button
               type="button"

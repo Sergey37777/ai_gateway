@@ -4,6 +4,7 @@ import { StrictMode, type ComponentProps } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { ApiError } from "../api/errors";
 import type { Conversation, Transcription } from "../api/types";
+import { CloudNames } from "../cloud/label";
 import { fakeApi, fakeStream } from "../documents/fixtures";
 import { RecordQuestions } from "./RecordQuestions";
 
@@ -54,6 +55,8 @@ const SAVED: Conversation = {
   ],
 };
 
+const CLOUD: ReadonlySet<string> = new Set(["cloud"]);
+
 let recordId = 0;
 
 function setup(overrides: Partial<Props> = {}, saved: Conversation[] = []) {
@@ -73,7 +76,9 @@ function setup(overrides: Partial<Props> = {}, saved: Conversation[] = []) {
   // StrictMode — как в приложении: вопрос не должен уйти дважды
   const view = render(
     <StrictMode>
-      <RecordQuestions {...props} />
+      <CloudNames.Provider value={CLOUD}>
+        <RecordQuestions {...props} />
+      </CloudNames.Provider>
     </StrictMode>,
   );
   return { fake, stream, onSeek, props, view, user: userEvent.setup() };
@@ -235,4 +240,49 @@ test("длинная запись: «Стоп» и ошибка возвраща
   await waitFor(() => {
     expect(stream.calls).toHaveLength(3);
   });
+});
+
+const THREE: Props["models"] = [
+  { id: "gemma", kind: "chat", context_length: 32_768 },
+  { id: "tiny", kind: "chat", context_length: 8192 },
+  { id: "cloud", kind: "chat", context_length: 262_144, cloud: true },
+];
+
+test("в открытом вопросе можно выбрать облачную модель: следующий ответ — её", async () => {
+  const { user, stream, fake } = setup({ models: THREE }, [SAVED]);
+  await user.click(await screen.findByRole("button", { name: /^Конспект.+/ }));
+  const select = await screen.findByLabelText("Модель для ответа");
+  expect(select).toHaveValue("gemma");
+  expect(screen.queryByText(/уйдут в интернет/)).not.toBeInTheDocument();
+  await user.selectOptions(select, "cloud");
+  expect(screen.getByRole("option", { name: "cloud · облако" })).toBeInTheDocument();
+  expect(screen.getByText(/уйдут в интернет/)).toBeInTheDocument();
+  // сам выбор ничего не отправляет
+  expect(stream.calls).toHaveLength(0);
+  await user.type(screen.getByRole("textbox"), "А подробнее?{Enter}");
+  await waitFor(() => {
+    expect(stream.calls).toHaveLength(1);
+  });
+  expect(stream.call(0).body.model).toBe("cloud");
+  expect(select).toBeDisabled();
+  answer(stream, 0, "Подробнее.");
+  await waitFor(() => {
+    expect(fake.api.replaceTail).toHaveBeenCalled();
+  });
+  // выбор хранится в вопросе: после возврата к списку и открытия модель та же
+  await waitFor(() => {
+    expect(fake.conversations.get("q1")?.settings.model).toBe("cloud");
+  });
+  await user.click(screen.getByRole("button", { name: "← Все вопросы" }));
+  await user.click(await screen.findByRole("button", { name: /^Конспект.+/ }));
+  expect(await screen.findByLabelText("Модель для ответа")).toHaveValue("cloud");
+});
+
+test("модель, в окно которой запись не помещается, выбрать нельзя", async () => {
+  const long: Conversation = { ...SAVED, context: "x".repeat(20_000) };
+  const { user } = setup({ models: THREE }, [long]);
+  await user.click(await screen.findByRole("button", { name: /^Конспект.+/ }));
+  await screen.findByLabelText("Модель для ответа");
+  expect(screen.getByRole("option", { name: /^tiny — запись не поместится/ })).toBeDisabled();
+  expect(screen.getByRole("option", { name: "gemma" })).toBeEnabled();
 });
