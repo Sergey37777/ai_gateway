@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
 import type { SpeakerData, Transcription, Word } from "../api/types";
+import examples from "../../../tests/fixtures/utterances.json";
 import {
   assignSpeakers,
   buildUtterances,
@@ -107,4 +108,19 @@ test("имена, цвета, метки и доли", () => {
     ["S2", 2],
   ]);
   expect(stats[0]?.share).toBeCloseTo(4.5 / 6.5);
+});
+
+// те же примеры проверяет pytest: поиск делит записи на реплики на сервере (этап 11)
+test.each(examples)("общий пример: $name", ({ turns, words, segments, expected }) => {
+  const span = (row: (string | number)[]) => ({ start: Number(row[0]), end: Number(row[1]) });
+  const t = transcription({
+    words: words.map((w) => word(String(w[0]), Number(w[1]), Number(w[2]))),
+    segments: segments.map((s, id) => ({ id, text: String(s[0]), ...span(s.slice(1)) })),
+    speakers: {
+      model: "m",
+      turns: turns.map((turn) => ({ ...span(turn), speaker: String(turn[2]) })),
+      names: {},
+    },
+  });
+  expect(buildUtterances(t).map((u) => [u.speaker, u.text, u.start, u.end])).toEqual(expected);
 });

@@ -96,6 +96,15 @@ def speakers_from_json(data: Mapping[str, object]) -> Speakers:
     )
 
 
+def speaker_name(label: str, names: Mapping[str, str]) -> str:
+    """Имя для показа: данное пользователем, иначе «Спикер N» (как в UI)."""
+    if names.get(label):
+        return names[label]
+    number = label.removeprefix("S")
+    known = label != number and number.isascii() and number.isdigit()
+    return f"Спикер {number}" if known else label
+
+
 def apply_names(speakers: Speakers, changes: Mapping[str, str]) -> Speakers:
     """Новые имена (пустое — сброс к «Спикер N»); неизвестная метка — `KeyError`."""
     known = set(speakers.labels)
