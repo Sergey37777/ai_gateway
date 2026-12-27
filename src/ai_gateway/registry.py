@@ -37,6 +37,18 @@ class OllamaSpec(BaseModel):
     context_length: int = Field(default=16_384, ge=2048)
 
 
+class CloudSpec(BaseModel):
+    """Облачная чат-модель (этап 13): добавляется из UI, в `models.yaml` не описывается."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    name: str
+    model: str
+    context_length: int
+    # цены нулевые: предел трат к модели не относится
+    free: bool = False
+
+
 class DiarizationSpec(BaseModel):
     """Модель разметки спикеров (этап 7): sherpa-onnx — сегментация pyannote + эмбеддинги голоса.
 
@@ -57,12 +69,14 @@ class DiarizationSpec(BaseModel):
     max_concurrency: int = Field(default=1, ge=1)
 
 
-AnySpec = WhisperSpec | OllamaSpec | DiarizationSpec
+ConfiguredSpec = WhisperSpec | OllamaSpec | DiarizationSpec
+ChatSpec = OllamaSpec | CloudSpec
+AnySpec = ConfiguredSpec | CloudSpec
 # модели, веса которых шлюз грузит сам (ModelManager): Ollama ведёт свою память сама
 ManagedSpec = WhisperSpec | DiarizationSpec
 
-ModelSpec = Annotated[AnySpec, Field(discriminator="backend")]
-_SPEC_ADAPTER: TypeAdapter[AnySpec] = TypeAdapter(ModelSpec)
+ModelSpec = Annotated[ConfiguredSpec, Field(discriminator="backend")]
+_SPEC_ADAPTER: TypeAdapter[ConfiguredSpec] = TypeAdapter(ModelSpec)
 
 ModelKind = Literal["transcription", "chat", "diarization"]
 # бэкенды моделей, которые грузит шлюз (им нужен TTL по умолчанию)
@@ -70,7 +84,7 @@ _MANAGED_BACKENDS = frozenset({"whisper", "sherpa-onnx"})
 
 
 def spec_kind(spec: AnySpec) -> ModelKind:
-    """Тип модели: whisper распознаёт речь, ollama — чат, sherpa-onnx — разметка спикеров."""
+    """Тип модели: whisper — речь, ollama и облако — чат, sherpa-onnx — разметка спикеров."""
     if isinstance(spec, WhisperSpec):
         return "transcription"
     if isinstance(spec, DiarizationSpec):
@@ -98,7 +112,7 @@ class ModelRegistry:
         self._default_transcription = default_transcription
         self._default_diarization = default_diarization
 
-    def add_chat(self, spec: OllamaSpec) -> None:
+    def add_chat(self, spec: ChatSpec) -> None:
         """Добавляет или заменяет установленную из UI модель; занятое имя — `ValueError`."""
         if spec.name in self._aliases or (
             spec.name in self._specs and spec.name not in self._installed
@@ -196,7 +210,7 @@ class ModelRegistry:
     def resolve(self, name: str | None, kind: Literal["transcription"]) -> WhisperSpec: ...
 
     @overload
-    def resolve(self, name: str | None, kind: Literal["chat"]) -> OllamaSpec: ...
+    def resolve(self, name: str | None, kind: Literal["chat"]) -> ChatSpec: ...
 
     @overload
     def resolve(self, name: str | None, kind: Literal["diarization"]) -> DiarizationSpec: ...

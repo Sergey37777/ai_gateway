@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { userMessage } from "../api/errors";
 import * as modelsApi from "../api/models";
 import type { CatalogItem, GpuInfo, ModelList } from "../api/models";
@@ -18,6 +18,8 @@ interface Props {
   config: UiConfig;
   /** Набор чат-моделей изменился — перечитать `/ui/config`. */
   onModelsChange: () => void;
+  /** Раздел облачных моделей. */
+  cloud?: ReactNode;
   /** Подмена API в тестах. */
   deps?: Deps;
 }
@@ -39,7 +41,7 @@ function exactItem(source: string): CatalogItem {
 }
 
 /** Модели под свою видеокарту: память, установленные, каталог с оценкой и установкой. */
-export function ModelsScreen({ config, onModelsChange, deps }: Props) {
+export function ModelsScreen({ config, onModelsChange, cloud, deps }: Props) {
   const api = { ...modelsApi, ...deps };
   const { getGpu, listModels, searchCatalog } = api;
   const [settings, setSettings] = useState(readModelsSettings);
@@ -226,7 +228,9 @@ export function ModelsScreen({ config, onModelsChange, deps }: Props) {
           <h3 id="models-installed">Чат-модели</h3>
           <InstalledList
             list={list}
-            fixed={config.models.filter((m) => m.kind === "chat" && !installedNames.has(m.id))}
+            fixed={config.models.filter(
+              (m) => m.kind === "chat" && m.cloud !== true && !installedNames.has(m.id),
+            )}
             onContext={(name, tokens) => {
               act(api.setModelContext(name, tokens));
             }}
@@ -256,8 +260,10 @@ export function ModelsScreen({ config, onModelsChange, deps }: Props) {
         <a href="#connect">инструкция для OpenCode</a>.
       </p>
 
+      {cloud}
+
       <section aria-labelledby="models-catalog" className="stack">
-        <h3 id="models-catalog">Каталог</h3>
+        <h3 id="models-catalog">Каталог локальных моделей</h3>
         <div className="history-search">
           <input
             type="search"

@@ -8,10 +8,11 @@ const DEFAULT_CONTEXT = 16384;
 /** OpenCode подставит переменную окружения сам. */
 const KEY_FROM_ENV = "{env:AIGW_API_KEY}";
 
-/** Модель, которую предложить первой: с самым большим окном. */
+/** Модель, которую предложить первой: локальная с самым большим окном; облачная — только без них. */
 export function agentModel(models: readonly UiModel[]): string {
+  const local = models.filter((model) => model.cloud !== true);
   let best: UiModel | undefined;
-  for (const model of models) {
+  for (const model of local.length > 0 ? local : models) {
     if ((model.context_length ?? 0) > (best?.context_length ?? -1)) best = model;
   }
   return best?.id ?? "";

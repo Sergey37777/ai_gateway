@@ -11,7 +11,7 @@ from fastapi import FastAPI
 from loguru import logger
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from ai_gateway.api import audio, catalog, chat, health, models, transcriptions, ui
+from ai_gateway.api import audio, catalog, chat, cloud, health, models, transcriptions, ui
 from ai_gateway.api import conversations as conversations_api
 from ai_gateway.api import documents as documents_api
 from ai_gateway.api.deps import api_key_valid, invalid_api_key
@@ -19,6 +19,8 @@ from ai_gateway.backends import build_backend
 from ai_gateway.backends.base import ChatBackend
 from ai_gateway.backends.ollama import OllamaChatBackend
 from ai_gateway.backends.ollama_admin import OllamaAdmin
+from ai_gateway.backends.openrouter import OpenRouterClient
+from ai_gateway.cloud import CloudModelStore, CloudService, ConfigFile, SqlCloudModelStore
 from ai_gateway.config import (
     Settings,
     detect_cuda_device_count,
@@ -242,6 +244,8 @@ def create_app(
     hub: ModelHub | None = None,
     ollama_admin: OllamaAdmin | None = None,
     gpu: GpuMonitor | None = None,
+    cloud_store: CloudModelStore | None = None,
+    cloud_client: OpenRouterClient | None = None,
 ) -> FastAPI:
     """Фабрика приложения; реестр, менеджер, чат-бэкенд и хранилища можно внедрить (тесты)."""
     settings = settings if settings is not None else Settings()
@@ -280,7 +284,8 @@ def create_app(
         chats: ConversationStore | None = app.state.conversations
         docs: DocumentStore | None = app.state.documents
         installed: ModelStore | None = models_store
-        if jobs_store is None or chats is None or docs is None or installed is None:
+        cloud_models: CloudModelStore | None = cloud_store
+        if None in (jobs_store, chats, docs, installed, cloud_models):
             engine = create_engine(settings.database_url)
             await asyncio.to_thread(migrate, settings.database_url)
             sessions = make_sessions(engine)
@@ -288,6 +293,9 @@ def create_app(
             chats = chats or SqlConversationStore(sessions)
             docs = docs or SqlDocumentStore(sessions)
             installed = installed or SqlModelStore(sessions)
+            cloud_models = cloud_models or SqlCloudModelStore(sessions)
+        assert jobs_store is not None and chats is not None and docs is not None
+        assert installed is not None and cloud_models is not None
         app.state.conversations = chats
         app.state.documents = docs
         files = DataDir(settings.data_dir)
@@ -319,6 +327,17 @@ def create_app(
         app.state.hub, app.state.installer = model_hub, installer
         await installer.restore()
 
+        # облачные модели (этап 13) — после локальных: имя локальной главнее
+        cloud_service = CloudService(
+            store=cloud_models,
+            registry=reg,
+            file=ConfigFile(settings.data_dir / "secrets" / "cloud.json"),
+            env_key=settings.openrouter_api_key,
+            client=cloud_client,
+        )
+        app.state.cloud = cloud_service
+        await cloud_service.restore()
+
         sweeper = asyncio.create_task(mgr.run_sweeper(settings.sweep_interval))
         worker = asyncio.create_task(Worker(service, jobs_store).run())
         try:
@@ -334,6 +353,8 @@ def create_app(
             await mgr.shutdown()
             if own_chat is not None:
                 await own_chat.aclose()
+            if cloud_client is None:
+                await cloud_service.aclose()
             if own_hub is not None:
                 await own_hub.aclose()
             if own_admin is not None:
@@ -361,6 +382,7 @@ def create_app(
     app.include_router(conversations_api.router, prefix="/api")
     app.include_router(documents_api.router, prefix="/api")
     app.include_router(catalog.router, prefix="/api")
+    app.include_router(cloud.router, prefix="/api")
     app.include_router(health.router)
     app.include_router(ui.router)
     # статика UI — последней: `/v1/*`, `/health`, `/ui/config` матчатся раньше

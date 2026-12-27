@@ -2378,3 +2378,24 @@ button.speaker-name:hover:not(:disabled) {
 .connect-problems dd {
   margin: 4px 0 0;
 }
+
+.cloud .sheet {
+  display: grid;
+  gap: 12px;
+}
+
+.cloud .sheet p {
+  margin: 0;
+}
+
+.cloud .sheet a {
+  color: var(--signal);
+}
+
+.cloud .connect-pick {
+  margin-top: 0;
+}
+
+.cloud-key {
+  flex: 1 1 260px;
+}

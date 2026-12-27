@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { getApiKey, onUnauthorized, setApiKey } from "./api/apiKey";
 import { fetchConfig } from "./api/config";
 import { userMessage } from "./api/errors";
@@ -8,6 +8,7 @@ import { ErrorBanner } from "./components/ErrorBanner";
 import { ChatScreen } from "./chat/ChatScreen";
 import { HistoryScreen } from "./history/HistoryScreen";
 import { RecordScreen } from "./history/RecordScreen";
+import { CloudNames } from "./cloud/label";
 import { conversationHash, documentHash, parseRoute, recordHash, type Tab } from "./route";
 import { TranscribeScreen } from "./transcribe/TranscribeScreen";
 
@@ -19,6 +20,10 @@ const DocumentsScreen = lazy(() =>
 // каталог моделей открывают редко — тоже отдельный чанк
 const ModelsScreen = lazy(() =>
   import("./models/ModelsScreen").then((module) => ({ default: module.ModelsScreen })),
+);
+
+const CloudSection = lazy(() =>
+  import("./cloud/CloudSection").then((module) => ({ default: module.CloudSection })),
 );
 
 const ConnectScreen = lazy(() =>
@@ -107,6 +112,16 @@ export function App() {
         setKeyPrompt("Ключ не подошёл");
       }),
     [],
+  );
+
+  const cloudNames = useMemo(
+    () =>
+      new Set(
+        configState.status === "ready"
+          ? configState.config.models.filter((m) => m.cloud === true).map((m) => m.id)
+          : [],
+      ),
+    [configState],
   );
 
   const anyDirty = dirty.transcribe || dirty.chat || dirty.documents;
@@ -201,7 +216,7 @@ export function App() {
           />
         )}
         {configState.status === "ready" && (
-          <>
+          <CloudNames.Provider value={cloudNames}>
             {/* обе вкладки смонтированы всегда: переключение не теряет состояние */}
             <section
               role="tabpanel"
@@ -278,7 +293,11 @@ export function App() {
               {/* как история: скрытый экран не опрашивает сервер, установка идёт и без него */}
               {tab === "models" && (
                 <Suspense fallback={<p className="muted">Загрузка…</p>}>
-                  <ModelsScreen config={configState.config} onModelsChange={refresh} />
+                  <ModelsScreen
+                    config={configState.config}
+                    onModelsChange={refresh}
+                    cloud={<CloudSection config={configState.config} onModelsChange={refresh} />}
+                  />
                 </Suspense>
               )}
             </section>
@@ -294,7 +313,7 @@ export function App() {
                 </Suspense>
               )}
             </section>
-          </>
+          </CloudNames.Provider>
         )}
       </main>
 

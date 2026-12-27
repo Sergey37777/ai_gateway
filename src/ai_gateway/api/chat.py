@@ -1,19 +1,20 @@
-"""POST /v1/chat/completions — чат, совместимый с OpenAI (прокси к Ollama, JSON и SSE)."""
+"""POST /v1/chat/completions — чат, совместимый с OpenAI: прокси к Ollama и OpenRouter."""
 
 import json
 import time
-from collections.abc import AsyncGenerator, AsyncIterator
-from contextlib import AsyncExitStack
+from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable
+from contextlib import AbstractAsyncContextManager, AsyncExitStack
+from functools import partial
 from typing import Annotated, Any
 
 import anyio
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse
 from loguru import logger
 from starlette.responses import Response, StreamingResponse
 from starlette.types import Send
 
-from ai_gateway.api.deps import get_chat_backend, get_registry
+from ai_gateway.api.deps import get_chat_backend, get_cloud, get_registry
 from ai_gateway.backends.base import ChatBackend, JsonObject
 from ai_gateway.chat import (
     ChatCompletionRequest,
@@ -22,7 +23,7 @@ from ai_gateway.chat import (
     normalize_request,
 )
 from ai_gateway.errors import GatewayError, internal_error
-from ai_gateway.registry import ModelRegistry
+from ai_gateway.registry import CloudSpec, ModelRegistry
 
 router = APIRouter()
 
@@ -121,13 +122,21 @@ async def chat_completions(
     body: ChatCompletionRequest,
     registry: Annotated[ModelRegistry, Depends(get_registry)],
     backend: Annotated[ChatBackend, Depends(get_chat_backend)],
+    request: Request,
 ) -> Response:
     spec = registry.resolve(body.model, "chat")
     payload = normalize_request(body, spec)
+    complete: Callable[[JsonObject], Awaitable[JsonObject]]
+    stream: Callable[[JsonObject], AbstractAsyncContextManager[AsyncIterator[JsonObject]]]
+    if isinstance(spec, CloudSpec):
+        cloud = get_cloud(request)
+        complete, stream = partial(cloud.complete, spec), partial(cloud.stream, spec)
+    else:
+        complete, stream = partial(backend.complete, spec), partial(backend.stream, spec)
     started = time.monotonic()
     if not body.stream:
         try:
-            result = normalize_completion(await backend.complete(spec, payload), spec)
+            result = normalize_completion(await complete(payload), spec)
         except GatewayError as error:
             _log_chat(spec.name, stream=False, started=started, usage=None, outcome=error.code)
             raise
@@ -136,7 +145,7 @@ async def chat_completions(
 
     stack = AsyncExitStack()
     try:
-        chunks = await stack.enter_async_context(backend.stream(spec, payload))
+        chunks = await stack.enter_async_context(stream(payload))
     except GatewayError as error:
         # ошибка до начала потока — обычный JSON-ответ с кодом статуса
         _log_chat(spec.name, stream=True, started=started, usage=None, outcome=error.code)

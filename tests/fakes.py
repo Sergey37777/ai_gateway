@@ -5,7 +5,7 @@ import json
 import struct
 import threading
 import uuid
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncIterator, Callable, Sequence
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -23,6 +23,8 @@ from ai_gateway.backends.base import (
     TranscriptionOptions,
     TranscriptionResult,
 )
+from ai_gateway.backends.openrouter import OpenRouterClient
+from ai_gateway.cloud import CloudModel
 from ai_gateway.conversations import (
     ChatSettings,
     Conversation,
@@ -1182,3 +1184,86 @@ class FakeHub:
         if path == "/v2/library/cloudy/manifests/latest":
             return httpx.Response(200, json={"layers": []})
         return httpx.Response(404)
+
+
+class InMemoryCloudModelStore:
+    """`CloudModelStore` в памяти (этап 13)."""
+
+    def __init__(self) -> None:
+        self.models: dict[str, CloudModel] = {}
+
+    async def list(self) -> list[CloudModel]:
+        return list(self.models.values())
+
+    async def add(self, model: CloudModel) -> None:
+        self.models[model.name] = model
+
+    async def delete(self, name: str) -> None:
+        self.models.pop(name, None)
+
+
+CLOUD_KEY = "sk-or-v1-secret-7777"
+
+
+def cloud_offer(model_id: str, price: str, **extra: object) -> JsonObject:
+    return {
+        "id": model_id,
+        "name": f"Имя {model_id}",
+        "context_length": 200_000,
+        "pricing": {"prompt": price, "completion": price},
+        "architecture": {"input_modalities": ["text", "image"], "output_modalities": ["text"]},
+        "supported_parameters": ["tools"],
+    } | extra
+
+
+class FakeOpenRouter:
+    """OpenRouter с расходом по ключу; `client` ходит в него с ключом, который задал шлюз."""
+
+    def __init__(self) -> None:
+        self.usage = 1.5
+        self.usage_requests = 0
+        self.cost: float | None = 0.25
+        self.requests: list[JsonObject] = []
+        self.auth: list[str | None] = []
+        self.failure: httpx.Response | None = None
+        self.offers = [
+            cloud_offer("anthropic/claude", "0.000003"),
+            cloud_offer("z-ai/glm:free", "0"),
+            cloud_offer("anthropic/claude:batch", "0.0000015"),
+            cloud_offer("~z-ai/latest", "0"),
+            cloud_offer("openrouter/auto", "-1"),
+            cloud_offer("painter", "0.1", architecture={"output_modalities": ["image"]}),
+        ]
+        self.key: Callable[[], str | None] = lambda: None
+        self.client = OpenRouterClient(
+            lambda: self.key(), transport=httpx.MockTransport(self._handle)
+        )
+
+    def _handle(self, request: httpx.Request) -> httpx.Response:
+        assert request.url.host == "openrouter.ai"
+        auth = request.headers.get("authorization")
+        if request.url.path.endswith("/models"):
+            assert auth is None  # каталог публичный: ключ не отправляем
+            return httpx.Response(200, json={"data": self.offers})
+        if auth != f"Bearer {CLOUD_KEY}":
+            return httpx.Response(401, json={"error": {"code": 401, "message": "User not found."}})
+        if request.url.path.endswith("/key"):
+            self.usage_requests += 1
+            return httpx.Response(200, json={"data": {"usage_monthly": self.usage}})
+        body = json.loads(request.content)
+        self.requests.append(body)
+        if self.failure is not None:
+            return self.failure
+        usage = {"prompt_tokens": 3, "completion_tokens": 2, "cost": self.cost}
+        if not body["stream"]:
+            message = {"role": "assistant", "content": "ок", "reasoning": "думаю"}
+            choice = {"index": 0, "message": message, "finish_reason": "stop"}
+            return httpx.Response(
+                200, json={"id": "gen-1", "model": "x", "choices": [choice], "usage": usage}
+            )
+        delta = {"index": 0, "delta": {"content": "ок"}, "finish_reason": None}
+        events: list[JsonObject] = [{"id": "gen-1", "model": "x", "choices": [delta]}]
+        if self.cost is not None:
+            events.append({"id": "gen-1", "model": "x", "choices": [], "usage": usage})
+        text = ": OPENROUTER PROCESSING\n\n" + "".join(f"data: {json.dumps(e)}\n\n" for e in events)
+        return httpx.Response(200, text=text + "data: [DONE]\n\n")

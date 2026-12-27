@@ -5,6 +5,7 @@ from datetime import datetime
 
 from sqlalchemy import (
     BigInteger,
+    Boolean,
     CheckConstraint,
     Computed,
     DateTime,
@@ -251,4 +252,21 @@ class InstalledModelRow(Base):
     tokens_per_second: Mapped[float | None] = mapped_column(Float)
     check_error: Mapped[str | None] = mapped_column(Text)
     checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class CloudModelRow(Base):
+    """Облачная чат-модель (этап 13); ключ провайдера в БД не хранится."""
+
+    __tablename__ = "cloud_models"
+
+    name: Mapped[str] = mapped_column(Text, primary_key=True)
+    # имя у OpenRouter: автор/модель
+    model: Mapped[str] = mapped_column(Text)
+    title: Mapped[str] = mapped_column(Text)
+    context_length: Mapped[int] = mapped_column(Integer)
+    # USD за миллион токенов на момент добавления
+    input_price: Mapped[float] = mapped_column(Float)
+    output_price: Mapped[float] = mapped_column(Float)
+    vision: Mapped[bool] = mapped_column(Boolean)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

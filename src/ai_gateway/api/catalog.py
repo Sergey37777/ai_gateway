@@ -42,6 +42,17 @@ class ContextIn(_Strict):
     context_length: Context
 
 
+def check_name(name: str) -> None:
+    """Имя модели в шлюзе; неподходящее — 400."""
+    if not _NAME.fullmatch(name):
+        raise GatewayError(
+            400,
+            "invalid_request_error",
+            "Имя — до 63 знаков: строчные латинские буквы, цифры, точка, дефис, подчёркивание",
+            param="name",
+        )
+
+
 def _item_json(item: CatalogItem) -> dict[str, object]:
     return {
         "source": item.source,
@@ -171,13 +182,7 @@ async def list_models(installer: Installer) -> dict[str, object]:
 
 @router.post("/models", status_code=202)
 async def install(body: InstallIn, installer: Installer) -> dict[str, object]:
-    if not _NAME.fullmatch(body.name):
-        raise GatewayError(
-            400,
-            "invalid_request_error",
-            "Имя — до 63 знаков: строчные латинские буквы, цифры, точка, дефис, подчёркивание",
-            param="name",
-        )
+    check_name(body.name)
     source = parse_source(body.source)
     if source.tag is None:
         raise GatewayError(400, "invalid_request_error", "Не выбран вариант модели", param="source")

@@ -5,6 +5,7 @@ import secrets
 from fastapi import Request
 
 from ai_gateway.backends.base import ChatBackend
+from ai_gateway.cloud import CloudService
 from ai_gateway.config import Settings
 from ai_gateway.conversations import ConversationStore
 from ai_gateway.documents import DocumentStore
@@ -65,6 +66,11 @@ def get_hub(request: Request) -> ModelHub:
 def get_installer(request: Request) -> ModelInstaller:
     installer: ModelInstaller = request.app.state.installer
     return installer
+
+
+def get_cloud(request: Request) -> CloudService:
+    cloud: CloudService = request.app.state.cloud
+    return cloud
 
 
 def api_key_valid(authorization: str, expected: str) -> bool:

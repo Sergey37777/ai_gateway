@@ -20,7 +20,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from ai_gateway.backends.base import JsonObject
 from ai_gateway.errors import GatewayError
-from ai_gateway.registry import OllamaSpec
+from ai_gateway.registry import ChatSpec
 
 
 class ChatMessage(BaseModel):
@@ -63,7 +63,7 @@ def _check_part(part: dict[str, object]) -> None:
     )
 
 
-def normalize_request(request: ChatCompletionRequest, spec: OllamaSpec) -> JsonObject:
+def normalize_request(request: ChatCompletionRequest, spec: ChatSpec) -> JsonObject:
     """Тело запроса для Ollama: имя модели из реестра, проверенный content, роль system."""
     for message in request.messages:
         if isinstance(message.content, list):
@@ -102,7 +102,7 @@ def _normalize_choices(body: JsonObject, field: str) -> None:
                 _normalize_reasoning(holder)
 
 
-def normalize_completion(body: JsonObject, spec: OllamaSpec) -> JsonObject:
+def normalize_completion(body: JsonObject, spec: ChatSpec) -> JsonObject:
     """Ответ Ollama → ответ шлюза: имя модели из реестра, `reasoning_content`.
 
     Объект изменяется на месте и возвращается.
@@ -119,7 +119,7 @@ class ChunkNormalizer:
     Чанк изменяется на месте и возвращается.
     """
 
-    def __init__(self, spec: OllamaSpec) -> None:
+    def __init__(self, spec: ChatSpec) -> None:
         self._spec = spec
 
     def __call__(self, chunk: JsonObject) -> JsonObject:

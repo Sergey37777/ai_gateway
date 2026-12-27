@@ -7,15 +7,17 @@ from fastapi import APIRouter, Depends
 from ai_gateway.api.deps import get_registry, get_settings
 from ai_gateway.config import Settings
 from ai_gateway.languages import LANGUAGES
-from ai_gateway.registry import AnySpec, ModelRegistry, OllamaSpec, spec_kind
+from ai_gateway.registry import AnySpec, CloudSpec, ModelRegistry, OllamaSpec, spec_kind
 
 router = APIRouter()
 
 
 def _model(spec: AnySpec) -> dict[str, object]:
     model: dict[str, object] = {"id": spec.name, "kind": spec_kind(spec)}
-    if isinstance(spec, OllamaSpec):
+    if isinstance(spec, OllamaSpec | CloudSpec):
         model["context_length"] = spec.context_length
+    if isinstance(spec, CloudSpec):
+        model["cloud"] = True
     return model
 
 
@@ -33,6 +35,9 @@ async def ui_config(
         # этап 7: null — разметка спикеров не настроена, UI её не предлагает
         "default_diarization": registry.default_diarization,
         # только реальные модели: алиасы нужны клиентам с захардкоженными именами
-        "models": [_model(s) for s in registry.specs()],
+        # облачные — последними: UI по умолчанию берёт первую чат-модель, платной она быть не должна
+        "models": [
+            _model(s) for s in sorted(registry.specs(), key=lambda s: isinstance(s, CloudSpec))
+        ],
         "languages": [{"code": code, "name": name} for code, name in LANGUAGES.items()],
     }

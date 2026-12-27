@@ -19,6 +19,7 @@ from openai.types.chat import ChatCompletionMessageParam
 from ai_gateway.app import create_app
 from ai_gateway.config import Settings
 from tests.fakes import (
+    InMemoryCloudModelStore,
     InMemoryConversationStore,
     InMemoryDocumentStore,
     InMemoryModelStore,
@@ -72,6 +73,7 @@ async def app(settings: Settings) -> AsyncIterator[FastAPI]:
         conversations=InMemoryConversationStore(),
         documents=InMemoryDocumentStore(),
         models_store=InMemoryModelStore(),
+        cloud_store=InMemoryCloudModelStore(),
     )
     async with application.router.lifespan_context(application):
         yield application

@@ -28,7 +28,9 @@ from tests.fakes import (
     FakeHub,
     FakeOllama,
     FakeOllamaServer,
+    FakeOpenRouter,
     FakeTranscriptionBackend,
+    InMemoryCloudModelStore,
     InMemoryConversationStore,
     InMemoryDocumentStore,
     InMemoryModelStore,
@@ -74,6 +76,7 @@ class GatewayClient(httpx.AsyncClient):
     models: InMemoryModelStore
     server: FakeOllamaServer
     hub: FakeHub
+    cloud: FakeOpenRouter
     app: FastAPI
 
 
@@ -131,6 +134,7 @@ async def make_client(tmp_path: Path) -> AsyncIterator[MakeClient]:
         store.conversations = conversations
         documents.conversations = conversations
         models, server, hub = InMemoryModelStore(), FakeOllamaServer(), FakeHub()
+        router = FakeOpenRouter()
         app = create_app(
             settings,
             registry=registry,
@@ -140,6 +144,8 @@ async def make_client(tmp_path: Path) -> AsyncIterator[MakeClient]:
             conversations=conversations,
             documents=documents,
             models_store=models,
+            cloud_store=InMemoryCloudModelStore(),
+            cloud_client=router.client,
             hub=ModelHub(transport=hub.transport),
             ollama_admin=OllamaAdmin(
                 "http://ollama", transport=server.transport, sleep=lambda _s: asyncio.sleep(0)
@@ -156,6 +162,7 @@ async def make_client(tmp_path: Path) -> AsyncIterator[MakeClient]:
         client.conversations = conversations
         client.documents = documents
         client.models, client.server, client.hub = models, server, hub
+        client.cloud = router
         client.app = app
         clients.append(client)
         return client
@@ -207,5 +214,6 @@ async def pg_engine(postgres_url: str) -> AsyncIterator[AsyncEngine]:
     engine = create_engine(postgres_url)
     yield engine
     async with engine.begin() as connection:
-        await connection.execute(text("TRUNCATE transcriptions, conversations, documents CASCADE"))
+        tables = "transcriptions, conversations, documents, installed_models, cloud_models"
+        await connection.execute(text(f"TRUNCATE {tables} CASCADE"))
     await engine.dispose()

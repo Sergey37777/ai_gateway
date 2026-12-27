@@ -7,6 +7,8 @@ export interface UiModel {
   kind: ModelKind;
   /** Окно контекста чат-модели в токенах (этап 9). */
   context_length?: number;
+  /** Облачная модель (этап 13): запрос уходит в интернет и может стоить денег. */
+  cloud?: boolean;
 }
 
 export interface UiLanguage {

@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { UiModel } from "../api/types";
+import { modelLabel } from "../cloud/label";
 import { CopyButton } from "../components/CopyButton";
 import { formatTokens } from "../models/fit";
 import { AGENT_CONTEXT, agentModel, opencodeConfig } from "./opencode";
@@ -38,7 +39,7 @@ export function ConfigBlock({ models, authRequired }: Props) {
           >
             {models.map((m) => (
               <option key={m.id} value={m.id}>
-                {m.id}
+                {modelLabel(m.id, m.cloud === true)}
               </option>
             ))}
           </select>
@@ -48,6 +49,12 @@ export function ConfigBlock({ models, authRequired }: Props) {
       {context < AGENT_CONTEXT && (
         <p className="install-bad">
           {`Окно этой модели — ${formatTokens(context)}, а агенту нужно от ${formatTokens(AGENT_CONTEXT)}. Вернитесь к шагу 1.`}
+        </p>
+      )}
+      {model.cloud === true && (
+        <p className="install-bad">
+          Это облачная модель: код из запросов уходит в интернет, а длинная задача агента может
+          стоить несколько долларов. Предел трат — на вкладке «Модели».
         </p>
       )}
       <pre className="connect-code connect-config">{config}</pre>

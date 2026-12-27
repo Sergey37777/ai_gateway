@@ -6,6 +6,7 @@ from ai_gateway.app import create_app
 from ai_gateway.config import Settings
 from ai_gateway.lifecycle import ModelStatus
 from tests.fakes import (
+    InMemoryCloudModelStore,
     InMemoryConversationStore,
     InMemoryDocumentStore,
     InMemoryModelStore,
@@ -162,6 +163,7 @@ async def test_lifespan_builds_from_settings(tmp_path):
         conversations=InMemoryConversationStore(),
         documents=InMemoryDocumentStore(),
         models_store=InMemoryModelStore(),
+        cloud_store=InMemoryCloudModelStore(),
     )
     async with app.router.lifespan_context(app):
         assert (tmp_path / "data" / "uploads").is_dir()
@@ -191,6 +193,7 @@ async def test_lifespan_keeps_injected_chat_backend(tmp_path):
         conversations=InMemoryConversationStore(),
         documents=InMemoryDocumentStore(),
         models_store=InMemoryModelStore(),
+        cloud_store=InMemoryCloudModelStore(),
     )
     async with app.router.lifespan_context(app):
         assert app.state.chat_backend is injected

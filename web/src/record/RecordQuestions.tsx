@@ -4,6 +4,7 @@ import * as conversationsApi from "../api/conversations";
 import { isAbortError, userMessage } from "../api/errors";
 import type { ConversationItem, Transcription, UiModel } from "../api/types";
 import { questionSettings } from "../chat/questionSettings";
+import { modelLabel, useIsCloud } from "../cloud/label";
 import { ErrorBanner } from "../components/ErrorBanner";
 import { formatDate } from "../history/format";
 import { contextBudget, DEFAULT_WINDOW, transcriptLines } from "./context";
@@ -39,8 +40,9 @@ const contexts = new Map<string, string>();
 /** «Спросить о записи»: конспект, решения и задачи, свои вопросы и список прежних (этап 9). */
 export function RecordQuestions({ record, result, models, onSeek, deps }: Props) {
   const [api] = useState<RecordDeps>(() => ({ streamChat, ...conversationsApi, ...deps }));
+  const isCloud = useIsCloud();
   const names = models.map((m) => m.id);
-  const [settings, setSettings] = useState(() => questionSettings(names));
+  const [settings, setSettings] = useState(() => questionSettings(names, isCloud));
   const [mode, setMode] = useState<Mode>({ kind: "list" });
   const [draft, setDraft] = useState("");
   const [items, setItems] = useState<ConversationItem[]>([]);
@@ -147,7 +149,7 @@ export function RecordQuestions({ record, result, models, onSeek, deps }: Props)
           >
             {names.map((name) => (
               <option key={name} value={name}>
-                {name}
+                {modelLabel(name, isCloud(name))}
               </option>
             ))}
           </select>

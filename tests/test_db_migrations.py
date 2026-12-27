@@ -361,3 +361,11 @@ async def test_0008_installed_models_and_downgrade(pg_engine, postgres_url):
     assert "installed_models" not in await _tables(pg_engine)
     await asyncio.to_thread(migrate, postgres_url)
     assert "installed_models" in await _tables(pg_engine)
+
+
+async def test_0009_cloud_models_and_downgrade(pg_engine, postgres_url):
+    assert "cloud_models" in await _tables(pg_engine)
+    await asyncio.to_thread(downgrade, postgres_url, "0008")
+    assert "cloud_models" not in await _tables(pg_engine)
+    await asyncio.to_thread(migrate, postgres_url)
+    assert "cloud_models" in await _tables(pg_engine)

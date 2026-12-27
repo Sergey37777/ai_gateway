@@ -24,6 +24,8 @@ class Settings(BaseSettings):
     sweep_interval: float = 30.0
     ollama_url: str = "http://localhost:11434"
     ollama_read_timeout: float = 300.0
+    # облачные модели (этап 13); обычно ключ вводят в UI, переменная главнее
+    openrouter_api_key: str | None = None
     web_dir: Path = Path("web/dist")
     # PostgreSQL: история распознаваний и очередь задач (dev-контейнер — compose.dev.yaml)
     database_url: str = "postgresql+psycopg://aigw:aigw@localhost:55432/aigw"

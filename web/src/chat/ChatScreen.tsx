@@ -2,6 +2,7 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { streamChat as defaultStreamChat } from "../api/chat";
 import * as conversationsApi from "../api/conversations";
 import { ApiError, userMessage } from "../api/errors";
+import { modelLabel } from "../cloud/label";
 import type { ApiChatSettings, Conversation, ConversationItem } from "../api/types";
 import { ErrorBanner } from "../components/ErrorBanner";
 import { conversationHash } from "../route";
@@ -343,7 +344,7 @@ export function ChatScreen({ config, onDirtyChange, conversationId, visible, dep
               >
                 {models.map((m) => (
                   <option key={m.id} value={m.id}>
-                    {m.id}
+                    {modelLabel(m.id, m.cloud === true)}
                   </option>
                 ))}
               </select>
