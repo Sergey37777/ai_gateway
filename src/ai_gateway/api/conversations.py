@@ -26,6 +26,7 @@ from ai_gateway.conversations import (
     ListItem,
     ListQuery,
     Message,
+    SearchLink,
     TranscriptionLink,
     Usage,
     UserMessage,
@@ -33,6 +34,7 @@ from ai_gateway.conversations import (
 )
 from ai_gateway.db.session import decode_position, encode_position
 from ai_gateway.errors import GatewayError, conversation_not_found
+from ai_gateway.search.store import SourceKind
 
 router = APIRouter()
 
@@ -118,6 +120,41 @@ class TranscriptionIn(_Strict):
     context: str
 
 
+Seconds = Annotated[float, Field(ge=0, allow_inf_nan=False)]
+
+
+class SourceIn(_Strict):
+    """Находка `/api/search`, на которую опирается ответ."""
+
+    kind: SourceKind
+    id: uuid.UUID
+    title: Text
+    caption: Text
+    created_at: Text
+    text: Annotated[Text, Field(max_length=MAX_QUOTE)]
+    # NaN разборщик JSON пропускает, а JSONB не хранит
+    score: Annotated[float, Field(allow_inf_nan=False)]
+    start: Seconds | None
+    end: Seconds | None
+    speakers: list[Text]
+    char_start: int | None
+    char_end: int | None
+    message: int | None
+
+
+class SearchIn(_Strict):
+    """Ответ по архиву (этап 11): контекст для модели и найденные фрагменты."""
+
+    context: str
+    sources: Annotated[list[SourceIn], Field(min_length=1, max_length=50)]
+
+    def to_link(self) -> SearchLink:
+        return SearchLink(
+            context=_bounded(self.context, MAX_CONTEXT, "context"),
+            sources=tuple(s.model_dump(mode="json") for s in self.sources),
+        )
+
+
 class ImportedIn(_Strict):
     """Импортированный диалог (этап 6.3): источник, исходный id и исходные даты."""
 
@@ -142,6 +179,7 @@ class CreateIn(_Strict):
     messages: list[MessageIn]
     document: DocumentIn | None = None
     transcription: TranscriptionIn | None = None
+    search: SearchIn | None = None
     imported: ImportedIn | None = None
 
 
@@ -260,8 +298,12 @@ def meta_json(meta: ConversationMeta) -> dict[str, object]:
 
 
 def conversation_json(conversation: Conversation) -> dict[str, object]:
+    sources = conversation.meta.sources
     return {
         **meta_json(conversation.meta),
+        "sources": None
+        if sources is None
+        else [{**s, "deleted": uuid.UUID(str(s["id"])) in conversation.deleted} for s in sources],
         "messages": [message_json(m) for m in conversation.messages],
     }
 
@@ -307,11 +349,19 @@ async def create(body: CreateIn, store: Store) -> dict[str, object]:
             "Вопрос задаётся либо к документу, либо к записи",
             param="transcription",
         )
-    if (link is not None or asked is not None) and body.imported is not None:
+    linked = link is not None or asked is not None
+    if linked and body.search is not None:
         raise GatewayError(
             400,
             "invalid_request_error",
-            "Импортированный диалог не может быть вопросом к документу или записи",
+            "Ответ по архиву не привязывается к документу или записи",
+            param="search",
+        )
+    if (linked or body.search is not None) and body.imported is not None:
+        raise GatewayError(
+            400,
+            "invalid_request_error",
+            "Импортированный диалог не может быть вопросом к документу, записи или архиву",
             param="imported",
         )
     transcription = (
@@ -321,7 +371,13 @@ async def create(body: CreateIn, store: Store) -> dict[str, object]:
     )
     imported = None if body.imported is None else body.imported.to_origin()
     conversation = await store.create(
-        title, body.settings.to_settings(), messages, link, imported, transcription
+        title,
+        body.settings.to_settings(),
+        messages,
+        link,
+        imported,
+        transcription,
+        None if body.search is None else body.search.to_link(),
     )
     return conversation_json(conversation)
 
@@ -334,6 +390,7 @@ async def list_conversations(
     before: str | None = None,
     document: str | None = None,
     transcription: str | None = None,
+    search: bool = False,
 ) -> dict[str, object]:
     if document is not None and transcription is not None:
         raise GatewayError(
@@ -342,12 +399,20 @@ async def list_conversations(
             "Нужен только один из параметров: document или transcription",
             param="transcription",
         )
+    if search and (document is not None or transcription is not None):
+        raise GatewayError(
+            400,
+            "invalid_request_error",
+            "Параметр search не сочетается с document и transcription",
+            param="search",
+        )
     query = ListQuery(
         q=(q or "").strip() or None,
         limit=limit,
         before=decode_position(before) if before else None,
         document=_link_filter(document, "document"),
         transcription=_link_filter(transcription, "transcription"),
+        search=search,
     )
     page = await store.list(query)
     return {

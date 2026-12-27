@@ -18,6 +18,7 @@ from ai_gateway.conversations import (
     ImagePart,
     ImportOrigin,
     ListQuery,
+    SearchLink,
     SqlConversationStore,
     TranscriptionLink,
     Usage,
@@ -331,6 +332,33 @@ async def test_record_question_missing_record(recorded):
             "q", SETTINGS, [question()], transcription=TranscriptionLink(uuid.uuid4(), "к")
         )
     assert (caught.value.status_code, caught.value.code) == (404, "transcription_not_found")
+
+
+# --- ответы по архиву (этап 11) --------------------------------------------------------
+
+
+async def test_archive_answers(recorded):
+    conversations, records = recorded
+    tid = await transcribed(records, None)
+    chat = await conversations.create("Чат", SETTINGS, [question()])
+    sources: tuple[dict[str, object], ...] = tuple(
+        {"kind": kind, "id": str(sid), "text": "в марте"}
+        for kind, sid in (("transcription", tid), ("conversation", chat.meta.id))
+    )
+    link = SearchLink("[1] в марте", sources)
+    asked = await conversations.create("Когда", SETTINGS, [question()], search=link)
+    assert (asked.meta.sources, asked.meta.context) == (sources, "[1] в марте")
+    assert asked.deleted == frozenset()
+    assert await conversations.get(asked.meta.id) == asked
+
+    assert [i.meta.id for i in (await conversations.list(ListQuery())).items] == [chat.meta.id]
+    mine = await conversations.list(ListQuery(search=True))
+    assert [i.meta.id for i in mine.items] == [asked.meta.id]
+
+    assert await records.delete(tid) is not None
+    kept = await conversations.get(asked.meta.id)
+    assert kept is not None
+    assert (kept.meta.sources, kept.deleted) == (sources, frozenset({tid}))
 
 
 # --- импорт (этап 6.3) -----------------------------------------------------------------

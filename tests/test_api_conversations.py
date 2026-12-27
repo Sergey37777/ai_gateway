@@ -1,6 +1,7 @@
 """API диалогов чата `/api/conversations…` (фейковое хранилище)."""
 
 import asyncio
+import json
 import uuid
 from typing import Any  # JSON запросов и ответов в тестах
 
@@ -455,3 +456,88 @@ async def test_record_question_errors(make_client):
     for params in ({"transcription": "x"}, {"transcription": tid, "document": did}):
         r = await client.get(URL, params=params)
         assert (r.status_code, r.json()["error"]["param"]) == (400, "transcription")
+
+
+# --- ответы по архиву (этап 11) --------------------------------------------------------
+
+
+def source(kind: str, sid: str, **place: object) -> dict[str, object]:
+    empty = {"start": None, "end": None, "char_start": None, "char_end": None, "message": None}
+    return {
+        "kind": kind,
+        "id": sid,
+        "title": "План",
+        "caption": "План › Сроки",
+        "created_at": "2026-12-12T10:00:00+00:00",
+        "text": "В марте",
+        "score": 0.03,
+        "speakers": [],
+        **empty,
+        **place,
+    }
+
+
+async def test_archive_answer_create_list_and_deleted_source(make_client):
+    client = await make_client()
+    did = await make_document(client)
+    chat = await create(client)
+    sources = [
+        source("document", did, char_start=0, char_end=7),
+        source("conversation", chat["id"], message=1),
+    ]
+    asked = await create(
+        client, title="Когда запуск", search={"context": " [1] В марте ", "sources": sources}
+    )
+    assert asked["context"] == "[1] В марте"
+    assert asked["sources"] == [{**s, "deleted": False} for s in sources]
+    assert (asked["document_id"], asked["transcription_id"], asked["quote"]) == (None, None, None)
+    assert (await client.get(f"{URL}/{asked['id']}")).json() == asked
+    assert chat["sources"] is None
+
+    plain = (await client.get(URL)).json()["data"]
+    assert [i["id"] for i in plain] == [chat["id"]]
+    mine = (await client.get(URL, params={"search": "true"})).json()["data"]
+    assert [i["id"] for i in mine] == [asked["id"]]
+
+    # ответ переживает источник: цитата остаётся, ссылка — нет
+    assert (await client.delete(f"/api/documents/{did}")).status_code == 204
+    kept = (await client.get(f"{URL}/{asked['id']}")).json()
+    assert [(s["text"], s["deleted"]) for s in kept["sources"]] == [
+        ("В марте", True),
+        ("В марте", False),
+    ]
+
+
+async def test_archive_answer_errors(make_client):
+    client = await make_client()
+    did = await make_document(client)
+    tid = await make_record(client)
+    base = {"title": "q", "settings": SETTINGS, "messages": [user()]}
+    item = source("document", did)
+    link = {"context": "к", "sources": [item]}
+    for extra, param in (
+        ({"search": {**link, "context": " "}}, "context"),
+        ({"search": {**link, "sources": []}}, "sources"),
+        ({"search": {**link, "sources": [item] * 51}}, "sources"),
+        ({"search": {**link, "sources": [{**item, "kind": "audio"}]}}, "kind"),
+        ({"search": {**link, "sources": [{**item, "text": "a\x00"}]}}, "text"),
+        ({"search": {**link, "sources": [{**item, "start": -1}]}}, "start"),
+        ({"search": link, "document": {"id": did, "quote": "ц", "context": "к"}}, "search"),
+        ({"search": link, "transcription": {"id": tid, "context": "к"}}, "search"),
+        ({"search": link, "imported": IMPORTED}, "imported"),
+    ):
+        r = await client.post(URL, json={**base, **extra})
+        assert (r.status_code, r.json()["error"]["param"]) == (400, param), r.text
+    for params in ({"document": did}, {"transcription": tid}):
+        r = await client.get(URL, params={"search": "true", **params})
+        assert (r.status_code, r.json()["error"]["param"]) == (400, "search")
+
+
+async def test_archive_answer_nan_is_400(make_client):
+    """`NaN` — не JSON, но разборщик его принимает, а JSONB — нет."""
+    client = await make_client()
+    did = await make_document(client)
+    link = {"context": "к", "sources": [source("document", did) | {"score": float("nan")}]}
+    body = json.dumps({"title": "q", "settings": SETTINGS, "messages": [user()], "search": link})
+    r = await client.post(URL, content=body, headers={"Content-Type": "application/json"})
+    assert (r.status_code, r.json()["error"]["param"]) == (400, "score")

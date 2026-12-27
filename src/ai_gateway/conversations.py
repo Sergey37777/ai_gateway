@@ -12,7 +12,7 @@ from dataclasses import asdict, dataclass
 from datetime import datetime
 from typing import Literal, Protocol, cast, get_args
 
-from sqlalchemy import ColumnElement, delete, exists, func, literal, or_, select, tuple_
+from sqlalchemy import ColumnElement, delete, exists, func, literal, or_, select, tuple_, union_all
 from sqlalchemy import cast as cast_
 from sqlalchemy.dialects.postgresql import REGCONFIG
 from sqlalchemy.exc import IntegrityError
@@ -106,6 +106,17 @@ class TranscriptionLink:
 
 
 @dataclass(frozen=True, slots=True)
+class SearchLink:
+    """Ответ по архиву (этап 11): фрагменты, которые видела модель, и где они найдены.
+
+    Источник (`kind`, `id`, место и текст) хранится как есть: ответ переживает его удаление.
+    """
+
+    context: str
+    sources: tuple[dict[str, object], ...]
+
+
+@dataclass(frozen=True, slots=True)
 class ImportOrigin:
     """Откуда импортирован диалог (этап 6.3): пара `source + id` уникальна, даты — исходные."""
 
@@ -130,12 +141,16 @@ class ConversationMeta:
     context: str | None = None
     # вопрос к записи (этап 9); контекст — тоже в `context`
     transcription_id: uuid.UUID | None = None
+    # ответ по архиву (этап 11): найденные фрагменты; контекст — тоже в `context`
+    sources: tuple[dict[str, object], ...] | None = None
 
 
 @dataclass(frozen=True, slots=True)
 class Conversation:
     meta: ConversationMeta
     messages: tuple[Message, ...]
+    # источники ответа по архиву, которых больше нет
+    deleted: frozenset[uuid.UUID] = frozenset()
 
 
 @dataclass(frozen=True, slots=True)
@@ -144,9 +159,11 @@ class ListQuery:
     limit: int = DEFAULT_LIMIT
     # курсор: диалоги строго «старше» (`updated_at`, `id`)
     before: tuple[datetime, uuid.UUID] | None = None
-    # оба None — только обычные диалоги (вкладка «Чат»); id — вопросы этого документа или записи
+    # ничего не задано — только обычные диалоги (вкладка «Чат»); id — вопросы этого документа или
+    # записи; search — ответы по архиву
     document: uuid.UUID | None = None
     transcription: uuid.UUID | None = None
+    search: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -172,6 +189,7 @@ class ConversationStore(Protocol):
         document: DocumentLink | None = None,
         imported: ImportOrigin | None = None,
         transcription: TranscriptionLink | None = None,
+        search: SearchLink | None = None,
     ) -> Conversation:
         """Нет документа или записи из привязки — 404; повтор `imported` — 409."""
         ...
@@ -305,7 +323,30 @@ def _meta(row: ConversationRow, message_count: int) -> ConversationMeta:
         quote=row.quote,
         context=row.context,
         transcription_id=row.transcription_id,
+        sources=None if row.sources is None else tuple(row.sources),
     )
+
+
+async def _deleted(
+    session: AsyncSession, sources: Sequence[dict[str, object]]
+) -> frozenset[uuid.UUID]:
+    """Источники ответа, которых в базе больше нет."""
+    if not sources:
+        return frozenset()
+    ids = source_ids(sources)
+    found = await session.scalars(
+        union_all(
+            *(
+                select(row.id).where(row.id.in_(ids))
+                for row in (TranscriptionRow, DocumentRow, ConversationRow)
+            )
+        )
+    )
+    return ids - frozenset(found)
+
+
+def source_ids(sources: Sequence[dict[str, object]]) -> frozenset[uuid.UUID]:
+    return frozenset(uuid.UUID(str(source["id"])) for source in sources)
 
 
 # --- SQL -------------------------------------------------------------------------------
@@ -337,6 +378,7 @@ class SqlConversationStore:
         document: DocumentLink | None = None,
         imported: ImportOrigin | None = None,
         transcription: TranscriptionLink | None = None,
+        search: SearchLink | None = None,
     ) -> Conversation:
         cid = uuid.uuid4()
         context: str | None = None
@@ -362,6 +404,8 @@ class SqlConversationStore:
                 context = transcription.context
             elif document is not None:
                 context = document.context
+            elif search is not None:
+                context = search.context
             row = ConversationRow(
                 id=cid,
                 title=title,
@@ -371,6 +415,7 @@ class SqlConversationStore:
                 quote=None if document is None else document.quote,
                 context=context,
                 transcription_id=None if transcription is None else transcription.id,
+                sources=None if search is None else list(search.sources),
             )
             if imported is not None:
                 row.import_source = imported.source
@@ -388,7 +433,11 @@ class SqlConversationStore:
             session.add_all(_message_row(cid, i, m) for i, m in enumerate(messages))
             await session.flush()
             await session.refresh(row)
-            return Conversation(meta=_meta(row, len(messages)), messages=tuple(messages))
+            return Conversation(
+                meta=_meta(row, len(messages)),
+                messages=tuple(messages),
+                deleted=await _deleted(session, row.sources or []),
+            )
 
     async def get(self, cid: uuid.UUID) -> Conversation | None:
         async with self._session() as session:
@@ -401,7 +450,11 @@ class SqlConversationStore:
                 .order_by(ConversationMessageRow.position)
             )
             messages = tuple(_message(m) for m in rows)
-            return Conversation(meta=_meta(row, len(messages)), messages=messages)
+            return Conversation(
+                meta=_meta(row, len(messages)),
+                messages=messages,
+                deleted=await _deleted(session, row.sources or []),
+            )
 
     async def list(self, query: ListQuery) -> Page:
         limit = max(1, min(query.limit, MAX_LIMIT))
@@ -419,6 +472,9 @@ class SqlConversationStore:
             ConversationRow.transcription_id.is_(None)
             if query.transcription is None
             else ConversationRow.transcription_id == query.transcription,
+            ConversationRow.sources.is_not(None)
+            if query.search
+            else ConversationRow.sources.is_(None),
         )
         snippet: ColumnElement[str | None] = literal(None)
         if query.q:

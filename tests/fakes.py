@@ -34,8 +34,10 @@ from ai_gateway.conversations import (
     DocumentLink,
     ImportOrigin,
     Message,
+    SearchLink,
     TranscriptionLink,
     from_out_of_range,
+    source_ids,
 )
 from ai_gateway.conversations import ListItem as ConversationListItem
 from ai_gateway.conversations import ListQuery as ConversationListQuery
@@ -813,13 +815,14 @@ class InMemoryConversationStore:
         document: DocumentLink | None = None,
         imported: ImportOrigin | None = None,
         transcription: TranscriptionLink | None = None,
+        search: SearchLink | None = None,
     ) -> Conversation:
         self._check()
         if transcription is not None and (
             self.transcriptions is None or transcription.id not in self.transcriptions.records
         ):
             raise linked_transcription_not_found()
-        link = document or transcription
+        link = document or transcription or search
         if document is not None and (
             self.documents is None or document.id not in self.documents.documents
         ):
@@ -840,6 +843,7 @@ class InMemoryConversationStore:
             quote=None if document is None else document.quote,
             context=None if link is None else link.context,
             transcription_id=None if transcription is None else transcription.id,
+            sources=None if search is None else search.sources,
         )
         conversation = Conversation(meta=meta, messages=tuple(messages))
         self.conversations[meta.id] = conversation
@@ -849,7 +853,13 @@ class InMemoryConversationStore:
 
     async def get(self, cid: uuid.UUID) -> Conversation | None:
         self._check()
-        return self.conversations.get(cid)
+        conversation = self.conversations.get(cid)
+        if conversation is None or conversation.meta.sources is None:
+            return conversation
+        alive = {*self.conversations}
+        alive |= set() if self.documents is None else {*self.documents.documents}
+        alive |= set() if self.transcriptions is None else {*self.transcriptions.records}
+        return replace(conversation, deleted=source_ids(conversation.meta.sources) - alive)
 
     async def list(self, query: ConversationListQuery) -> ConversationPage:
         self._check()
@@ -861,7 +871,8 @@ class InMemoryConversationStore:
         items: list[ConversationListItem] = []
         for conversation in found:
             meta = conversation.meta
-            if (meta.document_id, meta.transcription_id) != (query.document, query.transcription):
+            linked = (meta.document_id, meta.transcription_id, meta.sources is not None)
+            if linked != (query.document, query.transcription, query.search):
                 continue
             if query.before is not None and (meta.updated_at, meta.id) >= query.before:
                 continue
