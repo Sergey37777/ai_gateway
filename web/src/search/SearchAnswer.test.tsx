@@ -216,7 +216,45 @@ test("ушли к поиску раньше, чем вопрос сохрани�
   expect(stream.call(0).signal.aborted).toBe(true);
   pending[0]?.();
   // вопрос сохранён и появился в списке, но экран — тот, что выбрал пользователь
+  await user.click(await screen.findByRole("button", { name: "Прежние вопросы" }));
   expect(await screen.findByRole("link", { name: /Когда запуск/ })).toBeInTheDocument();
   expect(window.location.hash).toBe("#search");
   expect(field()).toBeVisible();
+});
+
+const many = (count: number) =>
+  Array.from({ length: count }, (_, i) => ({
+    ...SAVED,
+    id: `a${String(i + 1)}`,
+    title: `Вопрос ${String(i + 1)}`,
+  }));
+const savedLinks = () => screen.queryAllByRole("link", { name: /^Вопрос \d/ });
+
+test("прежние вопросы: до поиска видны пять, остальные — по кнопке", async () => {
+  const { user } = setup({ saved: many(7) });
+  await waitFor(() => {
+    expect(savedLinks()).toHaveLength(5);
+  });
+  await user.click(screen.getByRole("button", { name: "Показать ещё" }));
+  expect(savedLinks()).toHaveLength(7);
+  expect(screen.queryByRole("button", { name: "Показать ещё" })).toBeNull();
+});
+
+test("прежние вопросы: при находках — одна строка над ними, раскрывается", async () => {
+  const { user } = setup({ saved: many(2) });
+  await waitFor(() => {
+    expect(savedLinks()).toHaveLength(2);
+  });
+  await user.type(field(), "Когда запуск{Enter}");
+  const found = await screen.findByRole("link", { name: /Планёрка/ });
+  expect(savedLinks()).toHaveLength(0);
+  const toggle = screen.getByRole("button", { name: "Прежние вопросы" });
+  expect(toggle).toHaveAttribute("aria-expanded", "false");
+  // листать до низа не нужно: строка стоит до первой находки
+  expect(toggle.compareDocumentPosition(found) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
+  await user.click(toggle);
+  expect(toggle).toHaveAttribute("aria-expanded", "true");
+  expect(savedLinks()).toHaveLength(2);
+  await user.click(toggle);
+  expect(savedLinks()).toHaveLength(0);
 });

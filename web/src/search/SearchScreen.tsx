@@ -258,6 +258,11 @@ export function SearchScreen({ visible, answerId = null, models = NO_MODELS, dep
       </div>
       {isCloud(settings.model) && <CloudNotice what="при вопросе модели найденные фрагменты" />}
       {status !== null && <IndexState status={status} />}
+      <SavedAnswers
+        list={api.listConversations}
+        reloadKey={answersKey}
+        compact={found !== null && found.data.length > 0}
+      />
 
       {error !== null && asked !== null && (
         <ErrorBanner
@@ -289,7 +294,6 @@ export function SearchScreen({ visible, answerId = null, models = NO_MODELS, dep
           </ul>
         )}
       </div>
-      <SavedAnswers list={api.listConversations} reloadKey={answersKey} />
     </div>
   );
 }

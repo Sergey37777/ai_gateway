@@ -1312,6 +1312,30 @@ button.speaker-name:hover:not(:disabled) {
   margin-bottom: 8px;
 }
 
+.search-toggle {
+  padding: 4px 0;
+  border: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+}
+
+.search-toggle:hover:not(:disabled) {
+  background: none;
+  color: var(--signal);
+}
+
+.search-toggle::before {
+  content: "▸";
+  display: inline-block;
+  width: 1.2em;
+  text-align: left;
+}
+
+.search-toggle[aria-expanded="true"]::before {
+  content: "▾";
+}
+
 .search-number {
   color: var(--signal);
 }
