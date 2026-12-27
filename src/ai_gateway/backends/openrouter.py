@@ -116,7 +116,8 @@ class OpenRouterClient(OpenAiProxy[CloudSpec]):
             return GatewayError(
                 429,
                 "rate_limited",
-                "Слишком много запросов к облачной модели",
+                "Облачная модель перегружена или исчерпан лимит запросов: повторите позже "
+                "или выберите другую",
                 headers=None if retry is None else {"Retry-After": retry},
             )
         if status in (400, 413, 422):

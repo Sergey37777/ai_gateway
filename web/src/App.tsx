@@ -80,11 +80,16 @@ export function App() {
     );
   }, []);
 
-  // набор чат-моделей изменился: обновить списки, не трогая открытые экраны при сбое
+  // набор чат-моделей мог измениться (в том числе в другом окне): обновить списки, не трогая
+  // открытые экраны при сбое и когда ничего не поменялось
   const refresh = useCallback(() => {
     fetchConfig().then(
       (config) => {
-        setConfigState({ status: "ready", config });
+        setConfigState((current) =>
+          current.status === "ready" && JSON.stringify(current.config) === JSON.stringify(config)
+            ? current
+            : { status: "ready", config },
+        );
       },
       () => {
         // прежняя конфигурация остаётся; модель появится после перезагрузки страницы
@@ -105,6 +110,20 @@ export function App() {
       window.removeEventListener("hashchange", onHash);
     };
   }, []);
+
+  const ready = configState.status === "ready";
+  useEffect(() => {
+    if (!ready) return undefined;
+    const onVisible = () => {
+      if (document.visibilityState === "visible") refresh();
+    };
+    window.addEventListener("hashchange", refresh);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      window.removeEventListener("hashchange", refresh);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [ready, refresh]);
 
   useEffect(
     () =>
