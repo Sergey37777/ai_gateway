@@ -68,8 +68,16 @@ EMBEDDINGS_PATH = "/v1/embeddings"
 JOBS_PATH = "/api/transcriptions"
 CONVERSATIONS_PATH = "/api/conversations"
 DOCUMENTS_PATH = "/api/documents"
+SEARCH_PATH = "/api/search"
 GUARDED_PATHS = frozenset(
-    {TRANSCRIPTIONS_PATH, CHAT_PATH, EMBEDDINGS_PATH, JOBS_PATH, CONVERSATIONS_PATH}
+    {
+        TRANSCRIPTIONS_PATH,
+        CHAT_PATH,
+        EMBEDDINGS_PATH,
+        JOBS_PATH,
+        CONVERSATIONS_PATH,
+        SEARCH_PATH,
+    }
 )
 # ключ API нужен OpenAI-совместимому API и собственному API шлюза
 PROTECTED_PREFIXES = ("/v1/", "/api/")
@@ -194,7 +202,7 @@ class UploadSizeGuardMiddleware:
         # JSON-тела (чат, диалоги, документы) — «запрос слишком большой», загрузки — «файл…»
         if path.startswith(DOCUMENTS_PATH):
             return chat.request_too_large(self.max_document_mb)
-        if path in (CHAT_PATH, EMBEDDINGS_PATH) or path.startswith(CONVERSATIONS_PATH):
+        if path in (CHAT_PATH, EMBEDDINGS_PATH, SEARCH_PATH) or path.startswith(CONVERSATIONS_PATH):
             return chat.request_too_large(self.max_upload_mb)
         return file_too_large(self.max_upload_mb)
 

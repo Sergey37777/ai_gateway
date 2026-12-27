@@ -225,3 +225,17 @@ async def test_status_without_database(rig):
     rig.search.available = False
     with pytest.raises(GatewayError):
         await rig.indexer.status()
+
+
+async def test_model_is_available_again_when_nothing_is_left(rig):
+    """Недосчитанный источник удалили, пока модель молчала: статус не застревает на «нет»."""
+    did = await rig.document()
+    rig.ollama.embed_error = httpx.ConnectError("нет")
+    await rig.drain()
+    assert rig.indexer.available is False
+    await rig.documents.delete(did)
+    assert await rig.indexer.step() is False
+    assert rig.indexer.available is False
+    rig.clock.advance(RETRY_MODEL.total_seconds())
+    assert await rig.indexer.step() is False
+    assert rig.indexer.available is True

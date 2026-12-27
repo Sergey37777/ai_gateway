@@ -87,6 +87,9 @@ class Indexer:
             limit=1,
         )
         if not found:
+            if spec is not None:
+                # считать нечего: прошлый сбой модели больше ничего не задерживает
+                self._paused_until = None
             return False
         await self._index(found[0], spec)
         return True

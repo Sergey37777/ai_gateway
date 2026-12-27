@@ -251,3 +251,9 @@ async def test_database_is_down(make_client):
     client.search.available = False
     r = await client.post("/api/search", json={"query": "а"})
     assert (r.status_code, r.json()["error"]["code"]) == (503, "database_unavailable")
+
+
+async def test_body_too_large_413(make_client):
+    client = await make_client(max_upload_mb=1)
+    r = await client.post("/api/search", json={"query": "а" * 2 * 1024 * 1024})
+    assert (r.status_code, r.json()["error"]["code"]) == (413, "request_too_large")

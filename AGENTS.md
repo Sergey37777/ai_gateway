@@ -9,7 +9,7 @@ This file provides guidance to Codex when working with code in this repository.
 (3.1), **этап 4** — фоновые задачи и история распознаваний в PostgreSQL, **этап 5** — диалоги
 чата в истории — и **этап 6** — документы (чтение, правка, вопросы к модели); **6.1** — правка
 документа моделью и загрузка архивов; **6.2** — загрузка PDF и DOCX (конвертация в Markdown); **6.3** — импорт диалогов из экспорта ChatGPT
-и Claude; **этап 7** — разметка спикеров; **этап 8** — подсказка для Whisper и правка расшифровки; **этап 9** — конспект и вопросы по записи; **этап 12** — браузер моделей под свою видеокарту (сделан раньше 10 и 11); **этап 10** — подключение OpenCode к локальным моделям; **этап 13** — облачные модели через OpenRouter. Спецификации —
+и Claude; **этап 7** — разметка спикеров; **этап 8** — подсказка для Whisper и правка расшифровки; **этап 9** — конспект и вопросы по записи; **этап 12** — браузер моделей под свою видеокарту (сделан раньше 10 и 11); **этап 10** — подключение OpenCode к локальным моделям; **этап 13** — облачные модели через OpenRouter; **этап 11** — поиск по смыслу и вопросы ко всему архиву. Спецификации —
 `docs/superpowers/specs/2026-11-04-ai-gateway-stage{1,2,3,4}-design.md`, `…-word-timestamps-design.md`,
 `2026-11-08-ai-gateway-stage5-design.md`, `2026-11-15-ai-gateway-stage6-documents-design.md`,
 `2026-11-17-ai-gateway-stage6.1-edits-archives-design.md`, `2026-11-17-ai-gateway-stage6.2-pdf-docx-design.md` и
@@ -17,7 +17,7 @@ This file provides guidance to Codex when working with code in this repository.
 (и прототип выбора движка `…-stage7-diarization-prototype-design.md`),
 `2026-12-26-ai-gateway-stage8-hint-edit-design.md`,
 `2026-12-26-ai-gateway-stage9-record-questions-design.md`,
-`2026-12-26-ai-gateway-stage12-model-browser-design.md`, `2026-12-27-ai-gateway-stage13-cloud-design.md`; они источник истины по API, форматам ответов, кодам ошибок и тестам.
+`2026-12-26-ai-gateway-stage12-model-browser-design.md`, `2026-12-27-ai-gateway-stage13-cloud-design.md`, `2026-12-27-ai-gateway-stage11-semantic-search-design.md`; они источник истины по API, форматам ответов, кодам ошибок и тестам.
 Если код расходится со спецификацией — сначала уточнить у пользователя, а не молча менять одно
 под другое.
 
@@ -188,6 +188,19 @@ npm run test:e2e             # Playwright: сборка + реальный шл�
   Поля, подменяющие модель или приватность, из запроса убираются. Облачная модель не выбирается сама, пока
   есть локальная (`questionSettings`, `agentModel`, порядок в `/ui/config`), и подписана «облако»
   (`web/src/cloud/label.ts`). UI — `web/src/cloud/`.
+- **Этап 11 — поиск по смыслу:** `EmbeddingSpec` в реестре (`backend: ollama-embedding`, ключ
+  `default_embedding`; нет ключа — только слова), `backends/ollama_embed.py` (нативный `/api/embed`:
+  `truncate: false` — иначе Ollama режет текст молча, `num_gpu: 0` — на процессоре), `/v1/embeddings`.
+  Пакет `search/`: `chunks.py` (фрагменты ~1000 знаков, смещения — UTF-16, как в JS), `utterances.py`
+  (порт `transcribe/speakers.ts`; общие примеры — `tests/fixtures/utterances.json`), `store.py`
+  (таблицы `search_sources`/`search_chunks`, отпечатки источников), `indexer.py` (фон, по одному
+  источнику; вызовов из мест записи нет — изменения находит сверка), `vectors.py` (матрица numpy в памяти,
+  векторы в `bytea`, без pgvector), `ranking.py` (RRF; вес слов 2 до двух слов в запросе, иначе 0,1 —
+  подобрано замером, равные веса портят вопросы), `service.py`. Менять правила деления — поднимать
+  `INDEX_VERSION`. Тексты вопросов и фрагментов в журнал не писать. Ответ по архиву — диалог с `sources` и
+  `context`; источник удалён — ответ остаётся (`deleted`). UI — `web/src/search/`; общий диалог под
+  вопросом (записи и архива) — `chat/AnswerThread.tsx`; место находки в адресе — `?t=`, `?at=`, `?m=`
+  (`route.ts`, `hitHash`).
 - **`errors.py`** — все ошибки отдаются в формате OpenAI `{"error": {message, type, param, code}}`
   через `GatewayError`; OOM/ошибка загрузки модели → 503 `model_unavailable` + `Retry-After`.
 - Конфигурация: env с префиксом `AIGW_` (`config.py`, pydantic-settings) + реестр моделей
