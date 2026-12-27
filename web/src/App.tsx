@@ -10,6 +10,7 @@ import { HistoryScreen } from "./history/HistoryScreen";
 import { RecordScreen } from "./history/RecordScreen";
 import { CloudNames } from "./cloud/label";
 import { conversationHash, documentHash, parseRoute, recordHash, type Tab } from "./route";
+import { SearchScreen } from "./search/SearchScreen";
 import { TranscribeScreen } from "./transcribe/TranscribeScreen";
 
 // документы — отдельный чанк: CodeMirror, KaTeX и плагины Markdown грузятся при первом открытии
@@ -33,6 +34,7 @@ const ConnectScreen = lazy(() =>
 const TABS: { id: Tab; label: string }[] = [
   { id: "transcribe", label: "Распознавание" },
   { id: "history", label: "История" },
+  { id: "search", label: "Поиск" },
   { id: "chat", label: "Чат" },
   { id: "documents", label: "Документы" },
   { id: "models", label: "Модели" },
@@ -67,6 +69,9 @@ export function App() {
   // документы монтируются при первом открытии вкладки и дальше живут (как чат)
   const [documentsMounted, setDocumentsMounted] = useState(tab === "documents");
   if (tab === "documents" && !documentsMounted) setDocumentsMounted(true);
+  // поиск тоже: «назад» из найденной записи возвращает к находкам
+  const [searchMounted, setSearchMounted] = useState(tab === "search");
+  if (tab === "search" && !searchMounted) setSearchMounted(true);
 
   const load = useCallback(() => {
     fetchConfig().then(
@@ -171,7 +176,15 @@ export function App() {
     const conversationId = id === "chat" ? chatId : null;
     const documentId = id === "documents" ? docRoute.id : null;
     const questionId = id === "documents" ? docRoute.question : null;
-    setRoute({ tab: id, recordId: null, conversationId, documentId, questionId });
+    setRoute({
+      tab: id,
+      recordId: null,
+      conversationId,
+      documentId,
+      questionId,
+      searchId: null,
+      at: null,
+    });
     if (conversationId !== null) window.location.hash = conversationHash(conversationId);
     else if (documentId !== null) window.location.hash = documentHash(documentId, questionId);
     else window.location.hash = id;
@@ -261,8 +274,9 @@ export function App() {
                   <HistoryScreen />
                 ) : (
                   <RecordScreen
-                    key={route.recordId}
+                    key={`${route.recordId}?${String(route.at)}`}
                     id={route.recordId}
+                    startAt={route.at}
                     localFile={recentFiles.get(route.recordId) ?? null}
                     diarization={configState.config.default_diarization !== null}
                     chatModels={configState.config.models.filter((m) => m.kind === "chat")}
@@ -274,6 +288,14 @@ export function App() {
             </section>
             <section
               role="tabpanel"
+              id="panel-search"
+              aria-labelledby="tab-search"
+              hidden={tab !== "search"}
+            >
+              {searchMounted && <SearchScreen visible={tab === "search"} />}
+            </section>
+            <section
+              role="tabpanel"
               id="panel-chat"
               aria-labelledby="tab-chat"
               hidden={tab !== "chat"}
@@ -282,6 +304,7 @@ export function App() {
                 config={configState.config}
                 onDirtyChange={onChatDirty}
                 conversationId={chatId}
+                messageAt={tab === "chat" ? route.at : null}
                 visible={tab === "chat"}
               />
             </section>
@@ -298,6 +321,7 @@ export function App() {
                     onDirtyChange={onDocumentsDirty}
                     documentId={docRoute.id}
                     questionId={docRoute.question}
+                    at={tab === "documents" ? route.at : null}
                     visible={tab === "documents"}
                   />
                 </Suspense>

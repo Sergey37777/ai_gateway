@@ -37,6 +37,8 @@ type Api = Pick<
 
 interface Props {
   id: string;
+  /** `?t=…` — открыть на этой секунде (переход из поиска). */
+  startAt?: number | null;
   /** Только что загруженный файл (с видеорядом) — играть его, а не Opus с сервера. */
   localFile: File | null;
   onDeleted: () => void;
@@ -63,6 +65,7 @@ function diarizing(job: TranscriptionJob): boolean {
 
 export function RecordScreen({
   id,
+  startAt = null,
   localFile,
   onDeleted,
   diarization = false,
@@ -269,6 +272,7 @@ export function RecordScreen({
       {done && loaded !== null ? (
         <TranscriptView
           result={loaded.result}
+          startAt={startAt}
           title={renaming ? "" : job.title}
           titleSlot={renaming ? title : undefined}
           media={loaded.media}

@@ -608,24 +608,6 @@
   right: 14px;
 }
 
-.doc-flash {
-  border-radius: 6px;
-  animation: doc-flash 1.6s ease-out;
-}
-
-@keyframes doc-flash {
-  0%,
-  30% {
-    background: var(--signal-soft);
-    box-shadow: 0 0 0 6px var(--signal-soft);
-  }
-
-  100% {
-    background: transparent;
-    box-shadow: 0 0 0 6px transparent;
-  }
-}
-
 /* панель вопросов */
 
 .doc-questions {

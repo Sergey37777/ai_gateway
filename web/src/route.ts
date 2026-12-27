@@ -1,6 +1,8 @@
 /** Маршрут UI в хэше адреса: вкладка, открытая запись истории, диалог чата, документ. */
 
-export type Tab = "transcribe" | "history" | "chat" | "documents" | "models" | "connect";
+import type { SearchHit } from "./api/types";
+
+export type Tab = "transcribe" | "history" | "search" | "chat" | "documents" | "models" | "connect";
 
 export interface Route {
   tab: Tab;
@@ -12,42 +14,58 @@ export interface Route {
   documentId: string | null;
   /** `#documents/<id>/<questionId>` — открытый вопрос к документу. */
   questionId: string | null;
+  /** `#search/<id>` — сохранённый ответ по архиву. */
+  searchId: string | null;
+  /** Место из поиска: секунды записи (`?t=`), смещение (`?at=`) или номер сообщения (`?m=`). */
+  at: number | null;
 }
 
-const EMPTY = { recordId: null, conversationId: null, documentId: null, questionId: null };
-
-/** Id после префикса `#<tab>/`; пусто — `null`. */
-function suffix(hash: string, prefix: string): string | null {
-  if (!hash.startsWith(prefix)) return null;
-  const id = decodeURIComponent(hash.slice(prefix.length));
-  return id === "" ? null : id;
-}
+const EMPTY = {
+  recordId: null,
+  conversationId: null,
+  documentId: null,
+  questionId: null,
+  searchId: null,
+  at: null,
+};
 
 function part(value: string | undefined): string | null {
   if (value === undefined || value === "") return null;
   return decodeURIComponent(value);
 }
 
+/** Неотрицательное число из параметра адреса; мусор — `null`. */
+function place(query: string | undefined, name: string, whole = true): number | null {
+  const value = new URLSearchParams(query).get(name) ?? "";
+  return (whole ? /^\d+$/ : /^\d+(\.\d+)?$/).test(value) ? Number(value) : null;
+}
+
 export function parseRoute(hash: string): Route {
-  if (hash === "#chat" || hash.startsWith("#chat/")) {
-    return { ...EMPTY, tab: "chat", conversationId: suffix(hash, "#chat/") };
+  const [path = "", query] = hash.split("?");
+  const [tab, first, second] = path.split("/");
+  const id = part(first);
+  switch (tab) {
+    case "#chat":
+      return { ...EMPTY, tab: "chat", conversationId: id, at: place(query, "m") };
+    case "#history":
+      return { ...EMPTY, tab: "history", recordId: id, at: place(query, "t", false) };
+    case "#documents":
+      return {
+        ...EMPTY,
+        tab: "documents",
+        documentId: id,
+        questionId: id === null ? null : part(second),
+        at: place(query, "at"),
+      };
+    case "#search":
+      return { ...EMPTY, tab: "search", searchId: id };
+    case "#models":
+      return { ...EMPTY, tab: "models" };
+    case "#connect":
+      return { ...EMPTY, tab: "connect" };
+    default:
+      return { ...EMPTY, tab: "transcribe" };
   }
-  if (hash === "#history" || hash.startsWith("#history/")) {
-    return { ...EMPTY, tab: "history", recordId: suffix(hash, "#history/") };
-  }
-  if (hash === "#documents" || hash.startsWith("#documents/")) {
-    const [documentId, questionId] = hash.slice("#documents/".length).split("/");
-    const doc = hash === "#documents" ? null : part(documentId);
-    return {
-      ...EMPTY,
-      tab: "documents",
-      documentId: doc,
-      questionId: doc === null ? null : part(questionId),
-    };
-  }
-  if (hash === "#models") return { ...EMPTY, tab: "models" };
-  if (hash === "#connect") return { ...EMPTY, tab: "connect" };
-  return { ...EMPTY, tab: "transcribe" };
 }
 
 export function recordHash(id: string): string {
@@ -61,4 +79,20 @@ export function conversationHash(id: string): string {
 export function documentHash(id: string, questionId: string | null = null): string {
   const base = `#documents/${encodeURIComponent(id)}`;
   return questionId === null ? base : `${base}/${encodeURIComponent(questionId)}`;
+}
+
+export function searchHash(id: string): string {
+  return `#search/${encodeURIComponent(id)}`;
+}
+
+/** Место находки: минута записи, раздел документа, сообщение диалога. */
+export function hitHash(
+  hit: Pick<SearchHit, "kind" | "id" | "start" | "char_start" | "message">,
+): string {
+  const [base, name, at] = {
+    transcription: [recordHash(hit.id), "t", hit.start] as const,
+    document: [documentHash(hit.id), "at", hit.char_start] as const,
+    conversation: [conversationHash(hit.id), "m", hit.message] as const,
+  }[hit.kind];
+  return at === null ? base : `${base}?${name}=${String(at)}`;
 }

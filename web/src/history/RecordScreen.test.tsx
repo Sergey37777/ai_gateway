@@ -401,3 +401,44 @@ test("запись открыта во время первой разметки 
   expect(await screen.findByRole("region", { name: "Спикеры" })).toBeInTheDocument();
   expect(getResult).toHaveBeenCalledTimes(2);
 });
+
+const TWO_LINES: Transcription = {
+  ...RESULT,
+  text: "Привет Выкатываемся",
+  duration: 20,
+  segments: [
+    { id: 0, start: 0, end: 10, text: " Привет" },
+    { id: 1, start: 12, end: 20, text: " Выкатываемся" },
+  ],
+  words: [],
+};
+
+test.each([
+  ["с аудио", true, 12],
+  ["без аудио", false, 12],
+  ["время в паузе — следующая строка", true, 11],
+])("переход из поиска (%s): строка подсвечена, запись не играет", async (_name, audio, at) => {
+  const scroll = vi.fn<(this: Element) => void>();
+  const play = vi.fn<() => Promise<void>>(() => Promise.resolve());
+  vi.spyOn(HTMLMediaElement.prototype, "play").mockImplementation(play);
+  Element.prototype.scrollIntoView = scroll;
+  const d = deps({
+    getTranscription: vi.fn<JobFn>(() => Promise.resolve(job({ has_audio: audio }))),
+    getResult: vi.fn<(id: string) => Promise<Transcription>>(() => Promise.resolve(TWO_LINES)),
+  });
+  render(
+    <RecordScreen
+      id="job-1"
+      localFile={null}
+      startAt={at}
+      onDeleted={vi.fn<() => void>()}
+      deps={d}
+    />,
+  );
+  await screen.findByText("Выкатываемся");
+  const active = document.querySelector(".segment-active");
+  expect(active).toHaveTextContent("Выкатываемся");
+  expect(scroll.mock.contexts).toEqual([active]);
+  expect(document.querySelector("audio")?.currentTime).toBe(audio ? at : undefined);
+  expect(play).not.toHaveBeenCalled();
+});

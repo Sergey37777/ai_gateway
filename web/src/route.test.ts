@@ -1,8 +1,16 @@
 import { expect, test } from "vitest";
-import { conversationHash, documentHash, parseRoute, recordHash } from "./route";
+import { conversationHash, documentHash, hitHash, parseRoute, recordHash } from "./route";
+
+const none = {
+  recordId: null,
+  conversationId: null,
+  documentId: null,
+  questionId: null,
+  searchId: null,
+  at: null,
+};
 
 test("parseRoute: вкладки и запись истории", () => {
-  const none = { recordId: null, conversationId: null, documentId: null, questionId: null };
   expect(parseRoute("")).toEqual({ tab: "transcribe", ...none });
   expect(parseRoute("#transcribe")).toEqual({ tab: "transcribe", ...none });
   expect(parseRoute("#chat")).toEqual({ tab: "chat", ...none });
@@ -15,7 +23,6 @@ test("parseRoute: вкладки и запись истории", () => {
 });
 
 test("parseRoute: диалог чата", () => {
-  const none = { recordId: null, conversationId: null, documentId: null, questionId: null };
   expect(parseRoute("#chat/0b7e-1")).toEqual({ ...none, tab: "chat", conversationId: "0b7e-1" });
   expect(parseRoute("#chat/a%20b")).toEqual({ ...none, tab: "chat", conversationId: "a b" });
   expect(parseRoute("#chat/")).toEqual({ ...none, tab: "chat" });
@@ -27,7 +34,6 @@ test("recordHash и conversationHash", () => {
 });
 
 test("parseRoute: документ и вопрос к нему", () => {
-  const none = { recordId: null, conversationId: null, documentId: null, questionId: null };
   expect(parseRoute("#documents")).toEqual({ ...none, tab: "documents" });
   expect(parseRoute("#documents/")).toEqual({ ...none, tab: "documents" });
   expect(parseRoute("#documents/d%201")).toEqual({ ...none, tab: "documents", documentId: "d 1" });
@@ -44,4 +50,56 @@ test("documentHash", () => {
   expect(documentHash("d 1")).toBe("#documents/d%201");
   expect(documentHash("d1", null)).toBe("#documents/d1");
   expect(documentHash("d1", "q 1")).toBe("#documents/d1/q%201");
+});
+
+test("parseRoute: место внутри записи, документа и диалога", () => {
+  expect(parseRoute("#history/r1?t=754.2")).toEqual({
+    ...none,
+    tab: "history",
+    recordId: "r1",
+    at: 754.2,
+  });
+  expect(parseRoute("#documents/d1?at=1200")).toEqual({
+    ...none,
+    tab: "documents",
+    documentId: "d1",
+    at: 1200,
+  });
+  expect(parseRoute("#chat/c1?m=3")).toEqual({
+    ...none,
+    tab: "chat",
+    conversationId: "c1",
+    at: 3,
+  });
+});
+
+test.each(["#history/r1?t=", "#history/r1?t=abc", "#history/r1?t=-5", "#history/r1?m=5"])(
+  "parseRoute: %s — запись без места",
+  (hash) => {
+    expect(parseRoute(hash)).toEqual({ ...none, tab: "history", recordId: "r1" });
+  },
+);
+
+test("parseRoute: смещение и номер сообщения — только целые", () => {
+  expect(parseRoute("#documents/d1?at=1.5").at).toBeNull();
+  expect(parseRoute("#chat/c1?m=1.5").at).toBeNull();
+});
+
+test("parseRoute: поиск и сохранённый ответ", () => {
+  expect(parseRoute("#search")).toEqual({ ...none, tab: "search" });
+  expect(parseRoute("#search/")).toEqual({ ...none, tab: "search" });
+  expect(parseRoute("#search/a%201")).toEqual({ ...none, tab: "search", searchId: "a 1" });
+});
+
+test("hitHash ведёт туда, что разбирает parseRoute", () => {
+  const nowhere = { start: null, char_start: null, message: null };
+  const hashes = [
+    hitHash({ ...nowhere, kind: "transcription", id: "r?1", start: 754.2 }),
+    hitHash({ ...nowhere, kind: "document", id: "d1", char_start: 0 }),
+    hitHash({ ...nowhere, kind: "conversation", id: "c1", message: 3 }),
+  ];
+  expect(hashes).toEqual(["#history/r%3F1?t=754.2", "#documents/d1?at=0", "#chat/c1?m=3"]);
+  expect(hashes.map((hash) => parseRoute(hash).at)).toEqual([754.2, 0, 3]);
+  expect(parseRoute(hashes[0] ?? "").recordId).toBe("r?1");
+  expect(hitHash({ ...nowhere, kind: "transcription", id: "r1" })).toBe("#history/r1");
 });

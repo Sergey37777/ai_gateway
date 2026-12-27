@@ -254,3 +254,51 @@ export interface TextWriteResult {
   updated_at: string;
   chars: number;
 }
+
+/** Где найдено (этап 11). */
+export type SearchKind = "transcription" | "document" | "conversation";
+
+/** Найденный фрагмент; заполнено место того вида, к которому относится источник. */
+export interface SearchHit {
+  kind: SearchKind;
+  id: string;
+  title: string;
+  /** Название, а за ним путь заголовков документа или вопрос, на который отвечает сообщение. */
+  caption: string;
+  created_at: string;
+  text: string;
+  score: number;
+  /** Секунды записи. */
+  start: number | null;
+  end: number | null;
+  speakers: string[];
+  /** Смещения в тексте документа. */
+  char_start: number | null;
+  char_end: number | null;
+  /** Позиция сообщения в диалоге. */
+  message: number | null;
+}
+
+/** `words` — модель поиска не участвовала: искали только по словам. */
+export interface SearchResult {
+  mode: "hybrid" | "words";
+  data: SearchHit[];
+}
+
+export interface SearchFailure {
+  kind: SearchKind;
+  id: string;
+  title: string;
+  message: string;
+}
+
+export interface SearchStatus {
+  /** Модель поиска настроена. */
+  enabled: boolean;
+  /** Модель отвечает: скачана и Ollama запущена. */
+  available: boolean;
+  model: string | null;
+  total: number;
+  indexed: number;
+  failed: SearchFailure[];
+}

@@ -5,6 +5,7 @@ import { ApiError, userMessage } from "../api/errors";
 import { modelLabel } from "../cloud/label";
 import type { ApiChatSettings, Conversation, ConversationItem } from "../api/types";
 import { ErrorBanner } from "../components/ErrorBanner";
+import { reveal } from "../components/reveal";
 import { conversationHash } from "../route";
 import type { ScreenProps } from "../screen";
 import { ChatSettings } from "./ChatSettings";
@@ -33,6 +34,8 @@ interface Deps {
 interface Props extends ScreenProps {
   /** `#chat/<id>` — сохранённый диалог; `null` — новый. */
   conversationId: string | null;
+  /** `?m=…` — показать это сообщение (переход из поиска). */
+  messageAt?: number | null;
   /** Вкладка показана: при показе список диалогов перечитывается. */
   visible: boolean;
   /** Подмена API в тестах. */
@@ -49,7 +52,14 @@ function hashFor(id: string | null): string {
   return id === null ? "#chat" : conversationHash(id);
 }
 
-export function ChatScreen({ config, onDirtyChange, conversationId, visible, deps }: Props) {
+export function ChatScreen({
+  config,
+  onDirtyChange,
+  conversationId,
+  messageAt = null,
+  visible,
+  deps,
+}: Props) {
   const api = { ...conversationsApi, streamChat: defaultStreamChat, ...deps };
   const models = config.models.filter((m) => m.kind === "chat");
   const firstModel = models[0]?.id ?? "";
@@ -239,6 +249,15 @@ export function ChatScreen({ config, onDirtyChange, conversationId, visible, dep
     };
   }, [conversationId]);
 
+  // сообщение из поиска: диалог загружен и показан именно тот
+  const chatRef = useRef<HTMLDivElement>(null);
+  const shown = loading.kind === "ready" && state.messages.length > 0;
+  useEffect(() => {
+    if (messageAt === null || !shown || openIdRef.current !== conversationId) return;
+    const message = chatRef.current?.querySelectorAll(".message")[messageAt];
+    if (message !== undefined) reveal(message);
+  }, [conversationId, messageAt, shown]);
+
   /** Перечитать открытый диалог (после 409 или ошибки загрузки); несохранённое теряется. */
   const reload = () => {
     const id = loading.kind === "error" ? conversationId : openIdRef.current;
@@ -319,7 +338,7 @@ export function ChatScreen({ config, onDirtyChange, conversationId, visible, dep
         />
       </aside>
 
-      <div className="chat">
+      <div className="chat" ref={chatRef}>
         <div className="toolbar chat-toolbar">
           <div className="row">
             <button

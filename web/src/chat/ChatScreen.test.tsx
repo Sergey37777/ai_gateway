@@ -187,18 +187,19 @@ function setup(options: { conversationId?: string | null; conversations?: Conver
   const conversations = fakeConversations(options.conversations);
   const onDirtyChange = vi.fn<(dirty: boolean) => void>();
   const user = userEvent.setup();
-  const props = (conversationId: string | null) => (
+  const props = (conversationId: string | null, messageAt: number | null = null) => (
     <ChatScreen
       config={CONFIG}
       onDirtyChange={onDirtyChange}
       conversationId={conversationId}
+      messageAt={messageAt}
       visible
       deps={{ streamChat: fake.streamChat, ...conversations.api }}
     />
   );
   const view = render(props(options.conversationId ?? null));
-  const navigate = (conversationId: string | null) => {
-    view.rerender(props(conversationId));
+  const navigate = (conversationId: string | null, messageAt: number | null = null) => {
+    view.rerender(props(conversationId, messageAt));
   };
   return { ...fake, ...conversations, user, onDirtyChange, navigate };
 }
@@ -640,4 +641,20 @@ test("импорт: отказ в подтверждении ничего не �
   expect(
     await screen.findByText("other.json: Не похоже на экспорт ChatGPT или Claude"),
   ).toBeInTheDocument();
+});
+
+test("переход из поиска показывает найденное сообщение", async () => {
+  const scroll = vi.fn<(this: Element) => void>();
+  Element.prototype.scrollIntoView = scroll;
+  const { navigate } = setup({ conversations: [stored("c1")] });
+  navigate("c1", 1);
+  const answer = (await screen.findByText("Старый ответ")).closest(".message");
+  await waitFor(() => {
+    expect(answer).toHaveClass("reveal");
+  });
+  expect(scroll.mock.contexts).toEqual([answer]);
+  // то же место ещё раз, теперь из уже открытого диалога
+  navigate("c1", null);
+  navigate("c1", 1);
+  expect(scroll.mock.contexts).toEqual([answer, answer]);
 });

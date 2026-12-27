@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { App } from "./App";
 import { clearApiKey, getApiKey, notifyUnauthorized } from "./api/apiKey";
 import type { UiConfig } from "./api/types";
+import { hit } from "./search/fixtures";
 
 const CONFIG: UiConfig = {
   max_upload_mb: 200,
@@ -203,4 +204,30 @@ test("переход на другую вкладку и обратно не з�
   expect(window.location.hash).toBe("#chat/c1");
   expect(screen.getByRole("heading", { name: "Сохранённый диалог" })).toBeInTheDocument();
   expect(screen.getByText("Вопрос из истории")).toBeInTheDocument();
+});
+
+test("из находки «назад» — к тем же находкам", async () => {
+  window.location.hash = "#search";
+  stubRoutes({
+    "/ui/config": CONFIG,
+    "/api/transcriptions": { data: [], next: null },
+    "/api/search/status": {
+      enabled: true,
+      available: true,
+      model: "embeddinggemma",
+      total: 1,
+      indexed: 1,
+      failed: [],
+    },
+    "/api/search": { mode: "hybrid", data: [hit()] },
+  });
+  const user = userEvent.setup();
+  render(<App />);
+  await user.type(await screen.findByRole("searchbox", { name: "Что найти" }), "сроки{Enter}");
+  expect(await screen.findByText("Планёрка")).toBeVisible();
+  await user.click(screen.getByRole("tab", { name: "История" }));
+  expect(screen.getByText("Планёрка")).not.toBeVisible();
+  await user.click(screen.getByRole("tab", { name: "Поиск" }));
+  expect(window.location.hash).toBe("#search");
+  expect(screen.getByText("Планёрка")).toBeVisible();
 });

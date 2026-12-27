@@ -5,6 +5,7 @@ import * as documentsApi from "../api/documents";
 import { ApiError, userMessage } from "../api/errors";
 import type { ApiDocument, DocumentItem } from "../api/types";
 import { ErrorBanner } from "../components/ErrorBanner";
+import { reveal } from "../components/reveal";
 import { documentHash } from "../route";
 import type { ScreenProps } from "../screen";
 import { AskButton } from "./AskButton";
@@ -33,6 +34,8 @@ interface Props extends ScreenProps {
   documentId: string | null;
   /** `#documents/<id>/<questionId>` — открытый вопрос. */
   questionId: string | null;
+  /** `?at=…` — показать это место текста (переход из поиска). */
+  at?: number | null;
   /** Вкладка показана: при показе список перечитывается. */
   visible: boolean;
   /** Подмена API в тестах. */
@@ -52,7 +55,6 @@ interface Ask {
 }
 
 const NEW_TITLE = "Без названия";
-const FLASH_MS = 1600;
 const REVEAL_DELAY_MS = 120;
 
 function modeKey(id: string): string {
@@ -93,15 +95,32 @@ function useNarrow(query: string): boolean {
   return matches;
 }
 
-/** Блок превью, в котором лежит смещение исходника (самый глубокий). */
+/** Блок превью, в котором лежит смещение исходника (самый глубокий); между блоками — следующий. */
 function blockAt(root: HTMLElement, offset: number): HTMLElement | null {
   let found: HTMLElement | null = null;
   for (const element of root.querySelectorAll<HTMLElement>("[data-src-start]")) {
     const start = Number(element.dataset["srcStart"]);
     const end = Number(element.dataset["srcEnd"]);
     if (start <= offset && offset < end) found = element;
+    else if (start > offset) return found ?? element;
   }
   return found;
+}
+
+/** Простой текст блоков не имеет: строка с этого места выделяется, как при поиске в браузере. */
+function selectLine(root: HTMLElement, text: string, offset: number): void {
+  const node = root.querySelector(".doc-plain")?.firstChild;
+  if (!(node instanceof Text) || offset >= node.length) return;
+  const range = document.createRange();
+  range.setStart(node, offset);
+  const end = text.indexOf("\n", offset);
+  range.setEnd(node, Math.min(end < 0 ? node.length : end, node.length));
+  const selection = window.getSelection();
+  selection?.removeAllRanges();
+  selection?.addRange(range);
+  // в jsdom у Range нет геометрии
+  if (typeof range.getBoundingClientRect !== "function") return;
+  window.scrollBy({ top: range.getBoundingClientRect().top - window.innerHeight / 3 });
 }
 
 export function DocumentsScreen({
@@ -109,6 +128,7 @@ export function DocumentsScreen({
   onDirtyChange,
   documentId,
   questionId,
+  at = null,
   visible,
   deps,
 }: Props) {
@@ -291,14 +311,14 @@ export function DocumentsScreen({
   };
 
   /** Правка модели из панели вопросов: как ручная правка, плюс показать изменённое место. */
-  const applyModelEdit = (value: string, at: number) => {
+  const applyModelEdit = (value: string, offset: number) => {
     if (conflict) return;
     edit(value);
     setNotice(null);
     // превью перерисуется с отложенным текстом — показать место чуть позже
     window.setTimeout(() => {
-      if (effectiveMode !== "preview") editorRef.current?.scrollToOffset(at);
-      if (effectiveMode !== "source") scrollPreviewTo(at);
+      if (effectiveMode !== "preview") editorRef.current?.scrollToOffset(offset);
+      if (effectiveMode !== "source") scrollPreviewTo(offset);
     }, REVEAL_DELAY_MS);
   };
 
@@ -353,16 +373,26 @@ export function DocumentsScreen({
     const root = previewRef.current;
     const block = root === null ? null : blockAt(root, offset);
     if (block === null) return false;
-    // в jsdom scrollIntoView нет
-    if (typeof block.scrollIntoView === "function") {
-      block.scrollIntoView({ behavior: "smooth", block: "center" });
-    }
-    block.classList.add("doc-flash");
-    window.setTimeout(() => {
-      block.classList.remove("doc-flash");
-    }, FLASH_MS);
+    reveal(block, "smooth");
     return true;
   };
+
+  // место из поиска показывается один раз: дальше документ правят и листают
+  const shownPlace = useRef<string | null>(null);
+  const showPlace = useEffectEvent((offset: number) => {
+    if (effectiveMode !== "preview") editorRef.current?.scrollToOffset(offset);
+    if (effectiveMode === "source") return;
+    if (current?.format === "markdown") scrollPreviewTo(offset);
+    else if (previewRef.current !== null) selectLine(previewRef.current, text, offset);
+  });
+  const drawn = current !== null && current.id === documentId && preview === text;
+  useEffect(() => {
+    if (at === null) shownPlace.current = null;
+    const place = `${String(documentId)}?${String(at)}`;
+    if (at === null || !drawn || shownPlace.current === place) return;
+    shownPlace.current = place;
+    showPlace(at);
+  }, [at, documentId, drawn]);
 
   const showQuote = (quote: string) => {
     const index = findQuote(text, quote);

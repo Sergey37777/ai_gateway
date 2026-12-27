@@ -48,6 +48,7 @@ function Harness({ deps }: { deps: NonNullable<Parameters<typeof DocumentsScreen
       onDirtyChange={vi.fn<(dirty: boolean) => void>()}
       documentId={route.documentId}
       questionId={route.questionId}
+      at={route.at}
       visible
       deps={deps}
     />
@@ -294,4 +295,36 @@ test("правка модели: «Применить» меняет докум�
   await user.click(within(card).getByRole("button", { name: "Отменить" }));
   expect(await within(preview).findByText("replace_tail в одной транзакции.")).toBeInTheDocument();
   expect(within(card).getByRole("button", { name: "Применить" })).toBeInTheDocument();
+});
+
+test("переход из поиска: раздел показан один раз, правка туда не возвращает", async () => {
+  const scroll = vi.fn<(this: Element) => void>();
+  Element.prototype.scrollIntoView = scroll;
+  setup("#documents/d1?at=9");
+  const preview = await screen.findByTestId("doc-preview");
+  const heading = await within(preview).findByRole("heading", { name: "Хранилище" });
+  await waitFor(() => {
+    expect(heading).toHaveClass("reveal");
+  });
+  expect(scroll.mock.contexts).toEqual([heading]);
+  act(() => {
+    window.location.hash = "#documents/d1";
+  });
+  await vi.advanceTimersByTimeAsync(50);
+  act(() => {
+    window.location.hash = "#documents/d1?at=22";
+  });
+  await waitFor(() => {
+    expect(scroll).toHaveBeenCalledTimes(2);
+  });
+  expect(scroll.mock.contexts[1]).toHaveTextContent("replace_tail в одной транзакции.");
+});
+
+test("переход из поиска в простой текст выделяет строку", async () => {
+  const text = "первая\nвторая строка\nтретья";
+  setup("#documents/d1?at=7", [doc("d1", { format: "text", filename: "a.txt", text })]);
+  await screen.findByTestId("doc-preview");
+  await waitFor(() => {
+    expect(window.getSelection()?.toString()).toBe("вторая строка");
+  });
 });

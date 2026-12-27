@@ -22,6 +22,8 @@ import { activeIndex, groupWords } from "./words";
 
 interface Props {
   result: Transcription;
+  /** Открыть на этой секунде: строка подсвечена, плеер стоит на ней и молчит. */
+  startAt?: number | null;
   title: string;
   /** Вместо заголовка (например, поле переименования). */
   titleSlot?: ReactNode;
@@ -69,6 +71,7 @@ function download(content: string, name: string, type: string): void {
 /** Результат: плеер, текст, сегменты с перемоткой, скачивание. */
 export function TranscriptView({
   result,
+  startAt = null,
   title,
   titleSlot,
   media,
@@ -85,12 +88,17 @@ export function TranscriptView({
   const mediaRef = useRef<HTMLVideoElement & HTMLAudioElement>(null);
   const [playerFailed, setPlayerFailed] = useState(false);
   const seekable = media !== null && !playerFailed;
-  const [active, setActive] = useState<{ segment: number; word: number | null } | null>(null);
   const groups = useMemo(() => groupWords(result.segments, result.words), [result]);
   const utterances = useMemo(() => buildUtterances(result), [result]);
   const diarized = result.speakers !== null && utterances.length > 0;
   const [view, setView] = useState<View>("utterances");
   const showUtterances = diarized && view === "utterances";
+  const [active, setActive] = useState<{ segment: number; word: number | null } | null>(() => {
+    if (startAt === null) return null;
+    // место может прийтись на паузу — тогда следующая строка
+    const segment = (diarized ? utterances : result.segments).findIndex((r) => r.end > startAt);
+    return segment < 0 ? null : { segment, word: null };
+  });
   const names = result.speakers?.names ?? {};
   const offsets = useMemo(() => wordOffsets(groups), [groups]);
   const editor = useLineEditor(result, onEditLine);
@@ -112,11 +120,19 @@ export function TranscriptView({
     if (element === null || media === null) return undefined;
     const url = URL.createObjectURL(media);
     element.src = url;
+    if (startAt !== null) element.currentTime = startAt;
     return () => {
       element.removeAttribute("src");
       URL.revokeObjectURL(url);
     };
-  }, [media]);
+  }, [media, startAt]);
+
+  useEffect(() => {
+    if (startAt === null) return;
+    const row = listRef.current?.querySelector(".segment-active");
+    // в jsdom scrollIntoView нет
+    if (typeof row?.scrollIntoView === "function") row.scrollIntoView({ block: "center" });
+  }, [startAt]);
 
   // стабильная ссылка: строки сегментов мемоизированы
   const seek = useCallback(
