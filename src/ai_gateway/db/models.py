@@ -226,3 +226,29 @@ class ConversationMessageRow(Base):
     usage: Mapped[dict[str, object] | None] = mapped_column(JSONB)
     model: Mapped[str | None] = mapped_column(Text)
     search: Mapped[str] = mapped_column(TSVECTOR, Computed(MESSAGE_SEARCH, persisted=True))
+
+
+class InstalledModelRow(Base):
+    """Чат-модель, установленная из каталога (этап 12); дополняет `models.yaml`."""
+
+    __tablename__ = "installed_models"
+    __table_args__ = (
+        CheckConstraint("context_length >= 2048", name="ck_installed_models_context"),
+    )
+
+    name: Mapped[str] = mapped_column(Text, primary_key=True)
+    # hf.co/автор/репозиторий:квант или имя модели Ollama
+    source: Mapped[str] = mapped_column(Text)
+    # производная модель Ollama с закреплённым окном
+    ollama_model: Mapped[str] = mapped_column(Text)
+    context_length: Mapped[int] = mapped_column(Integer)
+    max_context_length: Mapped[int | None] = mapped_column(Integer)
+    size_bytes: Mapped[int] = mapped_column(BigInteger)
+    # сколько модель должна занять целиком в видеопамяти: замер меньше — часть ушла в RAM
+    expected_bytes: Mapped[int | None] = mapped_column(BigInteger)
+    # замер (`check`): прирост занятой видеопамяти и скорость; NULL — не проверяли
+    vram_mb: Mapped[int | None] = mapped_column(Integer)
+    tokens_per_second: Mapped[float | None] = mapped_column(Float)
+    check_error: Mapped[str | None] = mapped_column(Text)
+    checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

@@ -16,11 +16,17 @@ const DocumentsScreen = lazy(() =>
   import("./documents/DocumentsScreen").then((module) => ({ default: module.DocumentsScreen })),
 );
 
+// каталог моделей открывают редко — тоже отдельный чанк
+const ModelsScreen = lazy(() =>
+  import("./models/ModelsScreen").then((module) => ({ default: module.ModelsScreen })),
+);
+
 const TABS: { id: Tab; label: string }[] = [
   { id: "transcribe", label: "Распознавание" },
   { id: "history", label: "История" },
   { id: "chat", label: "Чат" },
   { id: "documents", label: "Документы" },
+  { id: "models", label: "Модели" },
 ];
 
 type ConfigState =
@@ -60,6 +66,18 @@ export function App() {
       },
       (error: unknown) => {
         setConfigState({ status: "error", message: userMessage(error) });
+      },
+    );
+  }, []);
+
+  // набор чат-моделей изменился: обновить списки, не трогая открытые экраны при сбое
+  const refresh = useCallback(() => {
+    fetchConfig().then(
+      (config) => {
+        setConfigState({ status: "ready", config });
+      },
+      () => {
+        // прежняя конфигурация остаётся; модель появится после перезагрузки страницы
       },
     );
   }, []);
@@ -243,6 +261,19 @@ export function App() {
                     questionId={docRoute.question}
                     visible={tab === "documents"}
                   />
+                </Suspense>
+              )}
+            </section>
+            <section
+              role="tabpanel"
+              id="panel-models"
+              aria-labelledby="tab-models"
+              hidden={tab !== "models"}
+            >
+              {/* как история: скрытый экран не опрашивает сервер, установка идёт и без него */}
+              {tab === "models" && (
+                <Suspense fallback={<p className="muted">Загрузка…</p>}>
+                  <ModelsScreen config={configState.config} onModelsChange={refresh} />
                 </Suspense>
               )}
             </section>

@@ -1,3 +1,4 @@
+import asyncio
 import contextlib
 import copy
 import os
@@ -16,15 +17,21 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from ai_gateway.app import create_app
 from ai_gateway.backends.ollama import OllamaChatBackend
+from ai_gateway.backends.ollama_admin import OllamaAdmin
 from ai_gateway.config import Settings
 from ai_gateway.db.engine import create_engine
+from ai_gateway.gpu import GpuMonitor
+from ai_gateway.hub import ModelHub
 from ai_gateway.lifecycle import ModelManager
 from ai_gateway.registry import ModelRegistry
 from tests.fakes import (
+    FakeHub,
     FakeOllama,
+    FakeOllamaServer,
     FakeTranscriptionBackend,
     InMemoryConversationStore,
     InMemoryDocumentStore,
+    InMemoryModelStore,
     InMemoryTranscriptionStore,
     fake_encode,
 )
@@ -64,6 +71,9 @@ class GatewayClient(httpx.AsyncClient):
     store: InMemoryTranscriptionStore
     conversations: InMemoryConversationStore
     documents: InMemoryDocumentStore
+    models: InMemoryModelStore
+    server: FakeOllamaServer
+    hub: FakeHub
     app: FastAPI
 
 
@@ -120,6 +130,7 @@ async def make_client(tmp_path: Path) -> AsyncIterator[MakeClient]:
         conversations = InMemoryConversationStore(documents=documents, transcriptions=store)
         store.conversations = conversations
         documents.conversations = conversations
+        models, server, hub = InMemoryModelStore(), FakeOllamaServer(), FakeHub()
         app = create_app(
             settings,
             registry=registry,
@@ -128,6 +139,12 @@ async def make_client(tmp_path: Path) -> AsyncIterator[MakeClient]:
             store=store,
             conversations=conversations,
             documents=documents,
+            models_store=models,
+            hub=ModelHub(transport=hub.transport),
+            ollama_admin=OllamaAdmin(
+                "http://ollama", transport=server.transport, sleep=lambda _s: asyncio.sleep(0)
+            ),
+            gpu=GpuMonitor(server.gpu),
         )
         await lifespans.enter_async_context(app.router.lifespan_context(app))
         # тестовые байты — не аудио: Opus кодирует фейк (настоящий — tests/test_opus.py)
@@ -138,6 +155,7 @@ async def make_client(tmp_path: Path) -> AsyncIterator[MakeClient]:
         client.store = store
         client.conversations = conversations
         client.documents = documents
+        client.models, client.server, client.hub = models, server, hub
         client.app = app
         clients.append(client)
         return client

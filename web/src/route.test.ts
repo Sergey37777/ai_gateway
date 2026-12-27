@@ -9,6 +9,7 @@ test("parseRoute: вкладки и запись истории", () => {
   expect(parseRoute("#history")).toEqual({ tab: "history", ...none });
   expect(parseRoute("#history/6f1c-aa")).toEqual({ ...none, tab: "history", recordId: "6f1c-aa" });
   expect(parseRoute("#history/")).toEqual({ tab: "history", ...none });
+  expect(parseRoute("#models")).toEqual({ tab: "models", ...none });
   expect(parseRoute("#что-то")).toEqual({ tab: "transcribe", ...none });
 });
 

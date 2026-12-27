@@ -353,3 +353,11 @@ async def test_0007_keeps_questions_and_downgrade_drops_record_ones(pg_engine, p
         left = set((await connection.execute(text("SELECT id FROM conversations"))).scalars())
     assert left == {plain, asked}
     await asyncio.to_thread(migrate, postgres_url)
+
+
+async def test_0008_installed_models_and_downgrade(pg_engine, postgres_url):
+    assert "installed_models" in await _tables(pg_engine)
+    await asyncio.to_thread(downgrade, postgres_url, "0007")
+    assert "installed_models" not in await _tables(pg_engine)
+    await asyncio.to_thread(migrate, postgres_url)
+    assert "installed_models" in await _tables(pg_engine)

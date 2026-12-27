@@ -83,7 +83,7 @@ class RegistryError(ValueError):
 
 
 class ModelRegistry:
-    """Неизменяемый реестр моделей и алиасов."""
+    """Модели и алиасы из `models.yaml`; чат-модели, установленные из UI, добавляются на ходу."""
 
     def __init__(
         self,
@@ -93,9 +93,29 @@ class ModelRegistry:
         default_diarization: str | None = None,
     ) -> None:
         self._specs = dict(specs)
+        self._installed: set[str] = set()
         self._aliases = dict(aliases)
         self._default_transcription = default_transcription
         self._default_diarization = default_diarization
+
+    def add_chat(self, spec: OllamaSpec) -> None:
+        """Добавляет или заменяет установленную из UI модель; занятое имя — `ValueError`."""
+        if spec.name in self._aliases or (
+            spec.name in self._specs and spec.name not in self._installed
+        ):
+            raise ValueError(f"Имя {spec.name} уже занято моделью из models.yaml")
+        self._specs[spec.name] = spec
+        self._installed.add(spec.name)
+
+    def remove_chat(self, name: str) -> None:
+        """Убирает установленную из UI модель; модели из `models.yaml` не трогает."""
+        if name in self._installed:
+            self._installed.discard(name)
+            del self._specs[name]
+
+    def has(self, name: str) -> bool:
+        """Занято ли имя моделью или алиасом."""
+        return name in self._specs or name in self._aliases
 
     @classmethod
     def from_dict(cls, data: Mapping[str, object], *, default_ttl: int) -> "ModelRegistry":

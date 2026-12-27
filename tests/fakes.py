@@ -1,6 +1,8 @@
 """Тестовые двойники: управляемые часы и бэкенд распознавания без реальной модели."""
 
+import asyncio
 import json
+import struct
 import threading
 import uuid
 from collections.abc import AsyncIterator, Sequence
@@ -55,6 +57,8 @@ from ai_gateway.errors import (
     linked_transcription_not_found,
     transcription_conflict,
 )
+from ai_gateway.gpu import Gpu
+from ai_gateway.installed import CheckResult, InstalledModel
 from ai_gateway.registry import DiarizationSpec, WhisperSpec
 from ai_gateway.store import (
     Claim,
@@ -968,3 +972,213 @@ class InMemoryDocumentStore:
             for cid in [c for c, v in store.items() if v.meta.document_id == did]:
                 del store[cid]
         return True
+
+
+class InMemoryModelStore:
+    """`ModelStore` в памяти (этап 12)."""
+
+    def __init__(self) -> None:
+        self.models: dict[str, InstalledModel] = {}
+
+    async def list(self) -> list[InstalledModel]:
+        return list(self.models.values())
+
+    async def add(self, model: InstalledModel) -> None:
+        self.models[model.name] = model
+
+    async def set_context(self, name: str, context_length: int, expected_bytes: int | None) -> None:
+        self.models[name] = replace(
+            self.models[name],
+            context_length=context_length,
+            expected_bytes=expected_bytes,
+            check=None,
+        )
+
+    async def set_check(self, name: str, check: CheckResult) -> None:
+        self.models[name] = replace(self.models[name], check=check)
+
+    async def delete(self, name: str) -> None:
+        self.models.pop(name, None)
+
+
+class FakeOllamaServer:
+    """API управления Ollama с состоянием: модели, файлы, память видеокарты (этап 12)."""
+
+    def __init__(self) -> None:
+        self.up = True
+        self.models: dict[str, JsonObject] = {
+            "gemma4:12b": {"size": 8_000_000_000, "num_ctx": None, "info": {}}
+        }
+        self.loaded: list[str] = []
+        self.blobs: set[str] = set()
+        # что отвечает `/api/pull`: события; None — успех
+        self.pull_error: str | None = None
+        self.pull_gate: asyncio.Event | None = None
+        self.load_error: str | None = None
+        self.used_mb = 2300
+        self.model_mb = 6000
+        self.created: list[JsonObject] = []
+        self.transport = httpx.MockTransport(self._handle)
+
+    async def gpu(self) -> Gpu | None:
+        return Gpu("RTX", 16303, self.used_mb + self.model_mb * len(self.loaded))
+
+    async def _events(self, model: str) -> AsyncIterator[bytes]:
+        digest = "sha256:" + "a" * 64
+        half = {"status": "pulling", "digest": digest, "total": 1000, "completed": 500}
+        yield (json.dumps(half) + "\n").encode()
+        if self.pull_gate is not None:
+            await self.pull_gate.wait()
+        self.blobs.add(digest)
+        yield (json.dumps({**half, "completed": 1000}) + "\n").encode()
+        if self.pull_error is not None:
+            yield (json.dumps({"error": self.pull_error}) + "\n").encode()
+            return
+        self.models[model] = {"size": 1000, "num_ctx": None, "info": {}}
+        yield b'{"status": "success"}\n'
+
+    async def _handle(self, request: httpx.Request) -> httpx.Response:
+        if not self.up:
+            raise httpx.ConnectError("нет", request=request)
+        path = request.url.path
+        if path.startswith("/api/blobs/"):
+            digest = path.rsplit("/", 1)[-1]
+            if request.method == "HEAD":
+                return httpx.Response(200 if digest in self.blobs else 404)
+            await request.aread()
+            assert request.headers["content-length"] == str(len(request.content))
+            self.blobs.add(digest)
+            return httpx.Response(201)
+        body = json.loads(await request.aread() or b"{}")
+        name = str(body.get("model", ""))
+        key = name if ":" in name else f"{name}:latest"
+        match path:
+            case "/api/tags":
+                items = [{"name": n, "size": m["size"]} for n, m in self.models.items()]
+                return httpx.Response(200, json={"models": items})
+            case "/api/ps":
+                return httpx.Response(200, json={"models": [{"name": n} for n in self.loaded]})
+            case "/api/pull":
+                return httpx.Response(200, content=self._events(name))
+            case "/api/create":
+                self.created.append(body)
+                base = body.get("from")
+                source = self.models.get(
+                    str(base) if ":" in str(base) else f"{base}:latest", {"size": 1000}
+                )
+                self.models[key] = {**source, "num_ctx": body["parameters"]["num_ctx"]}
+                return httpx.Response(200, json={"status": "success"})
+            case "/api/delete":
+                del self.models[key]
+                return httpx.Response(200)
+            case "/api/show":
+                info = {**QWEN_INFO, "general.parameter_count": 8_000_000_000}
+                return httpx.Response(200, json={"model_info": info, "capabilities": ["vision"]})
+            case "/api/generate":
+                if body.get("keep_alive") == 0:
+                    self.loaded.remove(name)
+                    return httpx.Response(200, json={"done": True})
+                if self.load_error is not None:
+                    return httpx.Response(500, json={"error": self.load_error})
+                self.loaded = [name]
+                return httpx.Response(200, json={"eval_count": 60, "eval_duration": 1_000_000_000})
+        return httpx.Response(404)
+
+
+# устройство Qwen3-8B: 36 слоёв, 8 голов × (128 + 128) × 2 байта = 147 456 байт на токен
+QWEN_INFO: JsonObject = {
+    "general.architecture": "qwen3",
+    "qwen3.block_count": 36,
+    "qwen3.context_length": 40960,
+    "qwen3.embedding_length": 4096,
+    "qwen3.attention.head_count": 32,
+    "qwen3.attention.head_count_kv": 8,
+    "qwen3.attention.key_length": 128,
+    "qwen3.attention.value_length": 128,
+}
+
+
+def gguf_bytes(meta: JsonObject) -> bytes:
+    """Начало GGUF-файла с метаданными: int → u32, list → массив (u32 или bool), str."""
+
+    def string(value: str) -> bytes:
+        raw = value.encode()
+        return struct.pack("<Q", len(raw)) + raw
+
+    body = b"GGUF" + struct.pack("<IQQ", 3, 1, len(meta))
+    for key, value in meta.items():
+        body += string(key)
+        if isinstance(value, str):
+            body += struct.pack("<I", 8) + string(value)
+        elif isinstance(value, list):
+            kind, fmt = (7, "?") if isinstance(value[0], bool) else (4, "I")
+            body += struct.pack("<IIQ", 9, kind, len(value))
+            body += b"".join(struct.pack("<" + fmt, v) for v in value)
+        else:
+            body += struct.pack("<II", 4, value)
+    return body
+
+
+class FakeHub:
+    """Hugging Face и реестр Ollama поверх `httpx.MockTransport` (этап 12)."""
+
+    def __init__(self) -> None:
+        self.requests: list[httpx.URL] = []
+        self.up = True
+        self.files: list[tuple[str, int]] = [
+            ("Qwen3-8B-Q4_K_M.gguf", 5_000_000_000),
+            ("Qwen3-8B-UD-Q2_K_XL.gguf", 3_000_000_000),
+            ("Qwen3-8B-Q8_0-00001-of-00002.gguf", 9000),
+            ("MTP/mtp-Qwen3-8B-Q4_0.gguf", 100),
+            # черновые модели рядом с весами: по имени и по размеру
+            ("dflash-Qwen3-8B-Q5_K_M.gguf", 2_000_000_000),
+            ("speed-Qwen3-8B-Q8_0.gguf", 700_000_000),
+            ("mmproj-BF16.gguf", 400),
+            ("mmproj-F16.gguf", 300),
+            ("README.md", 1),
+        ]
+        self.transport = httpx.MockTransport(self._handle)
+
+    def _handle(self, request: httpx.Request) -> httpx.Response:
+        if not self.up:
+            raise httpx.ConnectError("нет сети", request=request)
+        url = request.url
+        self.requests.append(url)
+        path = url.path
+        if path == "/api/models":
+            author = url.params.get("author", "someone")
+            gguf = {"architecture": "qwen3", "context_length": 40960, "total": 8_000_000_000}
+            item = {"downloads": len(author), "likes": 1, "gated": False, "gguf": gguf}
+            return httpx.Response(
+                200,
+                json=[
+                    {**item, "id": f"{author}/Qwen3-8B-GGUF", "pipeline_tag": "text-generation"},
+                    {**item, "id": f"{author}/Pic-GGUF", "pipeline_tag": "text-to-image"},
+                    {**item, "id": f"{author}/bge-embed-GGUF"},
+                ],
+            )
+        if path == "/api/models/unsloth/Qwen3-8B-GGUF/tree/main":
+            return httpx.Response(200, json=[{"path": p, "size": s} for p, s in self.files])
+        if path == "/api/models/unsloth/Qwen3-8B-GGUF":
+            return httpx.Response(200, json={"gguf": {"total": 8_000_000_000}})
+        if path.startswith("/unsloth/Qwen3-8B-GGUF/resolve/main/") or path.endswith("sha256:lib"):
+            return httpx.Response(206, content=gguf_bytes(QWEN_INFO))
+        kind = "application/vnd.ollama.image."
+        if path == "/v2/unsloth/Qwen3-8B-GGUF/manifests/Q4_K_M":
+            layers = [
+                {"mediaType": kind + "model", "digest": "sha256:" + "a" * 64, "size": 1000},
+                {"mediaType": kind + "template", "digest": "sha256:t", "size": 5},
+                {"mediaType": kind + "projector", "digest": "sha256:" + "b" * 64, "size": 300},
+                {"mediaType": kind + "params", "digest": "sha256:p", "size": 20},
+            ]
+            return httpx.Response(200, json={"layers": layers})
+        if path.endswith("/blobs/sha256:p"):
+            return httpx.Response(200, json={"stop": ["<|im_end|>"]})
+        if path.endswith("/blobs/sha256:" + "b" * 64):
+            return httpx.Response(200, content=b"x" * 300)
+        if path == "/v2/library/qwen3/manifests/8b":
+            layers = [{"mediaType": kind + "model", "digest": "sha256:lib", "size": 5200}]
+            return httpx.Response(200, json={"layers": layers})
+        if path == "/v2/library/cloudy/manifests/latest":
+            return httpx.Response(200, json={"layers": []})
+        return httpx.Response(404)

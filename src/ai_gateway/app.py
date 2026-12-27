@@ -11,13 +11,14 @@ from fastapi import FastAPI
 from loguru import logger
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from ai_gateway.api import audio, chat, health, models, transcriptions, ui
+from ai_gateway.api import audio, catalog, chat, health, models, transcriptions, ui
 from ai_gateway.api import conversations as conversations_api
 from ai_gateway.api import documents as documents_api
 from ai_gateway.api.deps import api_key_valid, invalid_api_key
 from ai_gateway.backends import build_backend
 from ai_gateway.backends.base import ChatBackend
 from ai_gateway.backends.ollama import OllamaChatBackend
+from ai_gateway.backends.ollama_admin import OllamaAdmin
 from ai_gateway.config import (
     Settings,
     detect_cuda_device_count,
@@ -34,6 +35,10 @@ from ai_gateway.errors import (
     internal_error,
 )
 from ai_gateway.files import DataDir, file_too_large
+from ai_gateway.gpu import GpuMonitor
+from ai_gateway.hub import ModelHub
+from ai_gateway.installed import ModelStore, SqlModelStore
+from ai_gateway.installer import ModelInstaller
 from ai_gateway.jobs import TranscriptionService, Worker
 from ai_gateway.lifecycle import ModelManager
 from ai_gateway.registry import ModelRegistry
@@ -233,6 +238,10 @@ def create_app(
     store: TranscriptionStore | None = None,
     conversations: ConversationStore | None = None,
     documents: DocumentStore | None = None,
+    models_store: ModelStore | None = None,
+    hub: ModelHub | None = None,
+    ollama_admin: OllamaAdmin | None = None,
+    gpu: GpuMonitor | None = None,
 ) -> FastAPI:
     """Фабрика приложения; реестр, менеджер, чат-бэкенд и хранилища можно внедрить (тесты)."""
     settings = settings if settings is not None else Settings()
@@ -270,13 +279,15 @@ def create_app(
         jobs_store: TranscriptionStore | None = app.state.store
         chats: ConversationStore | None = app.state.conversations
         docs: DocumentStore | None = app.state.documents
-        if jobs_store is None or chats is None or docs is None:
+        installed: ModelStore | None = models_store
+        if jobs_store is None or chats is None or docs is None or installed is None:
             engine = create_engine(settings.database_url)
             await asyncio.to_thread(migrate, settings.database_url)
             sessions = make_sessions(engine)
             jobs_store = jobs_store or SqlTranscriptionStore(sessions)
             chats = chats or SqlConversationStore(sessions)
             docs = docs or SqlDocumentStore(sessions)
+            installed = installed or SqlModelStore(sessions)
         app.state.conversations = chats
         app.state.documents = docs
         files = DataDir(settings.data_dir)
@@ -291,6 +302,23 @@ def create_app(
         app.state.store, app.state.service = jobs_store, service
         await service.recover()
 
+        # каталог моделей (этап 12); внедрённые клиенты закрывает вызывающий
+        own_hub = ModelHub() if hub is None else None
+        own_admin = OllamaAdmin(settings.ollama_url) if ollama_admin is None else None
+        model_hub, admin = hub or own_hub, ollama_admin or own_admin
+        assert model_hub is not None
+        assert admin is not None
+        installer = ModelInstaller(
+            store=installed,
+            registry=reg,
+            manager=mgr,
+            hub=model_hub,
+            admin=admin,
+            gpu=gpu or GpuMonitor(),
+        )
+        app.state.hub, app.state.installer = model_hub, installer
+        await installer.restore()
+
         sweeper = asyncio.create_task(mgr.run_sweeper(settings.sweep_interval))
         worker = asyncio.create_task(Worker(service, jobs_store).run())
         try:
@@ -302,9 +330,14 @@ def create_app(
             for task in (worker, sweeper):
                 with contextlib.suppress(asyncio.CancelledError):
                     await task
+            await installer.shutdown()
             await mgr.shutdown()
             if own_chat is not None:
                 await own_chat.aclose()
+            if own_hub is not None:
+                await own_hub.aclose()
+            if own_admin is not None:
+                await own_admin.aclose()
             if engine is not None:
                 await engine.dispose()
 
@@ -327,6 +360,7 @@ def create_app(
     app.include_router(transcriptions.router, prefix="/api")
     app.include_router(conversations_api.router, prefix="/api")
     app.include_router(documents_api.router, prefix="/api")
+    app.include_router(catalog.router, prefix="/api")
     app.include_router(health.router)
     app.include_router(ui.router)
     # статика UI — последней: `/v1/*`, `/health`, `/ui/config` матчатся раньше

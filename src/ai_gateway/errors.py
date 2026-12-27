@@ -104,6 +104,15 @@ def document_conflict() -> GatewayError:
     )
 
 
+def installed_model_not_found(name: str) -> GatewayError:
+    return GatewayError(404, "model_not_found", f"Модель '{name}' не установлена из каталога")
+
+
+def model_exists(name: str) -> GatewayError:
+    """409: имя занято другой моделью, алиасом или идущей установкой (этап 12)."""
+    return GatewayError(409, "model_exists", f"Имя '{name}' уже занято", param="name")
+
+
 def invalid_state(message: str) -> GatewayError:
     """409: действие не подходит к текущему статусу распознавания."""
     return GatewayError(409, "invalid_state", message)

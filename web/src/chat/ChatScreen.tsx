@@ -105,12 +105,18 @@ export function ChatScreen({ config, onDirtyChange, conversationId, visible, dep
     },
   });
 
-  const apiSettings = (): ApiChatSettings => toApiSettings(settingsRef.current);
+  // выбранную модель могли удалить, а первая — только что появиться (вкладка «Модели»)
+  const available = (id: string) => (models.some((m) => m.id === id) ? id : firstModel);
+  const currentSettings = (): RequestSettings => ({
+    ...settingsRef.current,
+    model: available(settingsRef.current.model),
+  });
+  const apiSettings = (): ApiChatSettings => toApiSettings(currentSettings());
 
   const session = useChatSession({
     streamChat: api.streamChat,
     buildBody: buildRequest,
-    settings: () => settingsRef.current,
+    settings: currentSettings,
     onApply: (next, action) => {
       // дельты стрима не меняют сохраняемое (стримящийся ответ не пишется) — не пересчитываем план
       if (action.type !== "delta" && action.type !== "usage" && action.type !== "started") {
@@ -160,9 +166,9 @@ export function ChatScreen({ config, onDirtyChange, conversationId, visible, dep
       return;
     }
     const restored = fromApiSettings(conversation.settings);
-    const available = models.some((m) => m.id === restored.model);
-    setNotice(available ? null : `Модель ${restored.model} недоступна, выбрана ${firstModel}`);
-    const nextModel = available ? restored.model : firstModel;
+    const found = models.some((m) => m.id === restored.model);
+    setNotice(found ? null : `Модель ${restored.model} недоступна, выбрана ${firstModel}`);
+    const nextModel = found ? restored.model : firstModel;
     settingsRef.current = {
       model: nextModel,
       systemPrompt: restored.draft.systemPrompt,
@@ -278,7 +284,8 @@ export function ChatScreen({ config, onDirtyChange, conversationId, visible, dep
   if (models.length === 0) {
     return (
       <p className="sheet muted">
-        В models.yaml нет чат-моделей. Добавьте модель с backend: ollama и перезапустите шлюз.
+        Чат-моделей пока нет. Выберите и установите подходящую на вкладке{" "}
+        <a href="#models">«Модели»</a>.
       </p>
     );
   }
@@ -328,7 +335,7 @@ export function ChatScreen({ config, onDirtyChange, conversationId, visible, dep
               <label htmlFor="chat-model">Модель</label>
               <select
                 id="chat-model"
-                value={model}
+                value={available(model)}
                 onChange={(event) => {
                   setNotice(null);
                   changeSettings(event.target.value, draft);
@@ -345,7 +352,7 @@ export function ChatScreen({ config, onDirtyChange, conversationId, visible, dep
           <ChatSettings
             value={draft}
             onChange={(value) => {
-              changeSettings(model, value);
+              changeSettings(available(model), value);
             }}
           />
         </div>

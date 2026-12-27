@@ -9,6 +9,8 @@ from ai_gateway.config import Settings
 from ai_gateway.conversations import ConversationStore
 from ai_gateway.documents import DocumentStore
 from ai_gateway.errors import GatewayError
+from ai_gateway.hub import ModelHub
+from ai_gateway.installer import ModelInstaller
 from ai_gateway.jobs import TranscriptionService
 from ai_gateway.lifecycle import ModelManager
 from ai_gateway.registry import ModelRegistry
@@ -53,6 +55,16 @@ def get_documents(request: Request) -> DocumentStore:
 def get_service(request: Request) -> TranscriptionService:
     service: TranscriptionService = request.app.state.service
     return service
+
+
+def get_hub(request: Request) -> ModelHub:
+    hub: ModelHub = request.app.state.hub
+    return hub
+
+
+def get_installer(request: Request) -> ModelInstaller:
+    installer: ModelInstaller = request.app.state.installer
+    return installer
 
 
 def api_key_valid(authorization: str, expected: str) -> bool:
