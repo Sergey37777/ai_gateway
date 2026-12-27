@@ -257,3 +257,67 @@ async def test_sql_row(pg_engine):
     # вектор хранится нормированным: близость — скалярное произведение
     assert np.frombuffer(row.vector, "<f4").tolist() == pytest.approx([0.6, 0.8])
     assert found == 1
+
+
+async def _index_text(stores: Stores, title: str, *texts: str) -> uuid.UUID:
+    did = await _document(stores, title)
+    source = next(s for s in await stores.stale() if s.id == did)
+    chunks = [Chunk(t, title, char_start=i, char_end=i + 1) for i, t in enumerate(texts)]
+    vectors = [[1.0, float(i)] for i in range(len(texts))]
+    await stores.search.replace(source, model="m1", chunks=chunks, vectors=vectors, at=AT)
+    return did
+
+
+async def _found(stores: Stores, query: str, **extra: Any) -> list[str]:
+    options: dict[str, Any] = {"kinds": None, "limit": 50}
+    keys = await stores.search.words(query, **(options | extra))
+    found = await stores.search.chunks(keys)
+    return [found[key].chunk.text for key in keys]
+
+
+async def test_words_any_of_them(stores):
+    await _index_text(stores, "Док", "срок запуска", "запуск", "кошка")
+    assert await _found(stores, "сроки запуска") == ["срок запуска", "запуск"]
+    assert await _found(stores, "сроки запуска", limit=1) == ["срок запуска"]
+    assert await _found(stores, "сроки", kinds=["conversation"]) == []
+    assert await _found(stores, "сроки", kinds=["document"]) == ["срок запуска"]
+
+
+async def test_words_in_title(stores):
+    await _index_text(stores, "Смета", "просто текст")
+    assert await _found(stores, "смета") == ["просто текст"]
+
+
+@pytest.mark.parametrize("query", ["и что там", "???", "' & | ! :*", "\\", "😀"])
+async def test_words_strange_queries(stores, query):
+    await _index_text(stores, "Док", "срок запуска")
+    assert await _found(stores, query) == []
+
+
+async def test_vectors_only_of_this_model(stores):
+    await _index_text(stores, "Док", "а", "б")
+    [source] = await stores.search.vector_sources("m1")
+    assert (source.kind, source.version) == ("document", AT)
+    rows = await stores.search.vectors([source.source_id])
+    assert [(r.source_id, r.position) for r in rows] == [
+        (source.source_id, 0),
+        (source.source_id, 1),
+    ]
+    second = np.frombuffer(rows[1].vector, "<f4").tolist()
+    assert second == pytest.approx([0.5**0.5, 0.5**0.5])
+    assert await stores.search.vector_sources("m2") == []
+    assert await stores.search.vectors([]) == []
+
+
+async def test_chunk_belongs_to_its_source(stores):
+    did = await _index_text(stores, "Док", "а", "б")
+    [source] = await stores.search.vector_sources("m1")
+    key = (source.source_id, 1)
+    found = await stores.search.chunks([key, (source.source_id, 7), (10**6, 0)])
+    assert set(found) == {key}
+    hit = found[key]
+    assert (hit.kind, hit.id, hit.title, hit.chunk.text) == ("document", did, "Док", "б")
+    assert (hit.chunk.char_start, hit.chunk.caption) == (1, "Док")
+    document = await stores.documents.get(did)
+    assert document is not None
+    assert hit.created_at == document.meta.created_at

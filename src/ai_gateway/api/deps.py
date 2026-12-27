@@ -15,6 +15,8 @@ from ai_gateway.installer import ModelInstaller
 from ai_gateway.jobs import TranscriptionService
 from ai_gateway.lifecycle import ModelManager
 from ai_gateway.registry import ModelRegistry
+from ai_gateway.search.indexer import Indexer
+from ai_gateway.search.service import SearchService
 from ai_gateway.store import TranscriptionStore
 
 
@@ -76,6 +78,16 @@ def get_installer(request: Request) -> ModelInstaller:
 def get_cloud(request: Request) -> CloudService:
     cloud: CloudService = request.app.state.cloud
     return cloud
+
+
+def get_search(request: Request) -> SearchService:
+    search: SearchService = request.app.state.search
+    return search
+
+
+def get_indexer(request: Request) -> Indexer:
+    indexer: Indexer = request.app.state.indexer
+    return indexer
 
 
 def api_key_valid(authorization: str, expected: str) -> bool:

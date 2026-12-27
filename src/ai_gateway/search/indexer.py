@@ -52,6 +52,11 @@ class Indexer:
         # модель недоступна: до этого времени индексируются только тексты
         self._paused_until: datetime | None = None
 
+    @property
+    def available(self) -> bool:
+        """Отвечала ли модель при последней попытке."""
+        return self._paused_until is None
+
     async def run(self) -> None:
         while True:
             worked = False
@@ -147,4 +152,5 @@ class Indexer:
         vectors: list[list[float]] = []
         for start in range(0, len(texts), BATCH):
             vectors += (await self._embedder.embed(spec, texts[start : start + BATCH])).vectors
+        self._paused_until = None
         return vectors

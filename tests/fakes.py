@@ -3,10 +3,11 @@
 import asyncio
 import hashlib
 import json
+import re
 import struct
 import threading
 import uuid
-from collections.abc import AsyncIterator, Callable, Sequence
+from collections.abc import AsyncIterator, Callable, Collection, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -64,7 +65,17 @@ from ai_gateway.gpu import Gpu
 from ai_gateway.installed import CheckResult, InstalledModel
 from ai_gateway.registry import DiarizationSpec, WhisperSpec
 from ai_gateway.search.chunks import Chunk
-from ai_gateway.search.store import FailedSource, IndexStatus, SourceKind, StaleSource
+from ai_gateway.search.ranking import ChunkKey
+from ai_gateway.search.store import (
+    FailedSource,
+    FoundChunk,
+    IndexStatus,
+    SourceKind,
+    StaleSource,
+    VectorRow,
+    VectorSource,
+)
+from ai_gateway.search.vectors import pack
 from ai_gateway.store import (
     Claim,
     Cursor,
@@ -1328,6 +1339,7 @@ class IndexedSource:
     at: datetime
     chunks: list[Chunk]
     vectors: list[list[float]] | None
+    number: int = 0
 
 
 class InMemorySearchStore:
@@ -1343,6 +1355,7 @@ class InMemorySearchStore:
         self._documents = documents
         self._conversations = conversations
         self._sources: dict[uuid.UUID, IndexedSource] = {}
+        self._numbers = 0
         self.available = True
 
     def _check(self) -> None:
@@ -1406,8 +1419,66 @@ class InMemorySearchStore:
         if source.id not in {sid for _, sid, *_ in self._every()}:
             return False
         packed = None if vectors is None else [list(v) for v in vectors]
-        self._sources[source.id] = IndexedSource(source, model, error, at, list(chunks), packed)
+        # номер источника в БД при повторной индексации сохраняется
+        old = self._sources.get(source.id)
+        self._numbers += 1
+        self._sources[source.id] = IndexedSource(
+            source, model, error, at, list(chunks), packed, old.number if old else self._numbers
+        )
         return True
+
+    async def words(
+        self, query: str, kinds: Collection[SourceKind] | None, limit: int
+    ) -> list[ChunkKey]:
+        """Совпадение начала слова — вместо русской морфологии PostgreSQL."""
+        self._check()
+        stems = {w[:4] for w in re.findall(r"\w{4,}", query.lower())}
+        found: list[tuple[int, ChunkKey]] = []
+        for s in self.sources.values():
+            if kinds is not None and s.source.kind not in kinds:
+                continue
+            for position, chunk in enumerate(s.chunks):
+                text = f"{chunk.caption} {chunk.text}".lower()
+                hits = len(stems & {w[:4] for w in re.findall(r"\w{4,}", text)})
+                if hits:
+                    found.append((-hits, (s.number, position)))
+        return [key for _, key in sorted(found)[:limit]]
+
+    async def vector_sources(self, model: str) -> list[VectorSource]:
+        self._check()
+        return [
+            VectorSource(s.number, s.source.kind, s.at)
+            for s in self.sources.values()
+            if s.model == model and s.error is None
+        ]
+
+    async def vectors(self, source_ids: Sequence[int]) -> list[VectorRow]:
+        self._check()
+        return [
+            VectorRow(s.number, position, pack(vector))
+            for s in self.sources.values()
+            if s.number in source_ids
+            for position, vector in enumerate(s.vectors or [])
+        ]
+
+    async def chunks(self, keys: Sequence[ChunkKey]) -> dict[ChunkKey, FoundChunk]:
+        self._check()
+        titles = {sid: title for _, sid, title, *_ in self._every()}
+        found: dict[ChunkKey, FoundChunk] = {}
+        for sid, s in self.sources.items():
+            for position, chunk in enumerate(s.chunks):
+                if (s.number, position) in keys:
+                    found[s.number, position] = FoundChunk(
+                        s.source.kind, sid, titles[sid], self._created_at(sid), chunk
+                    )
+        return found
+
+    def _created_at(self, sid: uuid.UUID) -> datetime:
+        if sid in self._records.records:
+            return self._records.records[sid].created_at
+        if sid in self._documents.documents:
+            return self._documents.documents[sid].meta.created_at
+        return self._conversations.conversations[sid].meta.created_at
 
     async def status(self, model: str | None) -> IndexStatus:
         self._check()

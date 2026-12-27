@@ -24,6 +24,7 @@ from ai_gateway.api import (
 )
 from ai_gateway.api import conversations as conversations_api
 from ai_gateway.api import documents as documents_api
+from ai_gateway.api import search as search_api
 from ai_gateway.api.deps import api_key_valid, invalid_api_key
 from ai_gateway.backends import build_backend
 from ai_gateway.backends.base import ChatBackend, EmbeddingBackend
@@ -56,6 +57,7 @@ from ai_gateway.jobs import TranscriptionService, Worker
 from ai_gateway.lifecycle import ModelManager
 from ai_gateway.registry import ModelRegistry
 from ai_gateway.search.indexer import Indexer
+from ai_gateway.search.service import SearchService
 from ai_gateway.search.store import SearchStore, SqlSearchStore
 from ai_gateway.store import SqlTranscriptionStore, TranscriptionStore
 from ai_gateway.web import mount_web
@@ -373,7 +375,9 @@ def create_app(
         )
         indexer = Indexer(index, jobs_store, docs, chats, app.state.embedder, search_spec)
         app.state.indexer = indexer
+        app.state.search = SearchService(index, app.state.embedder, search_spec)
         indexing = asyncio.create_task(indexer.run())
+        app.state.indexing = indexing
         try:
             yield
         finally:
@@ -420,6 +424,7 @@ def create_app(
     app.include_router(documents_api.router, prefix="/api")
     app.include_router(catalog.router, prefix="/api")
     app.include_router(cloud.router, prefix="/api")
+    app.include_router(search_api.router, prefix="/api")
     app.include_router(health.router)
     app.include_router(ui.router)
     # статика UI — последней: `/v1/*`, `/health`, `/ui/config` матчатся раньше

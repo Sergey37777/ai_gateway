@@ -6,18 +6,22 @@
 """
 
 import uuid
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Literal, Protocol
 
 from sqlalchemy import (
+    ARRAY,
+    BigInteger,
     ColumnElement,
     Select,
     SQLColumnExpression,
     Text,
     and_,
+    any_,
+    case,
     cast,
     delete,
     func,
@@ -25,10 +29,13 @@ from sqlalchemy import (
     literal_column,
     or_,
     select,
+    tuple_,
     union_all,
 )
+from sqlalchemy.dialects.postgresql import REGCONFIG, TSQUERY
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlalchemy.orm import defer
 
 from ai_gateway.db.models import (
     ConversationRow,
@@ -40,6 +47,7 @@ from ai_gateway.db.models import (
 )
 from ai_gateway.db.session import session_scope
 from ai_gateway.search.chunks import Chunk
+from ai_gateway.search.ranking import ChunkKey
 from ai_gateway.search.vectors import pack
 
 SourceKind = Literal["transcription", "document", "conversation"]
@@ -73,6 +81,31 @@ class IndexStatus:
     failed: list[FailedSource]
 
 
+@dataclass(frozen=True, slots=True)
+class VectorSource:
+    """Источник с векторами модели; `version` меняется при каждой индексации."""
+
+    source_id: int
+    kind: SourceKind
+    version: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class VectorRow:
+    source_id: int
+    position: int
+    vector: bytes
+
+
+@dataclass(frozen=True, slots=True)
+class FoundChunk:
+    kind: SourceKind
+    id: uuid.UUID
+    title: str
+    created_at: datetime
+    chunk: Chunk
+
+
 class SearchStore(Protocol):
     """Индекс поиска; ошибки соединения с БД — 503 `database_unavailable`."""
 
@@ -100,6 +133,16 @@ class SearchStore(Protocol):
         ...
 
     async def status(self, model: str | None) -> IndexStatus: ...
+
+    async def words(
+        self, query: str, kinds: Collection[SourceKind] | None, limit: int
+    ) -> list[ChunkKey]:
+        """Фрагменты хотя бы с одним словом запроса, лучшие — первыми."""
+        ...
+
+    async def vector_sources(self, model: str) -> list[VectorSource]: ...
+    async def vectors(self, source_ids: Sequence[int]) -> list[VectorRow]: ...
+    async def chunks(self, keys: Sequence[ChunkKey]) -> dict[ChunkKey, FoundChunk]: ...
 
 
 def _kind(value: object) -> SourceKind:
@@ -259,6 +302,95 @@ class SqlSearchStore:
                 chunks=chunks or 0,
                 failed=[FailedSource(_kind(k), sid, t, str(e)) for k, sid, t, e in failed],
             )
+
+    async def words(
+        self, query: str, kinds: Collection[SourceKind] | None, limit: int
+    ) -> list[ChunkKey]:
+        # «или» вместо «и»: в вопросе всегда есть слова, которых нет в нужном месте. Лексемы
+        # уже экранированы plainto_tsquery, а « & » внутри лексемы не бывает
+        every_word = cast(func.plainto_tsquery(cast("russian", REGCONFIG), query), Text)
+        any_word = cast(func.replace(every_word, " & ", " | "), TSQUERY)
+        row = SearchChunkRow
+        statement = (
+            select(row.source_id, row.position)
+            .where(row.search.op("@@")(any_word))
+            .order_by(func.ts_rank(row.search, any_word).desc(), row.source_id, row.position)
+            .limit(limit)
+        )
+        if kinds is not None:
+            statement = statement.join(SearchSourceRow).where(_source_kind().in_(kinds))
+        async with self._session() as session:
+            return [(sid, position) for sid, position in await session.execute(statement)]
+
+    async def vector_sources(self, model: str) -> list[VectorSource]:
+        row = SearchSourceRow
+        async with self._session() as session:
+            rows = await session.execute(
+                select(row.id, _source_kind(), row.indexed_at).where(
+                    row.model == model, row.error.is_(None)
+                )
+            )
+            return [VectorSource(sid, _kind(kind), version) for sid, kind, version in rows]
+
+    async def vectors(self, source_ids: Sequence[int]) -> list[VectorRow]:
+        row = SearchChunkRow
+        async with self._session() as session:
+            rows = await session.execute(
+                select(row.source_id, row.position, row.vector)
+                .where(row.source_id == any_(cast(list(source_ids), ARRAY(BigInteger))))
+                .order_by(row.source_id, row.position)
+            )
+            return [VectorRow(sid, position, raw) for sid, position, raw in rows if raw is not None]
+
+    async def chunks(self, keys: Sequence[ChunkKey]) -> dict[ChunkKey, FoundChunk]:
+        row, source = SearchChunkRow, SearchSourceRow
+        statement = (
+            select(
+                row,
+                _source_kind(),
+                _own(source),
+                func.coalesce(TranscriptionRow.title, DocumentRow.title, ConversationRow.title),
+                func.coalesce(
+                    TranscriptionRow.created_at, DocumentRow.created_at, ConversationRow.created_at
+                ),
+            )
+            .join(source, source.id == row.source_id)
+            .outerjoin(TranscriptionRow, TranscriptionRow.id == source.transcription_id)
+            .outerjoin(DocumentRow, DocumentRow.id == source.document_id)
+            .outerjoin(ConversationRow, ConversationRow.id == source.conversation_id)
+            .where(tuple_(row.source_id, row.position).in_(list(keys)))
+            .options(defer(row.vector), defer(row.search))
+        )
+        async with self._session() as session:
+            rows = (await session.execute(statement)).all()
+        return {
+            (c.source_id, c.position): FoundChunk(
+                kind=_kind(kind),
+                id=sid,
+                title=title,
+                created_at=created_at,
+                chunk=Chunk(
+                    text=c.text,
+                    caption=c.caption,
+                    start_at=c.start_at,
+                    end_at=c.end_at,
+                    char_start=c.char_start,
+                    char_end=c.char_end,
+                    message=c.message,
+                    speakers=tuple(c.speakers),
+                ),
+            )
+            for c, kind, sid, title, created_at in rows
+        }
+
+
+def _source_kind() -> ColumnElement[str]:
+    row = SearchSourceRow
+    return case(
+        (row.transcription_id.is_not(None), "transcription"),
+        (row.document_id.is_not(None), "document"),
+        else_="conversation",
+    )
 
 
 def _own(row: type[SearchSourceRow]) -> ColumnElement[uuid.UUID]:

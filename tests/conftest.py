@@ -86,6 +86,7 @@ class GatewayClient(httpx.AsyncClient):
     server: FakeOllamaServer
     hub: FakeHub
     cloud: FakeOpenRouter
+    search: InMemorySearchStore
     app: FastAPI
 
 
@@ -153,6 +154,7 @@ async def make_client(tmp_path: Path) -> AsyncIterator[MakeClient]:
         documents.conversations = conversations
         models, server, hub = InMemoryModelStore(), FakeOllamaServer(), FakeHub()
         router = FakeOpenRouter()
+        search = InMemorySearchStore(store, documents, conversations)
         app = create_app(
             settings,
             registry=registry,
@@ -165,7 +167,7 @@ async def make_client(tmp_path: Path) -> AsyncIterator[MakeClient]:
             models_store=models,
             cloud_store=InMemoryCloudModelStore(),
             cloud_client=router.client,
-            search_store=InMemorySearchStore(store, documents, conversations),
+            search_store=search,
             hub=ModelHub(transport=hub.transport),
             ollama_admin=OllamaAdmin(
                 "http://ollama", transport=server.transport, sleep=lambda _s: asyncio.sleep(0)
@@ -173,6 +175,8 @@ async def make_client(tmp_path: Path) -> AsyncIterator[MakeClient]:
             gpu=GpuMonitor(server.gpu),
         )
         await lifespans.enter_async_context(app.router.lifespan_context(app))
+        # индексацию тесты двигают сами: `client.app.state.indexer.step()`
+        app.state.indexing.cancel()
         # тестовые байты — не аудио: Opus кодирует фейк (настоящий — tests/test_opus.py)
         app.state.service._encode = fake_encode
         client = GatewayClient(transport=httpx.ASGITransport(app=app), base_url="http://test")
@@ -183,6 +187,7 @@ async def make_client(tmp_path: Path) -> AsyncIterator[MakeClient]:
         client.documents = documents
         client.models, client.server, client.hub = models, server, hub
         client.cloud = router
+        client.search = search
         client.app = app
         clients.append(client)
         return client
