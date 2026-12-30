@@ -25,6 +25,12 @@ def _model(spec: AnySpec) -> dict[str, object]:
         model["context_length"] = spec.context_length
     if isinstance(spec, CloudSpec | GatewaySpec):
         model["cloud"] = True
+    if isinstance(spec, CloudSpec):
+        # нет поля — уровни рассуждений неизвестны: UI предложит общий список
+        if spec.efforts is not None:
+            model["efforts"] = spec.efforts
+        if spec.default_effort is not None:
+            model["default_effort"] = spec.default_effort
     if isinstance(spec, GatewaySpec):
         model["provider"] = spec.provider
     return model

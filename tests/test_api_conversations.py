@@ -65,7 +65,7 @@ async def test_create_returns_201_and_get(make_client):
         ({"title": "x" * 201}, "title"),
         ({"settings": {**SETTINGS, "temperature": 3}}, "temperature"),
         ({"settings": {**SETTINGS, "max_tokens": 0}}, "max_tokens"),
-        ({"settings": {**SETTINGS, "reasoning_effort": "max"}}, "reasoning_effort"),
+        ({"settings": {**SETTINGS, "reasoning_effort": "ultra"}}, "reasoning_effort"),
         ({"settings": {**SETTINGS, "model": ""}}, "model"),
         ({"messages": [user(images=[{"name": "a", "data_url": "http://x/a.png"}])]}, "data_url"),
         ({"messages": [{**user(), "status": "done"}]}, "status"),

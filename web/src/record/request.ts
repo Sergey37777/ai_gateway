@@ -3,6 +3,8 @@
 import type { ChatCompletionCreateParamsStreaming } from "openai/resources/chat/completions";
 import type { streamChat } from "../api/chat";
 import { ApiError } from "../api/errors";
+import type { UiModel } from "../api/types";
+import { quietEffort } from "../chat/effort";
 import { buildRequest, type ChatSettings } from "../chat/request";
 import type { ChatMessage } from "../chat/state";
 import { CHARS_PER_TOKEN, splitLines } from "./context";
@@ -15,6 +17,8 @@ const NOTES_HEAD = "Подробные заметки по записи (не д
 /** Часть длинной записи: на такую модель пишет заметки, ничего не пропуская. */
 const PART_CHARS = 24_000;
 const NOTES_TOKENS = 3000;
+/** Рассуждения тратят тот же предел токенов: без запаса на сами заметки могло бы не остаться. */
+const THOUGHT_TOKENS = 4000;
 
 // проверено на gemma4:12b: все таймкоды — из записи, вопрос не по теме — «в записи нет»
 const RULES =
@@ -54,7 +58,7 @@ export interface ContextJob {
   lines: readonly string[];
   /** Сколько знаков помещается в окно модели. */
   budget: number;
-  model: string;
+  model: UiModel;
   stream: typeof streamChat;
   signal: AbortSignal;
   /** Перед каждой частью длинной записи: номер с единицы и всего частей. */
@@ -84,12 +88,14 @@ async function partNotes(
   count: number,
   maxTokens: number,
 ): Promise<string> {
+  const effort = quietEffort(job.model);
+  const limit = effort === "none" ? maxTokens : maxTokens + THOUGHT_TOKENS;
   const body: ChatCompletionCreateParamsStreaming = {
-    model: job.model,
+    model: job.model.id,
     stream: true,
     stream_options: { include_usage: true },
-    max_tokens: maxTokens,
-    reasoning_effort: "none",
+    max_tokens: limit,
+    ...(effort !== null && { reasoning_effort: effort }),
     messages: [
       {
         role: "system",
@@ -116,6 +122,6 @@ async function partNotes(
     );
   }
   // обрезанные заметки не выдаются за полные: модель скажет, что дальше не знает
-  const cut = used >= maxTokens ? "\n[заметки по концу этой части не поместились]" : "";
+  const cut = used >= limit ? "\n[заметки по концу этой части не поместились]" : "";
   return `${text.trim()}${cut}`;
 }

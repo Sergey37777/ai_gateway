@@ -3,7 +3,7 @@
 import asyncio
 import contextlib
 import time
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Callable, Iterable
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
@@ -12,7 +12,7 @@ from typing import Protocol
 
 from loguru import logger
 from pydantic import BaseModel, Field, ValidationError
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from ai_gateway.backends.base import JsonObject
@@ -21,6 +21,7 @@ from ai_gateway.db.models import CloudModelRow
 from ai_gateway.db.session import session_scope
 from ai_gateway.errors import GatewayError, model_exists
 from ai_gateway.private_file import write_private
+from ai_gateway.reasoning import ReasoningEffort, parse_effort
 from ai_gateway.registry import CloudSpec, ModelRegistry
 
 _USAGE_TTL = 60.0
@@ -38,6 +39,9 @@ class CloudModel:
     input_price: float
     output_price: float
     vision: bool
+    # уровни рассуждений; None — неизвестны, () — выбирать нечего
+    efforts: tuple[ReasoningEffort, ...] | None = None
+    default_effort: ReasoningEffort | None = None
 
     @property
     def free(self) -> bool:
@@ -49,7 +53,19 @@ class CloudModelStore(Protocol):
 
     async def list(self) -> list[CloudModel]: ...
     async def add(self, model: CloudModel) -> None: ...
+    async def set_reasoning(
+        self,
+        name: str,
+        efforts: tuple[ReasoningEffort, ...] | None,
+        default_effort: ReasoningEffort | None,
+    ) -> None: ...
     async def delete(self, name: str) -> None: ...
+
+
+def _efforts(values: Iterable[str] | None) -> tuple[ReasoningEffort, ...] | None:
+    if values is None:
+        return None
+    return tuple(effort for effort in map(parse_effort, values) if effort is not None)
 
 
 class SqlCloudModelStore:
@@ -73,6 +89,8 @@ class SqlCloudModelStore:
                     input_price=row.input_price,
                     output_price=row.output_price,
                     vision=row.vision,
+                    efforts=_efforts(row.efforts),
+                    default_effort=parse_effort(row.default_effort),
                 )
                 for row in rows
             ]
@@ -80,6 +98,22 @@ class SqlCloudModelStore:
     async def add(self, model: CloudModel) -> None:
         async with self._session() as session:
             session.add(CloudModelRow(**asdict(model)))
+
+    async def set_reasoning(
+        self,
+        name: str,
+        efforts: tuple[ReasoningEffort, ...] | None,
+        default_effort: ReasoningEffort | None,
+    ) -> None:
+        async with self._session() as session:
+            await session.execute(
+                update(CloudModelRow)
+                .where(CloudModelRow.name == name)
+                .values(
+                    efforts=None if efforts is None else list(efforts),
+                    default_effort=default_effort,
+                )
+            )
 
     async def delete(self, name: str) -> None:
         async with self._session() as session:
@@ -280,12 +314,12 @@ class CloudService:
 
     async def _sync(self) -> None:
         """Реестр = сохранённые модели, если есть ключ; без ключа облачных моделей нет."""
+        # сначала чтение: между снятием и возвратом имён ждать нельзя — запрос получил бы 404
+        models = [] if self.key is None else await self._store.list()
         for name in self._registered:
             self._registry.remove_chat(name)
         self._registered.clear()
-        if self.key is None:
-            return
-        for model in await self._store.list():
+        for model in models:
             if self._registry.has(model.name):
                 logger.warning("Облачная модель {}: имя занято локальной", model.name)
                 continue
@@ -295,6 +329,8 @@ class CloudService:
                     model=model.model,
                     context_length=model.context_length,
                     free=model.free,
+                    efforts=model.efforts,
+                    default_effort=model.default_effort,
                 )
             )
             self._registered.add(model.name)
@@ -304,8 +340,33 @@ class CloudService:
 
     async def offers(self) -> list[CloudOffer]:
         if self._offers is None or self._clock() - self._offers[0] >= _OFFERS_TTL:
-            self._offers = (self._clock(), await self.client.offers())
+            offers = await self.client.offers()
+            self._offers = (self._clock(), offers)
+            await self._update_reasoning(offers)
+            return offers
         return self._offers[1]
+
+    async def refresh(self) -> None:
+        """Уровни рассуждений добавленных моделей из каталога; сбой не мешает работе."""
+        try:
+            if self.key is not None and await self._store.list():
+                await self.offers()
+        except Exception as error:  # фоновая задача: её ошибка всплыла бы при остановке шлюза
+            logger.warning("Уровни рассуждений облачных моделей не обновлены: {!r}", error)
+
+    async def _update_reasoning(self, offers: list[CloudOffer]) -> None:
+        found = {offer.id: (offer.efforts, offer.default_effort) for offer in offers}
+        async with self._lock:
+            changed = [
+                (model.name, *found[model.model])
+                for model in await self._store.list()
+                if model.model in found
+                and found[model.model] != (model.efforts, model.default_effort)
+            ]
+            for name, efforts, default_effort in changed:
+                await self._store.set_reasoning(name, efforts, default_effort)
+            if changed:
+                await self._sync()
 
     async def add(self, model_id: str, name: str) -> CloudModel:
         if self.key is None:
@@ -326,6 +387,8 @@ class CloudService:
                 input_price=offer.input_price,
                 output_price=offer.output_price,
                 vision=offer.vision,
+                efforts=offer.efforts,
+                default_effort=offer.default_effort,
             )
             await self._store.add(model)
             await self._sync()

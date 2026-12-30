@@ -10,7 +10,7 @@ from collections.abc import Sequence
 from contextlib import AbstractAsyncContextManager
 from dataclasses import asdict, dataclass
 from datetime import datetime
-from typing import Literal, Protocol, cast, get_args
+from typing import Literal, Protocol
 
 from sqlalchemy import ColumnElement, delete, exists, func, literal, or_, select, tuple_, union_all
 from sqlalchemy import cast as cast_
@@ -34,8 +34,8 @@ from ai_gateway.errors import (
     document_not_found,
     linked_transcription_not_found,
 )
+from ai_gateway.reasoning import ReasoningEffort, parse_effort
 
-ReasoningEffort = Literal["none", "low", "medium", "high"]
 AnswerStatus = Literal["done", "stopped", "error"]
 
 MAX_TITLE = 200
@@ -234,13 +234,6 @@ def settings_json(settings: ChatSettings) -> dict[str, object]:
     }
 
 
-def _effort(value: object) -> ReasoningEffort | None:
-    for effort in get_args(ReasoningEffort):
-        if value == effort:
-            return cast(ReasoningEffort, effort)
-    return None
-
-
 def settings_from_json(data: dict[str, object]) -> ChatSettings:
     """Настройки из JSONB; неизвестное или битое значение — «не задано»."""
     temperature = data.get("temperature")
@@ -250,7 +243,7 @@ def settings_from_json(data: dict[str, object]) -> ChatSettings:
         system_prompt=str(data.get("system_prompt", "")),
         temperature=float(temperature) if isinstance(temperature, int | float) else None,
         max_tokens=max_tokens if isinstance(max_tokens, int) else None,
-        reasoning_effort=_effort(data.get("reasoning_effort")),
+        reasoning_effort=parse_effort(data.get("reasoning_effort")),
     )
 
 

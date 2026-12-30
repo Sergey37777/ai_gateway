@@ -406,6 +406,8 @@ def create_app(
         )
         app.state.gateways = gateway_service
         await gateway_service.restore()
+        # каталог — в фоне: без интернета шлюз стартует как обычно
+        refreshing = asyncio.create_task(cloud_service.refresh())
 
         sweeper = asyncio.create_task(mgr.run_sweeper(settings.sweep_interval))
         worker = asyncio.create_task(Worker(service, jobs_store).run())
@@ -425,9 +427,9 @@ def create_app(
                 yield
         finally:
             # прерванная задача останется running и при следующем старте вернётся в очередь
-            for task in (worker, sweeper, indexing):
+            for task in (worker, sweeper, indexing, refreshing):
                 task.cancel()
-            for task in (worker, sweeper, indexing):
+            for task in (worker, sweeper, indexing, refreshing):
                 with contextlib.suppress(asyncio.CancelledError):
                     await task
             await installer.shutdown()

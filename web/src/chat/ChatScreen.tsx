@@ -373,6 +373,7 @@ export function ChatScreen({
           </div>
           <ChatSettings
             value={draft}
+            model={models.find((m) => m.id === available(model))}
             onChange={(value) => {
               changeSettings(available(model), value);
             }}

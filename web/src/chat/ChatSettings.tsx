@@ -1,20 +1,20 @@
-import type { ReasoningEffort } from "./request";
+import type { ReasoningEffort, UiModel } from "../api/types";
+import { effortFor, effortsOf } from "./effort";
 import { parseMaxTokens, parseTemperature, type SettingsDraft } from "./settings";
 
 interface Props {
   value: SettingsDraft;
+  /** Модель диалога: от неё зависят уровни рассуждений. */
+  model: UiModel | undefined;
   onChange: (value: SettingsDraft) => void;
 }
 
-const EFFORTS: { value: ReasoningEffort | ""; label: string }[] = [
-  { value: "", label: "по умолчанию" },
-  { value: "none", label: "выключить (none)" },
-  { value: "low", label: "low" },
-  { value: "medium", label: "medium" },
-  { value: "high", label: "high" },
-];
-
-export function ChatSettings({ value, onChange }: Props) {
+export function ChatSettings({ value, model, onChange }: Props) {
+  const efforts = effortsOf(model);
+  const byDefault = model?.default_effort;
+  // показано то, что уйдёт: выбранное для другой модели этой может не подходить
+  const effort: ReasoningEffort | "" =
+    value.reasoningEffort === "" ? "" : (effortFor(model, value.reasoningEffort) ?? "");
   const temperatureInvalid =
     value.temperature.trim() !== "" && parseTemperature(value.temperature) === null;
   const maxTokensInvalid =
@@ -61,23 +61,28 @@ export function ChatSettings({ value, onChange }: Props) {
               }}
             />
           </div>
-          <div className="field">
-            <label htmlFor="chat-reasoning">Рассуждения</label>
-            <select
-              id="chat-reasoning"
-              value={value.reasoningEffort}
-              onChange={(event) => {
-                const effort = EFFORTS.find((e) => e.value === event.target.value)?.value ?? "";
-                onChange({ ...value, reasoningEffort: effort });
-              }}
-            >
-              {EFFORTS.map((e) => (
-                <option key={e.value} value={e.value}>
-                  {e.label}
+          {efforts.length > 0 && (
+            <div className="field">
+              <label htmlFor="chat-reasoning">Рассуждения</label>
+              <select
+                id="chat-reasoning"
+                value={effort}
+                onChange={(event) => {
+                  const picked = efforts.find((e) => e === event.target.value) ?? "";
+                  onChange({ ...value, reasoningEffort: picked });
+                }}
+              >
+                <option value="">
+                  {byDefault === undefined ? "по умолчанию" : `по умолчанию (${byDefault})`}
                 </option>
-              ))}
-            </select>
-          </div>
+                {efforts.map((e) => (
+                  <option key={e} value={e}>
+                    {e === "none" ? "выключить (none)" : e}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
         </div>
       </div>
     </details>

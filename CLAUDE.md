@@ -187,7 +187,9 @@ npm run test:e2e             # Playwright: сборка + реальный шл�
   (`openai_proxy.py`). 401 провайдера отдаётся как 502 `cloud_key_rejected`: 401 значит ключ шлюза.
   Поля, подменяющие модель или приватность, из запроса убираются. Облачная модель не выбирается сама, пока
   есть локальная (`questionSettings`, `agentModel`, порядок в `/ui/config`), и подписана «облако»
-  (`web/src/cloud/label.ts`). UI — `web/src/cloud/`.
+  (`web/src/cloud/label.ts`). UI — `web/src/cloud/`. Уровни рассуждений — `reasoning.py`, из каталога
+  (`parse_reasoning`; обновляются в фоне при старте): `efforts` в `/ui/config` нет — неизвестны (общий список),
+  пусто — выбирать нечего. Неподходящий уровень UI не отправляет — `chat/effort.ts`, сверка в `useChatSession`.
 - **Этап 11 — поиск по смыслу:** `EmbeddingSpec` в реестре (`backend: ollama-embedding`, ключ
   `default_embedding`; нет ключа — только слова), `backends/ollama_embed.py` (нативный `/api/embed`:
   `truncate: false` — иначе Ollama режет текст молча, `num_gpu: 0` — на процессоре), `/v1/embeddings`.

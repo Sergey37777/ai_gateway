@@ -17,13 +17,22 @@ import type {
   ConversationPage,
   DocumentLink,
   ImportedOrigin,
+  ReasoningEffort,
   SearchLink,
   TailResult,
   TranscriptionLink,
 } from "./types";
 
 const BASE = "/api/conversations";
-const EFFORTS = ["none", "low", "medium", "high"] as const;
+const EFFORTS = [
+  "none",
+  "minimal",
+  "low",
+  "medium",
+  "high",
+  "xhigh",
+  "max",
+] as const satisfies readonly ReasoningEffort[];
 const STATUSES = ["done", "stopped", "error"] as const;
 
 function numberOrNull(value: unknown): value is number | null {

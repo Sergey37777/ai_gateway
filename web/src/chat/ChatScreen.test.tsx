@@ -5,9 +5,9 @@ import type { ChatCompletionCreateParamsStreaming } from "openai/resources/chat/
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { ChatEvent } from "../api/chat";
 import { ApiError } from "../api/errors";
-import type { UiConfig } from "../api/types";
-import type { ApiChatSettings, Conversation } from "../api/types";
+import type { ApiChatSettings, Conversation, UiConfig, UiModel } from "../api/types";
 import { ChatScreen } from "./ChatScreen";
+import { ModelList } from "./effort";
 
 const CONFIG: UiConfig = {
   max_upload_mb: 200,
@@ -182,20 +182,29 @@ function fakeConversations(initial: Conversation[] = []) {
 
 type Api = Required<NonNullable<ComponentProps<typeof ChatScreen>["deps"]>>;
 
-function setup(options: { conversationId?: string | null; conversations?: Conversation[] } = {}) {
+interface SetupOptions {
+  conversationId?: string | null;
+  conversations?: Conversation[];
+  config?: UiConfig;
+}
+
+function setup(options: SetupOptions = {}) {
+  const config = options.config ?? CONFIG;
   const fake = fakeStream();
   const conversations = fakeConversations(options.conversations);
   const onDirtyChange = vi.fn<(dirty: boolean) => void>();
   const user = userEvent.setup();
   const props = (conversationId: string | null, messageAt: number | null = null) => (
-    <ChatScreen
-      config={CONFIG}
-      onDirtyChange={onDirtyChange}
-      conversationId={conversationId}
-      messageAt={messageAt}
-      visible
-      deps={{ streamChat: fake.streamChat, ...conversations.api }}
-    />
+    <ModelList.Provider value={config.models}>
+      <ChatScreen
+        config={config}
+        onDirtyChange={onDirtyChange}
+        conversationId={conversationId}
+        messageAt={messageAt}
+        visible
+        deps={{ streamChat: fake.streamChat, ...conversations.api }}
+      />
+    </ModelList.Provider>
   );
   const view = render(props(options.conversationId ?? null));
   const navigate = (conversationId: string | null, messageAt: number | null = null) => {
@@ -329,6 +338,39 @@ test("сырой HTML в ответе не рендерится", async () => {
   await screen.findByRole("button", { name: "Перегенерировать" });
   expect(document.querySelector(".chat-messages script")).toBeNull();
   expect(document.querySelector(".chat-messages img")).toBeNull();
+});
+
+test("уровень рассуждений, которого у модели нет, не отправляется, а выбранный — сохраняется", async () => {
+  const claude: UiModel = {
+    id: "claude",
+    kind: "chat",
+    cloud: true,
+    efforts: ["low", "medium", "high", "xhigh", "max"],
+    default_effort: "medium",
+  };
+  const { user, call, calls, api } = setup({
+    config: { ...CONFIG, models: [...CONFIG.models, claude] },
+  });
+  await user.click(screen.getByText("Настройки"));
+  await user.selectOptions(screen.getByLabelText("Рассуждения"), "none");
+  await user.selectOptions(screen.getByLabelText("Модель"), "claude");
+  await send(user, "?");
+  await waitFor(() => {
+    expect(calls).toHaveLength(1);
+  });
+  expect(call(0).body.model).toBe("claude");
+  expect(call(0).body).not.toHaveProperty("reasoning_effort");
+  call(0).push({ event: { type: "content", text: "ок" } });
+  call(0).push({ end: true });
+  await user.selectOptions(screen.getByLabelText("Рассуждения"), "max");
+  await user.click(await screen.findByRole("button", { name: "Перегенерировать" }));
+  await waitFor(() => {
+    expect(calls).toHaveLength(2);
+  });
+  expect(call(1).body.reasoning_effort).toBe("max");
+  await waitFor(() => {
+    expect(api.patchConversation.mock.calls.at(-1)?.[1].settings?.reasoning_effort).toBe("max");
+  });
 });
 
 test("настройки уходят в запрос", async () => {

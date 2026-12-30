@@ -18,7 +18,7 @@ from sqlalchemy import (
     Text,
     func,
 )
-from sqlalchemy.dialects.postgresql import JSONB, TSVECTOR, UUID
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB, TSVECTOR, UUID
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 # явный regconfig: генерируемому столбцу нужна IMMUTABLE-версия to_tsvector
@@ -276,6 +276,9 @@ class CloudModelRow(Base):
     input_price: Mapped[float] = mapped_column(Float)
     output_price: Mapped[float] = mapped_column(Float)
     vision: Mapped[bool] = mapped_column(Boolean)
+    # уровни рассуждений; NULL — каталог их не называет или ещё не спрашивали
+    efforts: Mapped[list[str] | None] = mapped_column(ARRAY(Text))
+    default_effort: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 

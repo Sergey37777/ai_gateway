@@ -5,10 +5,11 @@
  * Каждое действие сообщается в `onApply` (сохранение диалога решает, что записать).
  */
 
-import { useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import type { ChatCompletionCreateParamsStreaming } from "openai/resources/chat/completions";
 import type { streamChat as defaultStreamChat } from "../api/chat";
 import { isAbortError, userMessage } from "../api/errors";
+import { effortFor, ModelList } from "./effort";
 import type { ChatSettings as RequestSettings } from "./request";
 import {
   chatReducer,
@@ -36,8 +37,11 @@ export function useChatSession(options: ChatSessionOptions) {
   const stateRef = useRef(state);
   const controllerRef = useRef<AbortController | null>(null);
   const optionsRef = useRef(options);
+  const models = useContext(ModelList);
+  const modelsRef = useRef(models);
   useEffect(() => {
     optionsRef.current = options;
+    modelsRef.current = models;
   });
 
   useEffect(
@@ -64,7 +68,11 @@ export function useChatSession(options: ChatSessionOptions) {
     controllerRef.current = controller;
     const { streamChat, buildBody, settings: current } = optionsRef.current;
     const settings = current();
-    const body = buildBody(historyBefore(next, id), settings);
+    const model = modelsRef.current.find((m) => m.id === settings.model);
+    const body = buildBody(historyBefore(next, id), {
+      ...settings,
+      reasoningEffort: effortFor(model, settings.reasoningEffort),
+    });
     void (async () => {
       try {
         for await (const event of streamChat(body, controller.signal)) {

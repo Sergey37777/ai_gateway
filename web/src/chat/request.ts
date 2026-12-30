@@ -5,9 +5,8 @@ import type {
   ChatCompletionCreateParamsStreaming,
   ChatCompletionMessageParam,
 } from "openai/resources/chat/completions";
+import type { ReasoningEffort } from "../api/types";
 import type { ChatMessage } from "./state";
-
-export type ReasoningEffort = "none" | "low" | "medium" | "high";
 
 export interface ChatSettings {
   model: string;

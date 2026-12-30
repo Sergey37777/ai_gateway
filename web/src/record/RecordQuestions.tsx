@@ -95,11 +95,14 @@ export function RecordQuestions({ record, result, models, onSeek, deps }: Props)
 
   const ask = ({ question, title }: Asked) => {
     setError(null);
-    const { model } = settings;
-    const window = models.find((m) => m.id === model)?.context_length ?? DEFAULT_WINDOW;
+    const model = models.find((m) => m.id === settings.model) ?? {
+      id: settings.model,
+      kind: "chat" as const,
+    };
+    const window = model.context_length ?? DEFAULT_WINDOW;
     const budget = contextBudget(window);
     // правка текста, имена спикеров и другая модель — другой контекст
-    const key = JSON.stringify([record.id, result.revision, result.speakers, model, budget]);
+    const key = JSON.stringify([record.id, result.revision, result.speakers, model.id, budget]);
     const ready = contexts.get(key);
     if (ready !== undefined) {
       open({ kind: "new", question, title, context: ready });

@@ -10,6 +10,7 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 
 from ai_gateway.errors import GatewayError, diarization_unavailable
+from ai_gateway.reasoning import ReasoningEffort
 
 
 class WhisperSpec(BaseModel):
@@ -48,6 +49,9 @@ class CloudSpec(BaseModel):
     context_length: int
     # цены нулевые: предел трат к модели не относится
     free: bool = False
+    # допустимые уровни рассуждений; None — неизвестны, () — выбирать нечего
+    efforts: tuple[ReasoningEffort, ...] | None = None
+    default_effort: ReasoningEffort | None = None
 
 
 class GatewaySpec(BaseModel):

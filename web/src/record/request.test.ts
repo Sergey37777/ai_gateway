@@ -1,5 +1,6 @@
 import { expect, test, vi } from "vitest";
 import type { ChatEvent, streamChat } from "../api/chat";
+import type { UiModel } from "../api/types";
 import { isNotes, prepareContext, recordSystemPrompt } from "./request";
 
 type Stream = typeof streamChat;
@@ -15,13 +16,14 @@ function answering(texts: string[], tokens = 10) {
   });
 }
 
-function job(stream: Stream, lines: string[], budget: number) {
+const LOCAL: UiModel = { id: "m", kind: "chat" };
+
+function job(stream: Stream, lines: string[], budget: number, model = LOCAL) {
   const onPart = vi.fn<(part: number, count: number) => void>();
   const { signal } = new AbortController();
   return {
     onPart,
-    run: () =>
-      prepareContext({ title: "Планёрка", lines, budget, model: "m", stream, signal, onPart }),
+    run: () => prepareContext({ title: "Планёрка", lines, budget, model, stream, signal, onPart }),
   };
 }
 
@@ -46,6 +48,21 @@ test("длинная — заметки по частям по порядку", 
   const body = stream.mock.calls[1]?.[0];
   expect(body).toMatchObject({ model: "m", reasoning_effort: "none", max_tokens: 714 });
   expect(body?.messages[1]?.content).toBe("б".repeat(3000));
+});
+
+test("рассуждения не отключаются — слабейший уровень и запас токенов на них", async () => {
+  const stream = answering(["x", "y"], 714);
+  const lines = ["а".repeat(3000), "б".repeat(3000)];
+  const model: UiModel = { id: "claude", kind: "chat", efforts: ["low", "high"] };
+  expect(await job(stream, lines, 4000, model).run()).not.toContain("не поместились");
+  expect(stream.mock.calls[0]?.[0]).toMatchObject({ reasoning_effort: "low", max_tokens: 4714 });
+});
+
+test("уровней у модели нет — поле не отправляется", async () => {
+  const stream = answering(["x", "y"]);
+  const lines = ["а".repeat(3000), "б".repeat(3000)];
+  await job(stream, lines, 4000, { id: "gpt-4o", kind: "chat", efforts: [] }).run();
+  expect(stream.mock.calls[0]?.[0]).not.toHaveProperty("reasoning_effort");
 });
 
 test("обрезанные заметки помечаются, пустой ответ — ошибка", async () => {

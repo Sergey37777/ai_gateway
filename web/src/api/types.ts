@@ -2,6 +2,8 @@
 
 export type ModelKind = "transcription" | "chat" | "diarization" | "embedding";
 
+export type ReasoningEffort = "none" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
+
 export interface UiModel {
   id: string;
   kind: ModelKind;
@@ -11,6 +13,10 @@ export interface UiModel {
   cloud?: boolean;
   /** Название стороннего шлюза (этап 14); у OpenRouter поля нет. */
   provider?: string;
+  /** Допустимые уровни рассуждений, от слабого; нет поля — неизвестны, пусто — выбирать нечего. */
+  efforts?: readonly ReasoningEffort[];
+  /** Уровень, с которым модель отвечает, если он не задан. */
+  default_effort?: ReasoningEffort;
 }
 
 export interface UiLanguage {
@@ -138,7 +144,7 @@ export interface ApiChatSettings {
   system_prompt: string;
   temperature: number | null;
   max_tokens: number | null;
-  reasoning_effort: "none" | "low" | "medium" | "high" | null;
+  reasoning_effort: ReasoningEffort | null;
 }
 
 export interface ApiUsage {

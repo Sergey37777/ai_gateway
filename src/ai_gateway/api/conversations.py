@@ -34,6 +34,7 @@ from ai_gateway.conversations import (
 )
 from ai_gateway.db.session import decode_position, encode_position
 from ai_gateway.errors import GatewayError, conversation_not_found
+from ai_gateway.reasoning import ReasoningEffort
 from ai_gateway.search.store import SourceKind
 
 router = APIRouter()
@@ -64,7 +65,7 @@ class SettingsIn(_Strict):
     system_prompt: Text = ""
     temperature: Annotated[float, Field(ge=0, le=2)] | None = None
     max_tokens: Annotated[int, Field(ge=1)] | None = None
-    reasoning_effort: Literal["none", "low", "medium", "high"] | None = None
+    reasoning_effort: ReasoningEffort | None = None
 
     def to_settings(self) -> ChatSettings:
         return ChatSettings(

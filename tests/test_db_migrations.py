@@ -433,3 +433,19 @@ async def test_0012_agent_access_and_downgrade(pg_engine, postgres_url):
         with pytest.raises(IntegrityError):
             async with pg_engine.begin() as connection:
                 await connection.execute(insert, bad)
+
+
+async def test_0013_cloud_efforts_keep_models(pg_engine, postgres_url):
+    await asyncio.to_thread(downgrade, postgres_url, "0012")
+    async with pg_engine.begin() as connection:
+        await connection.execute(
+            text(
+                "INSERT INTO cloud_models (name, model, title, context_length, input_price, "
+                "output_price, vision) VALUES ('c', 'a/c', 'C', 8192, 1, 1, false)"
+            )
+        )
+    await asyncio.to_thread(migrate, postgres_url)
+    async with pg_engine.connect() as connection:
+        rows = await connection.execute(text("SELECT efforts, default_effort FROM cloud_models"))
+        # NULL — «неизвестно»: пустой список значил бы, что выбирать нечего
+        assert [tuple(row) for row in rows] == [(None, None)]

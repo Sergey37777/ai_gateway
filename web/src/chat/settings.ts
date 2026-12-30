@@ -1,6 +1,6 @@
 /** Черновик настроек чата из полей формы и его разбор. */
 
-import type { ReasoningEffort } from "./request";
+import type { ReasoningEffort } from "../api/types";
 
 export interface SettingsDraft {
   systemPrompt: string;

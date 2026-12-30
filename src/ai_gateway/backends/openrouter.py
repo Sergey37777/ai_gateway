@@ -1,6 +1,6 @@
 """OpenRouter: чат, каталог с ценами и расход по ключу (этап 13)."""
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 
 import httpx
@@ -9,6 +9,7 @@ from loguru import logger
 from ai_gateway.backends.base import JsonObject
 from ai_gateway.backends.openai_proxy import LOG_LIMIT, OpenAiProxy
 from ai_gateway.errors import GatewayError, model_unavailable
+from ai_gateway.reasoning import EFFORTS, ReasoningEffort, parse_effort
 from ai_gateway.registry import CloudSpec
 
 BASE_URL = "https://openrouter.ai/api/v1"
@@ -26,6 +27,40 @@ class CloudOffer:
     output_price: float
     vision: bool
     tools: bool
+    efforts: tuple[ReasoningEffort, ...] | None
+    default_effort: ReasoningEffort | None
+
+
+def parse_reasoning(
+    raw: object, parameters: Sequence[object]
+) -> tuple[tuple[ReasoningEffort, ...] | None, ReasoningEffort | None]:
+    """Допустимые уровни рассуждений (от слабого) и уровень, когда он не задан.
+
+    Уровни `None` — неизвестны: модель рассуждает, но каталог их не называет. Пустые — выбирать
+    нечего: не рассуждает или рассуждает всегда одинаково.
+    """
+    if "reasoning" not in parameters:
+        return (), None
+    if not isinstance(raw, dict):
+        return None, None
+    mandatory = raw.get("mandatory") is True
+    enabled = raw.get("default_enabled")
+    efforts: tuple[ReasoningEffort, ...] | None
+    supported = raw.get("supported_efforts")
+    if isinstance(supported, list):
+        efforts = tuple(effort for effort in EFFORTS if effort in supported)
+    elif supported is None and "supported_efforts" in raw:
+        efforts = EFFORTS  # так каталог отмечает «любой уровень»
+    else:
+        efforts = () if mandatory else None
+    if efforts is not None and mandatory:
+        # отключить нельзя: такой запрос модель отклонит
+        efforts = tuple(effort for effort in efforts if effort != "none")
+    if not mandatory and enabled is False:
+        return efforts, "none"
+    default = parse_effort(raw.get("default_effort"))
+    known = (mandatory or enabled is True) and efforts is not None and default in efforts
+    return efforts, default if known else None
 
 
 def _price(pricing: Mapping[str, object], key: str) -> float | None:
@@ -58,6 +93,8 @@ def parse_offer(raw: object) -> CloudOffer | None:
     input_price, output_price = _price(pricing, "prompt"), _price(pricing, "completion")
     if input_price is None or output_price is None:
         return None
+    parameters = raw.get("supported_parameters") or []
+    efforts, default_effort = parse_reasoning(raw.get("reasoning"), parameters)
     return CloudOffer(
         id=model_id,
         title=title,
@@ -65,7 +102,9 @@ def parse_offer(raw: object) -> CloudOffer | None:
         input_price=input_price,
         output_price=output_price,
         vision="image" in (architecture.get("input_modalities") or []),
-        tools="tools" in (raw.get("supported_parameters") or []),
+        tools="tools" in parameters,
+        efforts=efforts,
+        default_effort=default_effort,
     )
 
 

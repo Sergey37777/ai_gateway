@@ -67,6 +67,7 @@ from ai_gateway.errors import (
 from ai_gateway.gateways import Gateway, GatewayModel
 from ai_gateway.gpu import Gpu
 from ai_gateway.installed import CheckResult, InstalledModel
+from ai_gateway.reasoning import ReasoningEffort
 from ai_gateway.registry import DiarizationSpec, WhisperSpec
 from ai_gateway.search.chunks import Chunk
 from ai_gateway.search.ranking import ChunkKey
@@ -1271,6 +1272,16 @@ class InMemoryCloudModelStore:
     async def add(self, model: CloudModel) -> None:
         self.models[model.name] = model
 
+    async def set_reasoning(
+        self,
+        name: str,
+        efforts: tuple[ReasoningEffort, ...] | None,
+        default_effort: ReasoningEffort | None,
+    ) -> None:
+        self.models[name] = replace(
+            self.models[name], efforts=efforts, default_effort=default_effort
+        )
+
     async def delete(self, name: str) -> None:
         self.models.pop(name, None)
 
@@ -1295,12 +1306,23 @@ class FakeOpenRouter:
     def __init__(self) -> None:
         self.usage = 1.5
         self.usage_requests = 0
+        self.catalog_requests = 0
         self.cost: float | None = 0.25
         self.requests: list[JsonObject] = []
         self.auth: list[str | None] = []
         self.failure: httpx.Response | None = None
-        self.offers = [
-            cloud_offer("anthropic/claude", "0.000003"),
+        # None — каталог не отвечает
+        self.offers: list[JsonObject] | None = [
+            cloud_offer(
+                "anthropic/claude",
+                "0.000003",
+                supported_parameters=["tools", "reasoning", "reasoning_effort"],
+                reasoning={
+                    "mandatory": True,
+                    "supported_efforts": ["max", "xhigh", "high", "medium", "low"],
+                    "default_effort": "medium",
+                },
+            ),
             cloud_offer("z-ai/glm:free", "0"),
             cloud_offer("anthropic/claude:batch", "0.0000015"),
             cloud_offer("~z-ai/latest", "0"),
@@ -1317,6 +1339,9 @@ class FakeOpenRouter:
         auth = request.headers.get("authorization")
         if request.url.path.endswith("/models"):
             assert auth is None  # каталог публичный: ключ не отправляем
+            self.catalog_requests += 1
+            if self.offers is None:
+                raise httpx.ConnectError("нет сети")
             return httpx.Response(200, json={"data": self.offers})
         if auth != f"Bearer {CLOUD_KEY}":
             return httpx.Response(401, json={"error": {"code": 401, "message": "User not found."}})
