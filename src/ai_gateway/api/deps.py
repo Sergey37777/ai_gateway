@@ -16,6 +16,7 @@ from ai_gateway.hub import ModelHub
 from ai_gateway.installer import ModelInstaller
 from ai_gateway.jobs import TranscriptionService
 from ai_gateway.lifecycle import ModelManager
+from ai_gateway.local_efforts import LocalEfforts
 from ai_gateway.registry import ModelRegistry
 from ai_gateway.search.indexer import Indexer
 from ai_gateway.search.service import SearchService
@@ -80,6 +81,11 @@ def get_installer(request: Request) -> ModelInstaller:
 def get_cloud(request: Request) -> CloudService:
     cloud: CloudService = request.app.state.cloud
     return cloud
+
+
+def get_local_efforts(request: Request) -> LocalEfforts:
+    efforts: LocalEfforts = request.app.state.local_efforts
+    return efforts
 
 
 def get_gateways(request: Request) -> GatewayService:

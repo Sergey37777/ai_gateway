@@ -24,6 +24,27 @@ async def test_ui_config(make_client):
     assert body["languages"][0] == {"code": "en", "name": "english"}
 
 
+async def test_ui_config_local_efforts(make_client):
+    client = await make_client()
+    client.server.thinking["qwen3:14b"] = {"values": [False, True], "default": True}
+    model = (await client.get("/ui/config")).json()["models"][0]
+    assert model == {
+        "id": "qwen3-14b",
+        "kind": "chat",
+        "context_length": 16384,
+        "efforts": ["none", "medium"],
+        "default_effort": "medium",
+    }
+
+
+async def test_ui_config_without_ollama(make_client):
+    client = await make_client()
+    client.server.up = False
+    r = await client.get("/ui/config")
+    assert r.status_code == 200
+    assert "efforts" not in r.json()["models"][0]
+
+
 async def test_ui_config_without_key_when_auth_required(make_client):
     client = await make_client(api_key="secret")
     r = await client.get("/ui/config")

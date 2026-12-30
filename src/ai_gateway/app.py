@@ -63,6 +63,7 @@ from ai_gateway.installed import ModelStore, SqlModelStore
 from ai_gateway.installer import ModelInstaller
 from ai_gateway.jobs import TranscriptionService, Worker
 from ai_gateway.lifecycle import ModelManager
+from ai_gateway.local_efforts import LocalEfforts
 from ai_gateway.registry import ModelRegistry
 from ai_gateway.search.indexer import Indexer
 from ai_gateway.search.service import SearchService
@@ -371,6 +372,8 @@ def create_app(
         model_hub, admin = hub or own_hub, ollama_admin or own_admin
         assert model_hub is not None
         assert admin is not None
+        local_efforts = LocalEfforts(admin.show)
+        app.state.local_efforts = local_efforts
         installer = ModelInstaller(
             store=installed,
             registry=reg,
@@ -444,6 +447,7 @@ def create_app(
                 await gateway_service.aclose()
             if own_hub is not None:
                 await own_hub.aclose()
+            await local_efforts.aclose()
             if own_admin is not None:
                 await own_admin.aclose()
             if engine is not None:

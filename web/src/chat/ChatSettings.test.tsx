@@ -42,10 +42,29 @@ test("уровень, которого у модели нет, показан к
   expect(screen.getByLabelText("Рассуждения")).toHaveValue("");
 });
 
-test("локальная модель — прежний список", () => {
+test("уровни неизвестны — общий список", () => {
   setup({ id: "gemma", kind: "chat" }, "none");
   expect(labels()).toEqual(["по умолчанию", "выключить (none)", "low", "medium", "high"]);
   expect(screen.getByLabelText("Рассуждения")).toHaveValue("none");
+});
+
+test("переключатель: включить и выключить вместо уровней", () => {
+  setup(
+    { id: "gemma", kind: "chat", efforts: ["none", "medium"], default_effort: "medium" },
+    "high",
+  );
+  expect(labels()).toEqual(["по умолчанию (включены)", "выключить", "включить"]);
+  expect(screen.getByLabelText("Рассуждения")).toHaveValue("medium");
+});
+
+test("рассуждения по умолчанию выключены — так и сказано", () => {
+  setup({ id: "opus", kind: "chat", efforts: ["none", "low", "high"], default_effort: "none" });
+  expect(labels()[0]).toBe("по умолчанию (выключены)");
+});
+
+test("локальная модель без рассуждений — поля нет", () => {
+  setup({ id: "plain", kind: "chat", efforts: ["none"], default_effort: "none" });
+  expect(screen.queryByLabelText("Рассуждения")).not.toBeInTheDocument();
 });
 
 test("модель без уровней — поля нет", () => {

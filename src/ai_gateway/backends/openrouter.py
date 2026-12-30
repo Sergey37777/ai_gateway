@@ -9,7 +9,7 @@ from loguru import logger
 from ai_gateway.backends.base import JsonObject
 from ai_gateway.backends.openai_proxy import LOG_LIMIT, OpenAiProxy
 from ai_gateway.errors import GatewayError, model_unavailable
-from ai_gateway.reasoning import EFFORTS, ReasoningEffort, parse_effort
+from ai_gateway.reasoning import EFFORTS, Levels, ReasoningEffort, parse_effort
 from ai_gateway.registry import CloudSpec
 
 BASE_URL = "https://openrouter.ai/api/v1"
@@ -31,9 +31,7 @@ class CloudOffer:
     default_effort: ReasoningEffort | None
 
 
-def parse_reasoning(
-    raw: object, parameters: Sequence[object]
-) -> tuple[tuple[ReasoningEffort, ...] | None, ReasoningEffort | None]:
+def parse_reasoning(raw: object, parameters: Sequence[object]) -> Levels:
     """Допустимые уровни рассуждений (от слабого) и уровень, когда он не задан.
 
     Уровни `None` — неизвестны: модель рассуждает, но каталог их не называет. Пустые — выбирать

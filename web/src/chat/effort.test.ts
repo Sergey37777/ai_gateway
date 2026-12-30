@@ -27,6 +27,13 @@ test("неподдерживаемый уровень не отправляет�
   expect(effortFor(claude, null)).toBeNull();
 });
 
+test("переключатель: любой уровень другой модели — «включить»", () => {
+  const gemma: UiModel = { id: "gemma", kind: "chat", efforts: ["none", "medium"] };
+  expect(effortFor(gemma, "high")).toBe("medium");
+  expect(effortFor(gemma, "none")).toBe("none");
+  expect(effortFor(gemma, null)).toBeNull();
+});
+
 test("поменьше рассуждать: выключить, иначе самый слабый уровень", () => {
   expect(quietEffort(local)).toBe("none");
   expect(quietEffort(claude)).toBe("low");

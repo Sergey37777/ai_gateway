@@ -1,6 +1,6 @@
 import { useId } from "react";
 import type { ReasoningEffort, UiModel } from "../api/types";
-import { effortFor, effortsOf } from "./effort";
+import { effortFor, effortsOf, isSwitch, levelsOf } from "./effort";
 
 interface Props {
   /** Модель, которая будет отвечать: от неё зависят уровни. */
@@ -10,6 +10,17 @@ interface Props {
   onChange: (value: ReasoningEffort | null) => void;
   disabled?: boolean;
   className?: string;
+}
+
+function defaultText(effort: ReasoningEffort | undefined, onOff: boolean): string | null {
+  if (effort === undefined) return null;
+  if (effort === "none") return "выключены";
+  return onOff ? "включены" : effort;
+}
+
+function optionText(effort: ReasoningEffort, onOff: boolean): string {
+  if (effort === "none") return onOff ? "выключить" : "выключить (none)";
+  return onOff ? "включить" : effort;
 }
 
 /** Выбор уровня рассуждений; у модели, где выбирать нечего, его нет. */
@@ -22,8 +33,9 @@ export function EffortField({
 }: Props) {
   const id = useId();
   const efforts = effortsOf(model);
-  if (efforts.length === 0) return null;
-  const byDefault = model?.default_effort;
+  if (levelsOf(model).length === 0) return null;
+  const onOff = isSwitch(model);
+  const byDefault = defaultText(model?.default_effort, onOff);
   return (
     <div className={className}>
       <label htmlFor={id}>Рассуждения</label>
@@ -37,11 +49,11 @@ export function EffortField({
         }}
       >
         <option value="">
-          {byDefault === undefined ? "по умолчанию" : `по умолчанию (${byDefault})`}
+          {byDefault === null ? "по умолчанию" : `по умолчанию (${byDefault})`}
         </option>
         {efforts.map((effort) => (
           <option key={effort} value={effort}>
-            {effort === "none" ? "выключить (none)" : effort}
+            {optionText(effort, onOff)}
           </option>
         ))}
       </select>

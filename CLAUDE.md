@@ -190,7 +190,8 @@ npm run test:e2e             # Playwright: сборка + реальный шл�
   (`web/src/cloud/label.ts`). UI — `web/src/cloud/`. Уровни рассуждений — `reasoning.py`, из каталога
   (`parse_reasoning`; обновляются в фоне при старте): `efforts` в `/ui/config` нет — неизвестны (общий список),
   пусто — выбирать нечего. Неподходящий уровень UI не отправляет — `chat/effort.ts`, сверка в `useChatSession`;
-  выбор на всех экранах — `chat/EffortField.tsx`.
+  выбор на всех экранах — `chat/EffortField.tsx`. У локальных уровни сообщает Ollama (`thinking` в `/api/show`) —
+  `local_efforts.py`, в памяти; у gemma4 это переключатель, по умолчанию включён, любой уровень = «включить».
 - **Этап 11 — поиск по смыслу:** `EmbeddingSpec` в реестре (`backend: ollama-embedding`, ключ
   `default_embedding`; нет ключа — только слова), `backends/ollama_embed.py` (нативный `/api/embed`:
   `truncate: false` — иначе Ollama режет текст молча, `num_gpu: 0` — на процессоре), `/v1/embeddings`.

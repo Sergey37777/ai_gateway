@@ -1094,6 +1094,8 @@ class FakeOllamaServer:
         self.used_mb = 2300
         self.model_mb = 6000
         self.created: list[JsonObject] = []
+        # как рассуждает модель; старая Ollama этого не сообщает
+        self.thinking: dict[str, JsonObject] = {}
         self.transport = httpx.MockTransport(self._handle)
 
     async def gpu(self) -> Gpu | None:
@@ -1149,7 +1151,10 @@ class FakeOllamaServer:
                 return httpx.Response(200)
             case "/api/show":
                 info = {**QWEN_INFO, "general.parameter_count": 8_000_000_000}
-                return httpx.Response(200, json={"model_info": info, "capabilities": ["vision"]})
+                shown: JsonObject = {"model_info": info, "capabilities": ["vision"]}
+                if name in self.thinking:
+                    shown["thinking"] = self.thinking[name]
+                return httpx.Response(200, json=shown)
             case "/api/generate":
                 if body.get("keep_alive") == 0:
                     self.loaded.remove(name)
