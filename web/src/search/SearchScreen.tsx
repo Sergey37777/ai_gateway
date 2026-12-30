@@ -3,8 +3,16 @@ import { userMessage } from "../api/errors";
 import { streamChat } from "../api/chat";
 import * as conversationsApi from "../api/conversations";
 import * as searchApi from "../api/search";
-import type { AnswerSource, SearchKind, SearchResult, SearchStatus, UiModel } from "../api/types";
+import type {
+  AnswerSource,
+  ReasoningEffort,
+  SearchKind,
+  SearchResult,
+  SearchStatus,
+  UiModel,
+} from "../api/types";
 import type { AnswerDeps, Opened } from "../chat/AnswerThread";
+import { EffortField } from "../chat/EffortField";
 import { questionSettings } from "../chat/questionSettings";
 import { useIsCloud, useModelLabel } from "../cloud/label";
 import { ErrorBanner } from "../components/ErrorBanner";
@@ -62,8 +70,13 @@ export function SearchScreen({ visible, answerId = null, models = NO_MODELS, dep
   // null — модель не выбирали: берётся последняя из чата, но не облачная
   const [picked, setPicked] = useState<string | null>(null);
   const suggested = questionSettings(names, isCloud);
-  const settings =
-    picked !== null && names.includes(picked) ? { ...suggested, model: picked } : suggested;
+  // undefined — рассуждения не выбирали: как в чате
+  const [pickedEffort, setPickedEffort] = useState<ReasoningEffort | null>();
+  const settings = {
+    ...suggested,
+    ...(picked !== null && names.includes(picked) && { model: picked }),
+    ...(pickedEffort !== undefined && { reasoningEffort: pickedEffort }),
+  };
   const [thread, setThread] = useState<Thread | null>(null);
   const [answersKey, setAnswersKey] = useState(0);
   const [input, setInput] = useState("");
@@ -241,20 +254,29 @@ export function SearchScreen({ visible, answerId = null, models = NO_MODELS, dep
             </label>
           ))}
         </fieldset>
-        {names.length > 1 && (
-          <select
-            aria-label="Модель для ответа"
-            value={settings.model}
-            onChange={(event) => {
-              setPicked(event.target.value);
-            }}
-          >
-            {names.map((name) => (
-              <option key={name} value={name}>
-                {modelLabel(name)}
-              </option>
-            ))}
-          </select>
+        {names.length > 0 && (
+          <div className="question-controls">
+            {names.length > 1 && (
+              <select
+                aria-label="Модель для ответа"
+                value={settings.model}
+                onChange={(event) => {
+                  setPicked(event.target.value);
+                }}
+              >
+                {names.map((name) => (
+                  <option key={name} value={name}>
+                    {modelLabel(name)}
+                  </option>
+                ))}
+              </select>
+            )}
+            <EffortField
+              model={models.find((m) => m.id === settings.model)}
+              value={settings.reasoningEffort}
+              onChange={setPickedEffort}
+            />
+          </div>
         )}
       </div>
       {isCloud(settings.model) && (

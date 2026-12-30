@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 
 test("облачные модели: без ключа — форма и предупреждение, плохой ключ отклонён шлюзом", async ({
   page,
@@ -13,8 +13,8 @@ test("облачные модели: без ключа — форма и пре�
   expect(state).toMatchObject({ connected: false, models: [] });
 });
 
-test("уровни рассуждений — от модели: выбранный уходит в запрос", async ({ page }) => {
-  // облако подменено: настоящий запрос стоил бы денег
+/** Claude и GPT-4o в списке моделей; ответы подменены: настоящий запрос стоил бы денег. */
+async function fakeCloud(page: Page): Promise<unknown[]> {
   await page.route("**/ui/config", async (route) => {
     const config = await (await route.fetch()).text();
     const cloud = { kind: "chat", context_length: 200_000, cloud: true };
@@ -38,6 +38,11 @@ test("уровни рассуждений — от модели: выбранн�
       body: `data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n`,
     });
   });
+  return bodies;
+}
+
+test("уровни рассуждений — от модели: выбранный уходит в запрос", async ({ page }) => {
+  const bodies = await fakeCloud(page);
   await page.goto("/#chat");
   // такое же поле есть на скрытой вкладке распознавания
   const model = page.getByRole("tabpanel", { name: "Чат" }).getByLabel("Модель", { exact: true });
@@ -65,4 +70,43 @@ test("уровни рассуждений — от модели: выбранн�
   await page.reload();
   await page.locator(".chat-settings summary").click();
   await expect(page.getByLabel("Рассуждения")).toHaveValue("max");
+});
+
+test("вопрос к архиву: свой уровень рассуждений, на телефоне помещается", async ({ page }) => {
+  const bodies = await fakeCloud(page);
+  // находка подменена: документ попадает в индекс только через минуту тишины
+  await page.route("**/api/search", async (route) => {
+    const hit = {
+      kind: "document",
+      id: "00000000-0000-4000-8000-000000000001",
+      title: "План",
+      caption: "План",
+      created_at: "2026-12-12T10:00:00Z",
+      text: "Запуск в марте, бюджет утверждён.",
+      score: 0.03,
+      start: null,
+      end: null,
+      speakers: [],
+      char_start: 0,
+      char_end: 33,
+      message: null,
+    };
+    await route.fulfill({ json: { mode: "hybrid", data: [hit] } });
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/#search");
+  const panel = page.getByRole("tabpanel", { name: "Поиск" });
+  await panel.getByLabel("Модель для ответа").selectOption("claude");
+  await panel.getByLabel("Рассуждения").selectOption("xhigh");
+  const overflow = () =>
+    page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    );
+  expect(await overflow()).toBe(0);
+  await panel.getByLabel("Что найти").fill("запуск");
+  await panel.getByRole("button", { name: "Спросить модель" }).click();
+  await expect(panel.getByText("Готово")).toBeVisible();
+  expect(bodies).toMatchObject([{ model: "claude", reasoning_effort: "xhigh" }]);
+  await expect(panel.getByLabel("Рассуждения")).toHaveValue("xhigh");
+  expect(await overflow()).toBe(0);
 });

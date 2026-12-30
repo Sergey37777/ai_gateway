@@ -1,5 +1,5 @@
-import type { ReasoningEffort, UiModel } from "../api/types";
-import { effortFor, effortsOf } from "./effort";
+import type { UiModel } from "../api/types";
+import { EffortField } from "./EffortField";
 import { parseMaxTokens, parseTemperature, type SettingsDraft } from "./settings";
 
 interface Props {
@@ -10,11 +10,6 @@ interface Props {
 }
 
 export function ChatSettings({ value, model, onChange }: Props) {
-  const efforts = effortsOf(model);
-  const byDefault = model?.default_effort;
-  // показано то, что уйдёт: выбранное для другой модели этой может не подходить
-  const effort: ReasoningEffort | "" =
-    value.reasoningEffort === "" ? "" : (effortFor(model, value.reasoningEffort) ?? "");
   const temperatureInvalid =
     value.temperature.trim() !== "" && parseTemperature(value.temperature) === null;
   const maxTokensInvalid =
@@ -61,28 +56,14 @@ export function ChatSettings({ value, model, onChange }: Props) {
               }}
             />
           </div>
-          {efforts.length > 0 && (
-            <div className="field">
-              <label htmlFor="chat-reasoning">Рассуждения</label>
-              <select
-                id="chat-reasoning"
-                value={effort}
-                onChange={(event) => {
-                  const picked = efforts.find((e) => e === event.target.value) ?? "";
-                  onChange({ ...value, reasoningEffort: picked });
-                }}
-              >
-                <option value="">
-                  {byDefault === undefined ? "по умолчанию" : `по умолчанию (${byDefault})`}
-                </option>
-                {efforts.map((e) => (
-                  <option key={e} value={e}>
-                    {e === "none" ? "выключить (none)" : e}
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
+          <EffortField
+            className="field"
+            model={model}
+            value={value.reasoningEffort === "" ? null : value.reasoningEffort}
+            onChange={(effort) => {
+              onChange({ ...value, reasoningEffort: effort ?? "" });
+            }}
+          />
         </div>
       </div>
     </details>

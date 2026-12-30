@@ -4,6 +4,7 @@ import { StrictMode, type ComponentProps } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { ApiError } from "../api/errors";
 import type { Conversation, Transcription } from "../api/types";
+import { ModelList } from "../chat/effort";
 import { CloudNames } from "../cloud/label";
 import { fakeApi, fakeStream } from "../documents/fixtures";
 import { RecordQuestions } from "./RecordQuestions";
@@ -77,7 +78,9 @@ function setup(overrides: Partial<Props> = {}, saved: Conversation[] = []) {
   const view = render(
     <StrictMode>
       <CloudNames.Provider value={CLOUD}>
-        <RecordQuestions {...props} />
+        <ModelList.Provider value={props.models}>
+          <RecordQuestions {...props} />
+        </ModelList.Provider>
       </CloudNames.Provider>
     </StrictMode>,
   );
@@ -285,4 +288,37 @@ test("модель, в окно которой запись не помещае�
   await screen.findByLabelText("Модель для ответа");
   expect(screen.getByRole("option", { name: /^tiny — запись не поместится/ })).toBeDisabled();
   expect(screen.getByRole("option", { name: "gemma" })).toBeEnabled();
+});
+
+test("рассуждения: выбор перед вопросом уходит в запрос", async () => {
+  const { user, stream } = setup();
+  await user.selectOptions(screen.getByLabelText("Рассуждения"), "low");
+  await user.click(screen.getByRole("button", { name: "Конспект" }));
+  await waitFor(() => {
+    expect(stream.calls).toHaveLength(1);
+  });
+  expect(stream.call(0).body.reasoning_effort).toBe("low");
+  expect(screen.getByLabelText("Рассуждения")).toHaveValue("low");
+});
+
+test("рассуждения открытого вопроса — его собственные, смена сохраняется", async () => {
+  const saved: Conversation = {
+    ...SAVED,
+    settings: { ...SAVED.settings, reasoning_effort: "medium" },
+  };
+  const { user, stream, fake } = setup({}, [saved]);
+  await user.click(await screen.findByRole("button", { name: /^Конспект.+/ }));
+  await screen.findByRole("button", { name: "← Все вопросы" });
+  await waitFor(() => {
+    expect(screen.getByLabelText("Рассуждения")).toHaveValue("medium");
+  });
+  await user.selectOptions(screen.getByLabelText("Рассуждения"), "none");
+  await waitFor(() => {
+    expect(fake.conversations.get("q1")?.settings.reasoning_effort).toBe("none");
+  });
+  await user.type(screen.getByRole("textbox"), "А подробнее?{Enter}");
+  await waitFor(() => {
+    expect(stream.calls).toHaveLength(1);
+  });
+  expect(stream.call(0).body.reasoning_effort).toBe("none");
 });

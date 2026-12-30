@@ -3,6 +3,7 @@ import { streamChat } from "../api/chat";
 import * as conversationsApi from "../api/conversations";
 import { isAbortError, userMessage } from "../api/errors";
 import type { ConversationItem, Transcription, UiModel } from "../api/types";
+import { EffortField } from "../chat/EffortField";
 import { questionSettings } from "../chat/questionSettings";
 import { useIsCloud, useModelLabel } from "../cloud/label";
 import { ErrorBanner } from "../components/ErrorBanner";
@@ -144,20 +145,31 @@ export function RecordQuestions({ record, result, models, onSeek, deps }: Props)
     <section className="sheet record-questions" aria-label="Спросить о записи">
       <div className="sheet-head">
         <h3>Спросить о записи</h3>
-        {mode.kind === "list" && names.length > 1 && (
-          <select
-            aria-label="Модель для вопроса"
-            value={settings.model}
-            onChange={(event) => {
-              setSettings({ ...settings, model: event.target.value });
-            }}
-          >
-            {names.map((name) => (
-              <option key={name} value={name}>
-                {modelLabel(name)}
-              </option>
-            ))}
-          </select>
+        {mode.kind === "list" && (
+          <div className="question-controls">
+            {names.length > 1 && (
+              <select
+                aria-label="Модель для вопроса"
+                value={settings.model}
+                onChange={(event) => {
+                  setSettings({ ...settings, model: event.target.value });
+                }}
+              >
+                {names.map((name) => (
+                  <option key={name} value={name}>
+                    {modelLabel(name)}
+                  </option>
+                ))}
+              </select>
+            )}
+            <EffortField
+              model={models.find((m) => m.id === settings.model)}
+              value={settings.reasoningEffort}
+              onChange={(reasoningEffort) => {
+                setSettings({ ...settings, reasoningEffort });
+              }}
+            />
+          </div>
         )}
       </div>
 

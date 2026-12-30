@@ -897,6 +897,30 @@ button.segment-time:hover .timestamp {
   gap: 14px;
 }
 
+/* модель и рассуждения рядом: поиск, записи, документы */
+.question-controls,
+.effort-field {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.effort-field {
+  flex-wrap: nowrap;
+}
+
+.effort-field select {
+  min-width: 0;
+}
+
+/* «назад» и «удалить» — в одной строке, выбор модели — под ними */
+.record-thread-bar .question-controls {
+  order: 1;
+  flex-basis: 100%;
+}
+
 .record-thread-bar {
   display: flex;
   flex-wrap: wrap;

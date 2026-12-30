@@ -3,12 +3,13 @@ import type { ChatCompletionCreateParamsStreaming } from "openai/resources/chat/
 import type { streamChat as defaultStreamChat } from "../api/chat";
 import type * as conversationsApi from "../api/conversations";
 import { ApiError, userMessage } from "../api/errors";
-import type { Conversation, UiModel } from "../api/types";
+import type { Conversation, ReasoningEffort, UiModel } from "../api/types";
 import { useModelLabel } from "../cloud/label";
 import { ErrorBanner } from "../components/ErrorBanner";
 import { CloudNotice } from "../record/CloudNotice";
 import { contextBudget, DEFAULT_WINDOW } from "../record/context";
 import { Composer } from "./Composer";
+import { EffortField } from "./EffortField";
 import { MessageList } from "./MessageList";
 import { fromApiMessages, titleFrom, toApiSettings } from "./persist";
 import type { ChatSettings } from "./request";
@@ -88,6 +89,7 @@ export function AnswerThread({
   const contextRef = useRef(context);
   const settingsRef = useRef(settings);
   const [model, setModel] = useState(settings.model);
+  const [effort, setEffort] = useState(settings.reasoningEffort);
   const [loading, setLoading] = useState<Loading>(
     opened.kind === "new" ? { kind: "ready" } : { kind: "loading" },
   );
@@ -126,6 +128,10 @@ export function AnswerThread({
     settingsRef.current = { ...settingsRef.current, model: name };
     setModel(name);
   };
+  const changeEffort = (value: ReasoningEffort | null) => {
+    settingsRef.current = { ...settingsRef.current, reasoningEffort: value };
+    setEffort(value);
+  };
   // контекст подобран под окно первой модели: лишнее Ollama отбросила бы молча
   const fits = (m: UiModel) => context.length <= contextBudget(m.context_length ?? DEFAULT_WINDOW);
   const current = models.find((m) => m.id === model);
@@ -139,6 +145,7 @@ export function AnswerThread({
         setContext(contextRef.current);
         const saved = conversation.settings.model;
         if (models.some((m) => m.id === saved)) changeModel(saved);
+        changeEffort(conversation.settings.reasoning_effort);
         session.apply({ type: "load", messages: fromApiMessages(conversation.messages, 0) });
         onLoaded?.(conversation);
         setLoading({ kind: "ready" });
@@ -224,23 +231,36 @@ export function AnswerThread({
         <button type="button" className="button-secondary" onClick={onBack}>
           {labels.back}
         </button>
-        {models.length > 1 && loading.kind === "ready" && (
-          <select
-            aria-label="Модель для ответа"
-            value={model}
-            disabled={busy || conflict}
-            onChange={(event) => {
-              changeModel(event.target.value);
-              saver.syncSettings(toApiSettings(settingsRef.current));
-            }}
-          >
-            {models.map((m) => (
-              <option key={m.id} value={m.id} disabled={!fits(m)}>
-                {modelLabel(m.id, m.cloud === true)}
-                {fits(m) ? "" : ` — ${labels.unfit}`}
-              </option>
-            ))}
-          </select>
+        {models.length > 0 && loading.kind === "ready" && (
+          <div className="question-controls">
+            {models.length > 1 && (
+              <select
+                aria-label="Модель для ответа"
+                value={model}
+                disabled={busy || conflict}
+                onChange={(event) => {
+                  changeModel(event.target.value);
+                  saver.syncSettings(toApiSettings(settingsRef.current));
+                }}
+              >
+                {models.map((m) => (
+                  <option key={m.id} value={m.id} disabled={!fits(m)}>
+                    {modelLabel(m.id, m.cloud === true)}
+                    {fits(m) ? "" : ` — ${labels.unfit}`}
+                  </option>
+                ))}
+              </select>
+            )}
+            <EffortField
+              model={current}
+              value={effort}
+              disabled={busy || conflict}
+              onChange={(value) => {
+                changeEffort(value);
+                saver.syncSettings(toApiSettings(settingsRef.current));
+              }}
+            />
+          </div>
         )}
         <button
           type="button"

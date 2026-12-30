@@ -4,6 +4,8 @@ import { StrictMode, useEffect, useState } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { getSearchStatus, searchArchive } from "../api/search";
 import type { Conversation, SearchHit, UiModel } from "../api/types";
+import { ModelList } from "../chat/effort";
+import { readStoredSettings, storeSettings } from "../chat/storedSettings";
 import { CloudNames } from "../cloud/label";
 import { fakeApi, fakeStream, question } from "../documents/fixtures";
 import { parseRoute } from "../route";
@@ -74,7 +76,9 @@ function setup(
   render(
     <StrictMode>
       <CloudNames.Provider value={CLOUD}>
-        <Harness models={options.models ?? MODELS} deps={deps} />
+        <ModelList.Provider value={options.models ?? MODELS}>
+          <Harness models={options.models ?? MODELS} deps={deps} />
+        </ModelList.Provider>
       </CloudNames.Provider>
     </StrictMode>,
   );
@@ -257,4 +261,60 @@ test("прежние вопросы: при находках — одна стр
   expect(savedLinks()).toHaveLength(2);
   await user.click(toggle);
   expect(savedLinks()).toHaveLength(0);
+});
+
+const CLAUDE: UiModel = {
+  id: "claude",
+  kind: "chat",
+  context_length: 200_000,
+  cloud: true,
+  efforts: ["low", "medium", "high", "xhigh", "max"],
+  default_effort: "medium",
+};
+
+const effort = () => screen.getByLabelText("Рассуждения");
+
+test("рассуждения: сначала — как в чате, свой выбор уходит в запрос и чат не меняет", async () => {
+  storeSettings({
+    model: "gemma4-12b",
+    system_prompt: "",
+    temperature: null,
+    max_tokens: null,
+    reasoning_effort: "high",
+  });
+  const { user, stream, fake } = setup({ models: [...MODELS, CLAUDE] });
+  expect(effort()).toHaveValue("high");
+  await user.selectOptions(screen.getByLabelText("Модель для ответа"), "claude");
+  expect(within(effort()).getByRole("option", { name: "по умолчанию (medium)" })).toBeVisible();
+  await user.selectOptions(effort(), "max");
+  await user.type(field(), "Когда запуск");
+  await user.click(screen.getByRole("button", { name: "Спросить модель" }));
+  await waitFor(() => {
+    expect(stream.calls).toHaveLength(1);
+  });
+  expect(stream.call(0).body).toMatchObject({ model: "claude", reasoning_effort: "max" });
+  // в открытом ответе — тот же уровень; пока модель отвечает, его не сменить
+  expect(effort()).toHaveValue("max");
+  expect(effort()).toBeDisabled();
+  stream.call(0).push({ event: { type: "content", text: "В марте [1]." } });
+  stream.call(0).push({ end: true });
+  await waitFor(() => {
+    expect(effort()).toBeEnabled();
+  });
+  // «по умолчанию» тоже выбор: к уровню из чата не возвращаемся
+  await user.selectOptions(effort(), "");
+  await user.click(await screen.findByRole("button", { name: "Перегенерировать" }));
+  await waitFor(() => {
+    expect(stream.calls).toHaveLength(2);
+  });
+  expect(stream.call(1).body).not.toHaveProperty("reasoning_effort");
+  await waitFor(() => {
+    expect([...fake.conversations.values()][0]?.settings.reasoning_effort).toBeNull();
+  });
+  expect(readStoredSettings()?.draft.reasoningEffort).toBe("high");
+});
+
+test("у модели без уровней выбора рассуждений нет", () => {
+  setup({ models: [{ ...CLAUDE, efforts: [], cloud: false }] });
+  expect(screen.queryByLabelText("Рассуждения")).toBeNull();
 });

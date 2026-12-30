@@ -1,4 +1,6 @@
 import { render, screen, within } from "@testing-library/react";
+import type { UiModel } from "../api/types";
+import { ModelList } from "../chat/effort";
 import userEvent from "@testing-library/user-event";
 import type { ComponentProps } from "react";
 import { afterEach, expect, test, vi } from "vitest";
@@ -6,6 +8,15 @@ import { fakeApi, fakeStream, question } from "./fixtures";
 import { QuestionPanel } from "./QuestionPanel";
 
 type Props = ComponentProps<typeof QuestionPanel>;
+
+const MODELS: UiModel[] = [
+  {
+    id: "gemma4-12b",
+    kind: "chat",
+    efforts: ["low", "high", "max"],
+    default_effort: "low",
+  },
+];
 
 function setup(overrides: Partial<Props> = {}, questions = [question("q1", "d1", "FOR UPDATE")]) {
   const fake = fakeApi([], questions);
@@ -29,7 +40,11 @@ function setup(overrides: Partial<Props> = {}, questions = [question("q1", "d1",
     ...handlers,
     ...overrides,
   };
-  const view = render(<QuestionPanel {...props} />);
+  const view = render(
+    <ModelList.Provider value={MODELS}>
+      <QuestionPanel {...props} />
+    </ModelList.Provider>,
+  );
   return { fake, stream, handlers, view, props };
 }
 
@@ -109,4 +124,35 @@ test("ответ с правкой: «Применить» отдаёт новы
   expect(within(card).getByText("новый", { selector: "ins" })).toBeInTheDocument();
   await user.click(within(card).getByRole("button", { name: "Применить" }));
   expect(handlers.onApplyEdit).toHaveBeenCalledWith("новый текст", 0);
+});
+
+test("рассуждения: в новом вопросе и в открытом", async () => {
+  const user = userEvent.setup();
+  const { stream } = setup({ draft: { key: 1, quote: "текст", context: "текст" } }, []);
+  const form = await screen.findByRole("form", { name: "Новый вопрос" });
+  await user.selectOptions(within(form).getByLabelText("Рассуждения"), "max");
+  await user.click(within(form).getByRole("button", { name: "Спросить" }));
+  await vi.waitFor(() => {
+    expect(stream.calls).toHaveLength(1);
+  });
+  expect(stream.call(0).body.reasoning_effort).toBe("max");
+  stream.call(0).push({ event: { type: "content", text: "Ответ." } });
+  stream.call(0).push({ end: true });
+  const effort = screen.getByLabelText("Рассуждения");
+  expect(effort).toHaveValue("max");
+  await vi.waitFor(() => {
+    expect(effort).toBeEnabled();
+  });
+  await user.selectOptions(effort, "low");
+  await user.click(await screen.findByRole("button", { name: "Перегенерировать" }));
+  await vi.waitFor(() => {
+    expect(stream.calls).toHaveLength(2);
+  });
+  expect(stream.call(1).body.reasoning_effort).toBe("low");
+});
+
+test("рассуждения сохранённого вопроса восстанавливаются", async () => {
+  const q = question("q1", "d1", "текст");
+  setup({ questionId: "q1" }, [{ ...q, settings: { ...q.settings, reasoning_effort: "high" } }]);
+  expect(await screen.findByLabelText("Рассуждения")).toHaveValue("high");
 });

@@ -1,10 +1,12 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useContext, useEffect, useRef, useState, type FormEvent } from "react";
 import type { streamChat as defaultStreamChat } from "../api/chat";
 import type * as conversationsApi from "../api/conversations";
 import { ApiError, userMessage } from "../api/errors";
-import type { ApiChatSettings } from "../api/types";
+import type { ApiChatSettings, ReasoningEffort } from "../api/types";
 import { ErrorBanner } from "../components/ErrorBanner";
 import { Composer } from "../chat/Composer";
+import { EffortField } from "../chat/EffortField";
+import { ModelList } from "../chat/effort";
 import { MessageList } from "../chat/MessageList";
 import { fromApiMessages, titleFrom, toApiSettings } from "../chat/persist";
 import type { ChatSettings as RequestSettings } from "../chat/request";
@@ -81,6 +83,8 @@ export function QuestionThread({
   const [initial] = useState(() => questionSettings(models, isCloud));
   const settingsRef = useRef<RequestSettings>(initial);
   const [model, setModel] = useState(initial.model);
+  const [effort, setEffort] = useState(initial.reasoningEffort);
+  const current = useContext(ModelList).find((m) => m.id === model);
   const quoteRef = useRef({ quote, context });
   useEffect(() => {
     quoteRef.current = { quote, context };
@@ -140,8 +144,14 @@ export function QuestionThread({
         quoteRef.current = { quote: conversation.quote ?? "", context: conversation.context ?? "" };
         const saved = conversation.settings.model;
         const nextModel = models.includes(saved) ? saved : (models[0] ?? saved);
-        settingsRef.current = { ...settingsRef.current, model: nextModel };
+        const nextEffort = conversation.settings.reasoning_effort;
+        settingsRef.current = {
+          ...settingsRef.current,
+          model: nextModel,
+          reasoningEffort: nextEffort,
+        };
         setModel(nextModel);
+        setEffort(nextEffort);
         session.apply({ type: "load", messages: fromApiMessages(conversation.messages, 0) });
         setLoading({ kind: "ready" });
       },
@@ -169,6 +179,12 @@ export function QuestionThread({
   const changeModel = (value: string) => {
     settingsRef.current = { ...settingsRef.current, model: value };
     setModel(value);
+    saver.syncSettings(apiSettings());
+  };
+
+  const changeEffort = (value: ReasoningEffort | null) => {
+    settingsRef.current = { ...settingsRef.current, reasoningEffort: value };
+    setEffort(value);
     saver.syncSettings(apiSettings());
   };
 
@@ -253,6 +269,9 @@ export function QuestionThread({
               }
             }}
           />
+          {models.length > 0 && (
+            <EffortField model={current} value={effort} onChange={changeEffort} />
+          )}
           <div className="doc-draft-actions">
             {models.length > 1 ? (
               <select
@@ -331,6 +350,17 @@ export function QuestionThread({
                   Загрузить заново
                 </button>
               )}
+            </div>
+          )}
+          {models.length > 0 && (
+            <div className="question-controls">
+              <span className="muted small">{modelLabel(model)}</span>
+              <EffortField
+                model={current}
+                value={effort}
+                disabled={busy || conflict}
+                onChange={changeEffort}
+              />
             </div>
           )}
           <Composer
