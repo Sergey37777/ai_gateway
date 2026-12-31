@@ -1,12 +1,15 @@
 """`/api/search` — поиск по записям, документам и диалогам (этап 11)."""
 
+import uuid
 from dataclasses import asdict
 from typing import Annotated
 
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
-from ai_gateway.api.deps import get_indexer, get_registry, get_search
+from ai_gateway.api.deps import get_indexer, get_projects, get_registry, get_search
+from ai_gateway.errors import project_not_found
+from ai_gateway.projects import ProjectStore
 from ai_gateway.registry import ModelRegistry
 from ai_gateway.search.indexer import Indexer
 from ai_gateway.search.service import Hit, SearchService
@@ -22,6 +25,8 @@ class SearchRequest(BaseModel):
     # без поля — везде
     kinds: Annotated[list[SourceKind], Field(min_length=1)] | None = None
     limit: Annotated[int, Field(ge=1, le=50)] = 20
+    # только материалы этого проекта (этап 16)
+    project: uuid.UUID | None = None
 
 
 def _hit(hit: Hit) -> dict[str, object]:
@@ -46,9 +51,16 @@ def _hit(hit: Hit) -> dict[str, object]:
 
 @router.post("/search")
 async def search(
-    body: SearchRequest, service: Annotated[SearchService, Depends(get_search)]
+    body: SearchRequest,
+    service: Annotated[SearchService, Depends(get_search)],
+    projects: Annotated[ProjectStore, Depends(get_projects)],
 ) -> dict[str, object]:
-    result = await service.search(body.query, body.kinds, body.limit)
+    sources = None
+    if body.project is not None:
+        sources = await projects.sources(body.project)
+        if sources is None:
+            raise project_not_found()
+    result = await service.search(body.query, body.kinds, body.limit, sources)
     return {"mode": result.mode, "data": [_hit(hit) for hit in result.hits]}
 
 

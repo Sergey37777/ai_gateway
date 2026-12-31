@@ -31,6 +31,7 @@ from ai_gateway.api import (
 )
 from ai_gateway.api import conversations as conversations_api
 from ai_gateway.api import documents as documents_api
+from ai_gateway.api import projects as projects_api
 from ai_gateway.api import search as search_api
 from ai_gateway.api.deps import api_key_valid, invalid_api_key
 from ai_gateway.backends import build_backend
@@ -64,6 +65,7 @@ from ai_gateway.installer import ModelInstaller
 from ai_gateway.jobs import TranscriptionService, Worker
 from ai_gateway.lifecycle import ModelManager
 from ai_gateway.local_efforts import LocalEfforts
+from ai_gateway.projects import ProjectStore, SqlProjectStore
 from ai_gateway.registry import ModelRegistry
 from ai_gateway.search.indexer import Indexer
 from ai_gateway.search.service import SearchService
@@ -287,6 +289,7 @@ def create_app(
     embedder: EmbeddingBackend | None = None,
     search_store: SearchStore | None = None,
     agent_store: AgentAccessStore | None = None,
+    project_store: ProjectStore | None = None,
 ) -> FastAPI:
     """Фабрика приложения; реестр, менеджер, чат-бэкенд и хранилища можно внедрить (тесты)."""
     settings = settings if settings is not None else Settings()
@@ -336,7 +339,9 @@ def create_app(
         custom: GatewayStore | None = gateway_store
         index: SearchStore | None = search_store
         access: AgentAccessStore | None = agent_store
-        if None in (jobs_store, chats, docs, installed, cloud_models, custom, index, access):
+        projects: ProjectStore | None = project_store
+        stores = (jobs_store, chats, docs, installed, cloud_models, custom, index, access)
+        if None in (*stores, projects):
             engine = create_engine(settings.database_url)
             await asyncio.to_thread(migrate, settings.database_url)
             sessions = make_sessions(engine)
@@ -348,10 +353,12 @@ def create_app(
             custom = custom or SqlGatewayStore(sessions)
             index = index or SqlSearchStore(sessions)
             access = access or SqlAgentAccessStore(sessions)
+            projects = projects or SqlProjectStore(sessions)
         assert jobs_store is not None and chats is not None and docs is not None
         assert installed is not None and cloud_models is not None and index is not None
-        assert custom is not None and access is not None
+        assert custom is not None and access is not None and projects is not None
         app.state.agent_access = access
+        app.state.projects = projects
         app.state.conversations = chats
         app.state.documents = docs
         files = DataDir(settings.data_dir)
@@ -478,6 +485,7 @@ def create_app(
     app.include_router(gateways.router, prefix="/api")
     app.include_router(search_api.router, prefix="/api")
     app.include_router(agents.router, prefix="/api")
+    app.include_router(projects_api.router, prefix="/api")
     app.router.routes.append(Route(MCP_PATH, mcp))
     app.include_router(health.router)
     app.include_router(ui.router)

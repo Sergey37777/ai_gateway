@@ -383,3 +383,42 @@ class AgentAccessRow(Base):
     conversation_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("conversations.id", ondelete="CASCADE"), unique=True
     )
+
+
+class ProjectRow(Base):
+    """Проект (этап 16): общие подсказка, указания и модель для материалов одной темы."""
+
+    __tablename__ = "projects"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    name: Mapped[str] = mapped_column(Text)
+    hint: Mapped[str] = mapped_column(Text, server_default="")
+    instructions: Mapped[str] = mapped_column(Text, server_default="")
+    model: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class ProjectItemRow(Base):
+    """Материал проекта: ровно одна из трёх ссылок; материал — не больше чем в одном проекте."""
+
+    __tablename__ = "project_items"
+    __table_args__ = (
+        CheckConstraint(
+            "num_nonnulls(transcription_id, document_id, conversation_id) = 1",
+            name="ck_project_items_one",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("projects.id", ondelete="CASCADE"), index=True
+    )
+    transcription_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("transcriptions.id", ondelete="CASCADE"), unique=True
+    )
+    document_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("documents.id", ondelete="CASCADE"), unique=True
+    )
+    conversation_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("conversations.id", ondelete="CASCADE"), unique=True
+    )

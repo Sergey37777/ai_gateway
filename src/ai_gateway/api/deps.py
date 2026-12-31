@@ -17,6 +17,7 @@ from ai_gateway.installer import ModelInstaller
 from ai_gateway.jobs import TranscriptionService
 from ai_gateway.lifecycle import ModelManager
 from ai_gateway.local_efforts import LocalEfforts
+from ai_gateway.projects import ProjectStore
 from ai_gateway.registry import ModelRegistry
 from ai_gateway.search.indexer import Indexer
 from ai_gateway.search.service import SearchService
@@ -106,6 +107,11 @@ def get_indexer(request: Request) -> Indexer:
 def get_agent_access(request: Request) -> AgentAccessStore:
     access: AgentAccessStore = request.app.state.agent_access
     return access
+
+
+def get_projects(request: Request) -> ProjectStore:
+    projects: ProjectStore = request.app.state.projects
+    return projects
 
 
 def api_key_valid(authorization: str, expected: str) -> bool:

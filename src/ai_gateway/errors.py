@@ -81,6 +81,10 @@ def conversation_not_found() -> GatewayError:
     return GatewayError(404, "conversation_not_found", "Диалог не найден")
 
 
+def project_not_found() -> GatewayError:
+    return GatewayError(404, "project_not_found", "Проект не найден — возможно, его удалили")
+
+
 def conversation_conflict() -> GatewayError:
     """409: `revision` не совпал — диалог изменили в другой вкладке или на другом устройстве."""
     return GatewayError(

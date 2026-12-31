@@ -449,3 +449,26 @@ async def test_0013_cloud_efforts_keep_models(pg_engine, postgres_url):
         rows = await connection.execute(text("SELECT efforts, default_effort FROM cloud_models"))
         # NULL — «неизвестно»: пустой список значил бы, что выбирать нечего
         assert [tuple(row) for row in rows] == [(None, None)]
+
+
+async def test_0014_projects_and_downgrade(pg_engine, postgres_url):
+    tables = {"projects", "project_items"}
+    await asyncio.to_thread(downgrade, postgres_url, "0013")
+    assert not tables & await _tables(pg_engine)
+    await asyncio.to_thread(migrate, postgres_url)
+    assert tables <= await _tables(pg_engine)
+    insert = text(
+        "INSERT INTO project_items (project_id, document_id, conversation_id) "
+        "VALUES (:pid, :did, :cid)"
+    )
+    pid = uuid.uuid4()
+    async with pg_engine.begin() as connection:
+        await connection.execute(
+            text("INSERT INTO projects (id, name) VALUES (:id, 'Сайт')"), {"id": pid}
+        )
+        did, cid = await _insert_document(connection), await _insert_conversation(connection)
+        await connection.execute(insert, {"pid": pid, "did": did, "cid": None})
+    for bad in ({"did": None, "cid": None}, {"did": did, "cid": cid}, {"did": did, "cid": None}):
+        with pytest.raises(IntegrityError):
+            async with pg_engine.begin() as connection:
+                await connection.execute(insert, bad | {"pid": pid})

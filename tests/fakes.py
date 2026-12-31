@@ -67,6 +67,14 @@ from ai_gateway.errors import (
 from ai_gateway.gateways import Gateway, GatewayModel
 from ai_gateway.gpu import Gpu
 from ai_gateway.installed import CheckResult, InstalledModel
+from ai_gateway.projects import (
+    ItemRef,
+    Project,
+    ProjectChanges,
+    ProjectFields,
+    ProjectMaterial,
+    by_name,
+)
 from ai_gateway.reasoning import ReasoningEffort
 from ai_gateway.registry import DiarizationSpec, WhisperSpec
 from ai_gateway.search.chunks import Chunk
@@ -1666,3 +1674,75 @@ class InMemoryAgentAccessStore:
 
 def empty_agent_store() -> InMemoryAgentAccessStore:
     return InMemoryAgentAccessStore(empty_search_store())
+
+
+class InMemoryProjectStore:
+    """`ProjectStore` в памяти поверх фейков записей, документов и диалогов (этап 16)."""
+
+    def __init__(self, search: InMemorySearchStore) -> None:
+        self._search = search
+        self._projects: dict[uuid.UUID, Project] = {}
+        self._owner: dict[ItemRef, uuid.UUID] = {}
+
+    def _view(self, project: Project) -> Project:
+        alive = {(m.kind, m.id) for m in self._every()}
+        items = [i for i, pid in self._owner.items() if pid == project.id and i in alive]
+        return replace(project, items=items)
+
+    def _every(self) -> list[ProjectMaterial]:
+        self._search._check()
+        search, found = self._search, []
+
+        def add(kind: SourceKind, sid: uuid.UUID, title: str, at: datetime, answer: bool) -> None:
+            owner = self._owner.get((kind, sid))
+            found.append(ProjectMaterial(kind, sid, title, at, answer, owner))
+
+        for tid, r in search._records.records.items():
+            add("transcription", tid, r.title, r.created_at, False)
+        for did, d in search._documents.documents.items():
+            add("document", did, d.meta.title, d.meta.created_at, False)
+        for cid, c in search._conversations.conversations.items():
+            if c.meta.document_id is None and c.meta.transcription_id is None:
+                add(
+                    "conversation", cid, c.meta.title, c.meta.created_at, c.meta.sources is not None
+                )
+        return sorted(found, key=lambda m: (m.created_at, m.id), reverse=True)
+
+    async def all_projects(self) -> list[Project]:
+        return by_name([self._view(p) for p in self._projects.values()])
+
+    async def create(self, fields: ProjectFields) -> Project:
+        self._search._check()
+        project = Project(uuid.uuid4(), fields, datetime.now(UTC))
+        self._projects[project.id] = project
+        return project
+
+    async def update(self, pid: uuid.UUID, changes: ProjectChanges) -> Project | None:
+        project = self._projects.get(pid)
+        if project is None:
+            return None
+        self._projects[pid] = replace(project, fields=replace(project.fields, **changes))
+        return self._view(self._projects[pid])
+
+    async def delete(self, pid: uuid.UUID) -> bool:
+        self._owner = {item: owner for item, owner in self._owner.items() if owner != pid}
+        return self._projects.pop(pid, None) is not None
+
+    async def materials(self) -> list[ProjectMaterial]:
+        return self._every()
+
+    async def move(self, items: Collection[ItemRef], project: uuid.UUID | None) -> int | None:
+        if project is not None and project not in self._projects:
+            return None
+        known = {(m.kind, m.id) for m in self._every()} & set(items)
+        for item in known:
+            self._owner.pop(item, None)
+            if project is not None:
+                self._owner[item] = project
+        return len(known)
+
+    async def sources(self, pid: uuid.UUID) -> set[int] | None:
+        if pid not in self._projects:
+            return None
+        own = {sid for (_, sid), owner in self._owner.items() if owner == pid}
+        return {s.number for sid, s in self._search.sources.items() if sid in own}
