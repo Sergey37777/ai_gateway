@@ -94,6 +94,17 @@ test("по умолчанию — самое большое окно; о мал�
   expect(document.querySelector(".connect-config")?.textContent).toContain('"model": "aigw/small"');
 });
 
+test("Ollama не назвала уровни — просим запустить её до копирования", () => {
+  const cloud: UiModel = { id: "opus", kind: "chat", cloud: true };
+  const { unmount } = render(<ConnectScreen config={config({ models: [...MODELS, cloud] })} />);
+  // у облачной модели уровни сообщает не Ollama
+  expect(screen.getByText(/Ollama не сообщила уровни/)).toHaveTextContent("для small, long.");
+  unmount();
+  const known: UiModel = { id: "gemma", kind: "chat", efforts: ["none", "medium"] };
+  render(<ConnectScreen config={config({ models: [known, cloud] })} />);
+  expect(screen.queryByText(/Ollama не сообщила уровни/)).not.toBeInTheDocument();
+});
+
 test("нет чат-моделей — ведём на вкладку «Модели»", () => {
   render(<ConnectScreen config={config({ models: [] })} />);
   expect(screen.getByText(/В шлюзе нет чат-моделей/)).toBeInTheDocument();

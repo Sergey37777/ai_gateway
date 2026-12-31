@@ -51,6 +51,10 @@ export function ModelsGuide({ config }: { config: UiConfig }) {
             {" в общий файл "}
             <code>~/.config/opencode/opencode.json</code>.
           </p>
+          <p>
+            В файле модели, которые есть в шлюзе сейчас. Когда добавите, удалите или переустановите
+            модель, скопируйте файл заново.
+          </p>
           <LocalAddressWarning program="OpenCode" />
           <ConfigBlock models={chat} authRequired={config.auth_required} />
           {config.auth_required && (

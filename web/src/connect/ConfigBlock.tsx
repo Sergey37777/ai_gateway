@@ -26,6 +26,7 @@ export function ConfigBlock({ models, authRequired }: Props) {
   }
   const config = opencodeConfig(models, model.id, window.location.origin, authRequired);
   const context = model.context_length ?? 0;
+  const unknown = models.filter((m) => m.cloud !== true && m.efforts === undefined);
   return (
     <>
       <div className="connect-pick">
@@ -61,6 +62,11 @@ export function ConfigBlock({ models, authRequired }: Props) {
         <p className="install-bad">
           Это облачная модель: код из запросов уходит в интернет, а длинная задача агента может
           стоить несколько долларов. Предел трат — на вкладке «Модели».
+        </p>
+      )}
+      {unknown.length > 0 && (
+        <p className="install-bad">
+          {`Ollama не сообщила уровни рассуждений для ${unknown.map((m) => m.id).join(", ")}. Скорее всего, она не запущена, и в файле для них общий список. Запустите Ollama на компьютере со шлюзом, через полминуты обновите эту страницу и только потом копируйте файл.`}
         </p>
       )}
       <pre className="connect-code connect-config">{config}</pre>
