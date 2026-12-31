@@ -59,7 +59,7 @@ services:
     restart: unless-stopped
 
   # История распознаваний и очередь задач. Порт наружу не публикуется, как у Ollama.
-  # Резервная копия: docker compose exec postgres pg_dump -U aigw aigw > backup.sql
+  # Резервная копия: scripts/backup.ps1 (README, «Резервная копия»)
   postgres:
     image: postgres:17-alpine
     environment:

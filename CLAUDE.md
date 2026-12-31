@@ -69,6 +69,9 @@ npm run typecheck            # tsc -b (TypeScript 7)
 npm run test:e2e             # Playwright: сборка + реальный шлюз на :8765 (CPU, лимит 1 МиБ, БД aigw_e2e в dev-PostgreSQL)
 ```
 
+Резервная копия на Windows — `scripts/backup.ps1` (Windows PowerShell 5.1: файл с BOM, иначе кириллица ломается). Копия одна,
+задача планировщика `ai_gateway backup`; перед обновлением — `-Force`. Каталог `secrets` в копию не входит.
+
 ## Архитектура
 
 Путь запроса: `api/*` → `ModelRegistry.resolve()` (имя/алиас → `ModelSpec`, например

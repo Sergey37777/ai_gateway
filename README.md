@@ -581,8 +581,37 @@ Opus-аудио, поэтому её можно запустить и для с�
 это `compose.dev.yaml`; в compose задаётся сам, пароль — `POSTGRES_PASSWORD`), `AIGW_DATA_DIR` —
 загрузки и Opus-аудио истории (по умолчанию `data`, в образе — volume `/data`).
 
-Резервная копия истории: `docker compose exec postgres pg_dump -U aigw aigw > backup.sql`
-(аудио — в volume `gateway-data`).
+## Резервная копия
+
+На Windows копию базы и аудио делает `scripts/backup.ps1` (PowerShell, в каталоге репозитория):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\backup.ps1 -Install     # включить копию раз в неделю
+powershell -ExecutionPolicy Bypass -File scripts\backup.ps1 -Force       # сделать сейчас
+powershell -ExecutionPolicy Bypass -File scripts\backup.ps1 -Uninstall   # выключить
+```
+
+- Копия всегда одна — `backups\aigw-backup` рядом с каталогом репозитория (другое место — `-Destination`). Новая
+  заменяет прежнюю, только когда проверена. Держите её не на том диске, где данные Docker.
+- Планировщик раз в час проверяет возраст копии: если компьютер или шлюз были выключены, она сделается позже.
+  Нет свежей копии две недели — появится окно с напоминанием. Итог последнего запуска — `backups\aigw-backup.log`.
+- Ключи (`secrets`) в копию не входят: после восстановления на новом компьютере их вводят заново.
+- Копия одна, поэтому удалённое больше недели назад из неё уже не вернуть.
+
+Восстановление **заменяет** текущий архив содержимым копии. Версия шлюза должна быть не старше указанной в
+`info.txt`. В PowerShell, в каталоге репозитория:
+
+```powershell
+$copy = 'D:\путь\к\backups\aigw-backup'
+docker compose up -d --wait postgres
+docker compose stop gateway
+docker compose cp "$copy\aigw.dump" postgres:/tmp/aigw.dump
+docker compose exec postgres sh -c 'dropdb -U aigw --force aigw && createdb -U aigw aigw && pg_restore -U aigw -d aigw --exit-on-error /tmp/aigw.dump && rm /tmp/aigw.dump'
+docker run --rm -v ai_gateway_gateway-data:/d -v "${copy}:/b:ro" postgres:17-alpine sh -c 'find /d -mindepth 1 -maxdepth 1 ! -name secrets -exec rm -rf {} + ; tar xzf /b/gateway-data.tgz -C /d'
+docker compose up -d --wait
+```
+
+На Linux и Mac — теми же командами: `pg_dump -Fc` в контейнере `postgres` и архив тома `gateway-data` без `secrets`.
 
 ## Чек-лист проверки на GPU
 
