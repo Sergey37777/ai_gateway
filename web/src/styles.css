@@ -2780,3 +2780,181 @@ a.record-question:hover {
     margin-top: 8px;
   }
 }
+
+/* задачи и решения (этап 17) */
+
+.actions {
+  display: grid;
+  gap: 16px;
+}
+
+.actions .sheet-head,
+.actions p {
+  margin: 0;
+}
+
+.action-group {
+  display: grid;
+  gap: 4px;
+}
+
+.action-group-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.action-group h4,
+.action-group summary {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 500;
+}
+
+.action-group summary {
+  color: var(--graphite);
+  cursor: pointer;
+}
+
+.action-proposed {
+  padding: 12px 16px;
+  background: var(--signal-soft);
+  border-radius: var(--r-m);
+}
+
+.action-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* восемь встреч — десятки пунктов: поиск и материалы проекта остаются рядом */
+.project .action-list {
+  max-height: 480px;
+  overflow-y: auto;
+}
+
+.action {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding: 10px 0;
+}
+
+.action + .action {
+  border-top: 1px solid var(--line);
+}
+
+.action-body {
+  display: grid;
+  flex: 1 1 320px;
+  gap: 2px;
+  min-width: 0;
+}
+
+.action-check {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  color: var(--ink);
+  font-size: inherit;
+  cursor: pointer;
+}
+
+.action-check input {
+  flex: none;
+  width: auto;
+  margin: 0;
+}
+
+.action-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.action-check input:checked + .action-text {
+  color: var(--graphite);
+  text-decoration: line-through;
+}
+
+.action-kind {
+  margin-right: 8px;
+  color: var(--signal);
+  font-weight: 500;
+}
+
+.action-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 14px;
+}
+
+.action-check ~ .action-meta {
+  padding-left: 23px;
+}
+
+.action-meta a,
+.action-time {
+  color: var(--signal);
+}
+
+.action-owner {
+  color: var(--ink);
+}
+
+.action-overdue,
+.action-repeat {
+  color: var(--danger);
+}
+
+.action-time {
+  padding: 0;
+  background: none;
+  border: 0;
+  font: inherit;
+  text-decoration: underline;
+}
+
+.action-buttons,
+.action-form-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.action-buttons button {
+  padding: 4px 10px;
+  font-size: 13px;
+}
+
+.action-form {
+  display: flex;
+  flex: 1 1 100%;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px 12px;
+  min-width: 0;
+}
+
+.action-form label {
+  display: grid;
+  flex: 1 1 150px;
+  gap: 4px;
+  min-width: 0;
+  color: var(--graphite);
+  font-size: 13px;
+}
+
+.action-form .action-form-text,
+.action-form-buttons {
+  flex: 1 1 100%;
+}
+
+.action-form input,
+.action-form select {
+  width: 100%;
+  min-width: 0;
+}

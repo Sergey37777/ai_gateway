@@ -39,12 +39,19 @@ test("конспект записи: ответ с таймкодом, пере�
   expect(prompts[0]).toMatch(/\[00:00\] Hello/i);
 
   // вопрос — на сервере и не попадает в список чата
+  const id = page.url().split("#history/")[1] ?? "";
+  await expect
+    .poll(async () => {
+      const list = await (await page.request.get(`/api/conversations?transcription=${id}`)).text();
+      const saved = /"id":\s*"([^"]+)"/.exec(list)?.[1] ?? "";
+      return (await page.request.get(`/api/conversations/${saved}`)).text();
+    })
+    .toContain("Проверка записи");
   await page.reload();
   await card.getByRole("button", { name: /^Конспект.+/ }).click();
   await expect(card.getByText(/Проверка записи/)).toBeVisible();
   const chats = await page.request.get("/api/conversations");
   expect(await chats.text()).not.toContain("Конспект");
 
-  const id = page.url().split("#history/")[1] ?? "";
   expect((await page.request.delete(`/api/transcriptions/${id}`)).ok()).toBe(true);
 });

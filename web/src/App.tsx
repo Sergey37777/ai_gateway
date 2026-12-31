@@ -18,6 +18,7 @@ import {
   searchHash,
   type Tab,
 } from "./route";
+import { ActionsProvider } from "./actions/ActionsProvider";
 import { ProjectsProvider } from "./projects/ProjectsProvider";
 import { SearchScreen } from "./search/SearchScreen";
 import { TranscribeScreen } from "./transcribe/TranscribeScreen";
@@ -290,139 +291,144 @@ export function App() {
             <GatewayNames.Provider value={gatewayNames}>
               <ModelList.Provider value={configState.config.models}>
                 <ProjectsProvider>
-                  {/* обе вкладки смонтированы всегда: переключение не теряет состояние */}
-                  <section
-                    role="tabpanel"
-                    id="panel-transcribe"
-                    aria-labelledby="tab-transcribe"
-                    hidden={tab !== "transcribe"}
-                  >
-                    <TranscribeScreen
-                      config={configState.config}
-                      onDirtyChange={onTranscribeDirty}
-                      onCreated={onCreated}
-                    />
-                  </section>
-                  <section
-                    role="tabpanel"
-                    id="panel-history"
-                    aria-labelledby="tab-history"
-                    hidden={tab !== "history"}
-                  >
-                    {/* история монтируется только открытой: скрытая не опрашивает сервер */}
-                    {tab === "history" &&
-                      (route.recordId === null ? (
-                        <HistoryScreen />
-                      ) : (
-                        <RecordScreen
-                          key={`${route.recordId}?${String(route.at)}`}
-                          id={route.recordId}
-                          startAt={route.at}
-                          localFile={recentFiles.get(route.recordId) ?? null}
-                          diarization={configState.config.default_diarization !== null}
-                          chatModels={configState.config.models.filter((m) => m.kind === "chat")}
-                          onDeleted={() => {
-                            window.location.hash = "history";
-                          }}
-                        />
-                      ))}
-                  </section>
-                  <section
-                    role="tabpanel"
-                    id="panel-projects"
-                    aria-labelledby="tab-projects"
-                    hidden={tab !== "projects"}
-                  >
-                    {tab === "projects" && (
-                      <Suspense fallback={<p className="muted">Загрузка…</p>}>
-                        <ProjectsScreen config={configState.config} projectId={route.projectId} />
-                      </Suspense>
-                    )}
-                  </section>
-                  <section
-                    role="tabpanel"
-                    id="panel-search"
-                    aria-labelledby="tab-search"
-                    hidden={tab !== "search"}
-                  >
-                    {searchMounted && (
-                      <SearchScreen
-                        visible={tab === "search"}
-                        answerId={answerId}
-                        models={configState.config.models.filter((m) => m.kind === "chat")}
+                  <ActionsProvider>
+                    {/* обе вкладки смонтированы всегда: переключение не теряет состояние */}
+                    <section
+                      role="tabpanel"
+                      id="panel-transcribe"
+                      aria-labelledby="tab-transcribe"
+                      hidden={tab !== "transcribe"}
+                    >
+                      <TranscribeScreen
+                        config={configState.config}
+                        onDirtyChange={onTranscribeDirty}
+                        onCreated={onCreated}
                       />
-                    )}
-                  </section>
-                  <section
-                    role="tabpanel"
-                    id="panel-chat"
-                    aria-labelledby="tab-chat"
-                    hidden={tab !== "chat"}
-                  >
-                    <ChatScreen
-                      config={configState.config}
-                      onDirtyChange={onChatDirty}
-                      conversationId={chatId}
-                      messageAt={tab === "chat" ? route.at : null}
-                      visible={tab === "chat"}
-                    />
-                  </section>
-                  <section
-                    role="tabpanel"
-                    id="panel-documents"
-                    aria-labelledby="tab-documents"
-                    hidden={tab !== "documents"}
-                  >
-                    {documentsMounted && (
-                      <Suspense fallback={<p className="muted">Загрузка…</p>}>
-                        <DocumentsScreen
-                          config={configState.config}
-                          onDirtyChange={onDocumentsDirty}
-                          documentId={docRoute.id}
-                          questionId={docRoute.question}
-                          at={tab === "documents" ? route.at : null}
-                          visible={tab === "documents"}
+                    </section>
+                    <section
+                      role="tabpanel"
+                      id="panel-history"
+                      aria-labelledby="tab-history"
+                      hidden={tab !== "history"}
+                    >
+                      {/* история монтируется только открытой: скрытая не опрашивает сервер */}
+                      {tab === "history" &&
+                        (route.recordId === null ? (
+                          <HistoryScreen />
+                        ) : (
+                          <RecordScreen
+                            key={`${route.recordId}?${String(route.at)}`}
+                            id={route.recordId}
+                            startAt={route.at}
+                            localFile={recentFiles.get(route.recordId) ?? null}
+                            diarization={configState.config.default_diarization !== null}
+                            chatModels={configState.config.models.filter((m) => m.kind === "chat")}
+                            onDeleted={() => {
+                              window.location.hash = "history";
+                            }}
+                          />
+                        ))}
+                    </section>
+                    <section
+                      role="tabpanel"
+                      id="panel-projects"
+                      aria-labelledby="tab-projects"
+                      hidden={tab !== "projects"}
+                    >
+                      {tab === "projects" && (
+                        <Suspense fallback={<p className="muted">Загрузка…</p>}>
+                          <ProjectsScreen config={configState.config} projectId={route.projectId} />
+                        </Suspense>
+                      )}
+                    </section>
+                    <section
+                      role="tabpanel"
+                      id="panel-search"
+                      aria-labelledby="tab-search"
+                      hidden={tab !== "search"}
+                    >
+                      {searchMounted && (
+                        <SearchScreen
+                          visible={tab === "search"}
+                          answerId={answerId}
+                          models={configState.config.models.filter((m) => m.kind === "chat")}
                         />
-                      </Suspense>
-                    )}
-                  </section>
-                  <section
-                    role="tabpanel"
-                    id="panel-models"
-                    aria-labelledby="tab-models"
-                    hidden={tab !== "models"}
-                  >
-                    {/* как история: скрытый экран не опрашивает сервер, установка идёт и без него */}
-                    {tab === "models" && (
-                      <Suspense fallback={<p className="muted">Загрузка…</p>}>
-                        <ModelsScreen
-                          config={configState.config}
-                          onModelsChange={refresh}
-                          cloud={
-                            <>
-                              <CloudSection config={configState.config} onModelsChange={refresh} />
-                              <GatewaysSection
-                                config={configState.config}
-                                onModelsChange={refresh}
-                              />
-                            </>
-                          }
-                        />
-                      </Suspense>
-                    )}
-                  </section>
-                  <section
-                    role="tabpanel"
-                    id="panel-connect"
-                    aria-labelledby="tab-connect"
-                    hidden={tab !== "connect"}
-                  >
-                    {tab === "connect" && (
-                      <Suspense fallback={<p className="muted">Загрузка…</p>}>
-                        <ConnectScreen config={configState.config} />
-                      </Suspense>
-                    )}
-                  </section>
+                      )}
+                    </section>
+                    <section
+                      role="tabpanel"
+                      id="panel-chat"
+                      aria-labelledby="tab-chat"
+                      hidden={tab !== "chat"}
+                    >
+                      <ChatScreen
+                        config={configState.config}
+                        onDirtyChange={onChatDirty}
+                        conversationId={chatId}
+                        messageAt={tab === "chat" ? route.at : null}
+                        visible={tab === "chat"}
+                      />
+                    </section>
+                    <section
+                      role="tabpanel"
+                      id="panel-documents"
+                      aria-labelledby="tab-documents"
+                      hidden={tab !== "documents"}
+                    >
+                      {documentsMounted && (
+                        <Suspense fallback={<p className="muted">Загрузка…</p>}>
+                          <DocumentsScreen
+                            config={configState.config}
+                            onDirtyChange={onDocumentsDirty}
+                            documentId={docRoute.id}
+                            questionId={docRoute.question}
+                            at={tab === "documents" ? route.at : null}
+                            visible={tab === "documents"}
+                          />
+                        </Suspense>
+                      )}
+                    </section>
+                    <section
+                      role="tabpanel"
+                      id="panel-models"
+                      aria-labelledby="tab-models"
+                      hidden={tab !== "models"}
+                    >
+                      {/* как история: скрытый экран не опрашивает сервер, установка идёт и без него */}
+                      {tab === "models" && (
+                        <Suspense fallback={<p className="muted">Загрузка…</p>}>
+                          <ModelsScreen
+                            config={configState.config}
+                            onModelsChange={refresh}
+                            cloud={
+                              <>
+                                <CloudSection
+                                  config={configState.config}
+                                  onModelsChange={refresh}
+                                />
+                                <GatewaysSection
+                                  config={configState.config}
+                                  onModelsChange={refresh}
+                                />
+                              </>
+                            }
+                          />
+                        </Suspense>
+                      )}
+                    </section>
+                    <section
+                      role="tabpanel"
+                      id="panel-connect"
+                      aria-labelledby="tab-connect"
+                      hidden={tab !== "connect"}
+                    >
+                      {tab === "connect" && (
+                        <Suspense fallback={<p className="muted">Загрузка…</p>}>
+                          <ConnectScreen config={configState.config} />
+                        </Suspense>
+                      )}
+                    </section>
+                  </ActionsProvider>
                 </ProjectsProvider>
               </ModelList.Provider>
             </GatewayNames.Provider>

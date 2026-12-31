@@ -49,6 +49,8 @@ test("материалы проекта: запись, документ, пои�
   await page.getByLabel("Имена и термины").fill("Анна Ким, Фигма");
   await page.getByLabel("Указания для модели").fill("Отвечай как заказчику.");
   await page.getByRole("button", { name: "Сохранить" }).click();
+  // форма закрылась — сохранено; сам текст виден и в её поле
+  await expect(page.getByRole("button", { name: "Настроить" })).toBeVisible();
   await expect(page.getByText("Анна Ким, Фигма")).toBeVisible();
 
   // старый документ — отметкой из архива

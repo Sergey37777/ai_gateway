@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { ActionBoard } from "../actions/ActionBoard";
 import { userMessage } from "../api/errors";
 import type { Project, ProjectMaterial } from "../api/projects";
 import type { SearchKind, UiConfig } from "../api/types";
@@ -66,7 +67,9 @@ export function ProjectPage({ project, config, api }: Props) {
     failure !== null && failure.items.some((ref) => items.some((item) => sameItem(item, ref)));
 
   const remove = () => {
-    const question = `Удалить проект «${project.name}»? Его материалы останутся в архиве.`;
+    const question =
+      `Удалить проект «${project.name}»? Его материалы останутся в архиве, задачи из записей — ` +
+      "у записей. Пропадут задачи, добавленные здесь вручную, и задачи уже удалённых записей.";
     if (!window.confirm(question)) return;
     api.deleteProject(project.id).then(
       () => {
@@ -136,6 +139,14 @@ export function ProjectPage({ project, config, api }: Props) {
         </header>
       )}
       {error !== null && <ErrorBanner message={error} />}
+
+      <ActionBoard
+        scope={{ kind: "project", id: project.id }}
+        models={models}
+        preferred={project.model}
+        hint={project.hint}
+        contents={items.map((item) => item.id).join()}
+      />
 
       <div className="project-body">
         <section aria-label="Поиск по проекту">

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { ActionBoard } from "../actions/ActionBoard";
 import { ApiError, userMessage } from "../api/errors";
 import * as api from "../api/transcriptions";
 import type {
@@ -10,6 +11,7 @@ import type {
 } from "../api/types";
 import { ErrorBanner } from "../components/ErrorBanner";
 import { AgentAccess } from "../connect/AgentAccess";
+import { projectOf, useProjects } from "../projects/context";
 import { ProjectField } from "../projects/ProjectField";
 import { TitleEditor } from "../components/TitleEditor";
 import { Waveform } from "../components/Waveform";
@@ -89,6 +91,7 @@ export function RecordScreen({
     seekRef.current?.(time);
   }, []);
   const { getTranscription, getResult, getAudio } = client;
+  const project = projectOf(useProjects().projects, "transcription", id);
 
   const fetchJob = useCallback(
     () =>
@@ -179,7 +182,8 @@ export function RecordScreen({
   const remove = () => {
     const question =
       `Удалить запись «${job.title}»? Текст и аудио пропадут. ` +
-      "Цитаты из неё в сохранённых ответах поиска останутся.";
+      "Цитаты из неё в сохранённых ответах поиска останутся" +
+      (project === null ? "." : `, принятые задачи — в проекте «${project.name}».`);
     if (!window.confirm(question)) return;
     client.deleteTranscription(id).then(onDeleted, (e: unknown) => {
       setError(userMessage(e));
@@ -297,13 +301,22 @@ export function RecordScreen({
           above={
             chatModels.length > 0 &&
             loaded.result.text.trim() !== "" && (
-              <RecordQuestions
-                record={{ id, title: job.title }}
-                result={loaded.result}
-                models={chatModels}
-                onSeek={loaded.media === null ? null : seekTo}
-                {...(questionDeps !== undefined && { deps: questionDeps })}
-              />
+              <>
+                <RecordQuestions
+                  record={{ id, title: job.title }}
+                  result={loaded.result}
+                  models={chatModels}
+                  onSeek={loaded.media === null ? null : seekTo}
+                  {...(questionDeps !== undefined && { deps: questionDeps })}
+                />
+                <ActionBoard
+                  scope={{ kind: "transcription", id }}
+                  models={chatModels}
+                  preferred={project?.model ?? null}
+                  hint={project?.hint ?? ""}
+                  onSeek={loaded.media === null ? null : seekTo}
+                />
+              </>
             )
           }
           onEditLine={editLine}
