@@ -10,7 +10,6 @@ import type { ChatMessage } from "../chat/state";
 import { CHARS_PER_TOKEN, splitLines } from "./context";
 
 export const SUMMARY = "Составь конспект";
-export const TASKS = "Выпиши решения и задачи";
 
 /** С этой строки начинается контекст из заметок: по ней их отличают от расшифровки. */
 const NOTES_HEAD = "Подробные заметки по записи (не дословно):";

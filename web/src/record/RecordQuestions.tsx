@@ -12,7 +12,7 @@ import { projectOf, useProjects } from "../projects/context";
 import { CloudNotice } from "./CloudNotice";
 import { contextBudget, DEFAULT_WINDOW, transcriptLines } from "./context";
 import { RecordThread, type Opened, type RecordDeps } from "./RecordThread";
-import { prepareContext, SUMMARY, TASKS } from "./request";
+import { prepareContext, SUMMARY } from "./request";
 
 interface Props {
   record: { id: string; title: string };
@@ -40,7 +40,7 @@ type Mode =
 /** Заметки по длинным записям: второй вопрос не заставляет модель читать запись заново. */
 const contexts = new Map<string, string>();
 
-/** «Спросить о записи»: конспект, решения и задачи, свои вопросы и список прежних (этап 9). */
+/** «Спросить о записи»: конспект, свои вопросы и список прежних (этап 9). */
 export function RecordQuestions({ record, result, models, onSeek, deps }: Props) {
   const [api] = useState<RecordDeps>(() => ({ streamChat, ...conversationsApi, ...deps }));
   const isCloud = useIsCloud();
@@ -232,15 +232,6 @@ export function RecordQuestions({ record, result, models, onSeek, deps }: Props)
               }}
             >
               Конспект
-            </button>
-            <button
-              type="button"
-              className="button-secondary"
-              onClick={() => {
-                ask({ question: TASKS, title: "Решения и задачи" });
-              }}
-            >
-              Решения и задачи
             </button>
             <input
               type="text"

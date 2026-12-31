@@ -172,6 +172,13 @@ test("прежний вопрос: открыть, таймкод за конц�
   });
 });
 
+test("задачи ищет свой список: кнопки нет, прежние ответы открываются", async () => {
+  const { user } = setup({}, [{ ...SAVED, title: "Решения и задачи" }]);
+  expect(screen.queryByRole("button", { name: "Решения и задачи" })).toBeNull();
+  await user.click(await screen.findByRole("button", { name: /^Решения и задачи.+/ }));
+  expect(await screen.findByText(/О сроках/)).toBeInTheDocument();
+});
+
 test("без плеера таймкоды — обычный текст", async () => {
   const { user } = setup({ onSeek: null }, [SAVED]);
   await user.click(await screen.findByRole("button", { name: /^Конспект.+/ }));
@@ -180,7 +187,7 @@ test("без плеера таймкоды — обычный текст", async
 
 test("возврат к списку во время ответа сохраняет обрезанный ответ", async () => {
   const { user, stream, fake } = setup();
-  await user.click(screen.getByRole("button", { name: "Решения и задачи" }));
+  await user.click(screen.getByRole("button", { name: "Конспект" }));
   await waitFor(() => {
     expect(stream.calls).toHaveLength(1);
   });
@@ -220,11 +227,11 @@ test("длинная запись: ход по частям, ответ по з�
   expect(await screen.findByText(/отвечает по своим заметкам/)).toBeInTheDocument();
   await screen.findByText("Готово.");
   await user.click(screen.getByRole("button", { name: "← Все вопросы" }));
-  await user.click(screen.getByRole("button", { name: "Решения и задачи" }));
+  await user.type(screen.getByLabelText("Вопрос о записи"), "Что решили?{Enter}");
   await waitFor(() => {
     expect(stream.calls).toHaveLength(5);
   });
-  expect(stream.call(4).body.messages[1]?.content).toBe("Выпиши решения и задачи");
+  expect(stream.call(4).body.messages[1]?.content).toBe("Что решили?");
 });
 
 test("длинная запись: «Стоп» и ошибка возвращают к вопросам", async () => {
