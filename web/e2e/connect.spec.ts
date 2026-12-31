@@ -10,7 +10,12 @@ test("конфиг OpenCode: адрес страницы и модели шлю�
   expect(await models.text()).toContain("qwen3-0.6b");
   expect(JSON.parse(text)).toMatchObject({
     provider: {
-      aigw: { options: { baseURL: `${origin}/v1` }, models: { "qwen3-0.6b": { tool_call: true } } },
+      aigw: {
+        options: { baseURL: `${origin}/v1` },
+        models: {
+          "qwen3-0.6b": { tool_call: true, variants: { low: { reasoningEffort: "low" } } },
+        },
+      },
     },
   });
 });

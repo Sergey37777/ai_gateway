@@ -30,6 +30,30 @@ test("конфиг: адрес, все модели с окнами, основ�
   expect(agentModel([])).toBe("");
 });
 
+/** Строка `variants` из конфига для модели с такими уровнями; нет — `undefined`. */
+function variantsText(efforts?: UiModel["efforts"]): string | undefined {
+  const model: UiModel = { id: "m", kind: "chat", ...(efforts !== undefined && { efforts }) };
+  const text = opencodeConfig([model], "m", "http://h", false).replaceAll(/\s/g, "");
+  return /"variants":(\{.*?\}\})/.exec(text)?.[1];
+}
+
+test("уровни рассуждений — варианты модели", () => {
+  expect(variantsText(["low", "max"])).toBe(
+    '{"low":{"reasoningEffort":"low"},"max":{"reasoningEffort":"max"}}',
+  );
+  // gemma4: только выключить и включить
+  expect(variantsText(["none", "medium"])).toBe(
+    '{"off":{"reasoningEffort":"none"},"on":{"reasoningEffort":"medium"}}',
+  );
+  // уровни неизвестны — общий список, как в чате
+  expect(variantsText()).toBe(
+    '{"none":{"reasoningEffort":"none"},"low":{"reasoningEffort":"low"},"medium":{"reasoningEffort":"medium"},"high":{"reasoningEffort":"high"}}',
+  );
+  // выбирать нечего
+  expect(variantsText([])).toBeUndefined();
+  expect(variantsText(["none"])).toBeUndefined();
+});
+
 const config = (patch: Partial<UiConfig> = {}): UiConfig => ({
   max_upload_mb: 200,
   max_document_mb: 5,

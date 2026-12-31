@@ -1,6 +1,7 @@
 /** Конфиг OpenCode для чат-моделей шлюза. */
 
-import type { UiModel } from "../api/types";
+import type { ReasoningEffort, UiModel } from "../api/types";
+import { effortsOf, isSwitch, levelsOf } from "../chat/effort";
 
 /** Меньше этого окна агенту тесно: инструкции и описания инструментов сами занимают ~11k. */
 export const AGENT_CONTEXT = 65536;
@@ -18,6 +19,18 @@ export function agentModel(models: readonly UiModel[]): string {
   return best?.id ?? "";
 }
 
+/** Уровни рассуждений: в OpenCode это варианты модели. Без них выбранный уровень молча теряется. */
+function variantsOf(model: UiModel): Record<string, { reasoningEffort: ReasoningEffort }> | null {
+  if (levelsOf(model).length === 0) return null;
+  const onOff = isSwitch(model);
+  return Object.fromEntries(
+    effortsOf(model).map((effort) => {
+      const name = onOff ? (effort === "none" ? "off" : "on") : effort;
+      return [name, { reasoningEffort: effort }] as const;
+    }),
+  );
+}
+
 /**
  * Содержимое `opencode.json` в формате v1 (v2 его тоже читает): все чат-модели, `selected` — основная. Настоящий ключ в текст не
  * попадает: конфиг копируют в проекты и коммитят.
@@ -32,7 +45,16 @@ export function opencodeConfig(
     const context = model.context_length ?? DEFAULT_CONTEXT;
     // место под ответ OpenCode вычитает из окна, когда решает, пора ли сжимать разговор
     const output = Math.min(8192, Math.floor(context / 4));
-    return [model.id, { name: model.id, tool_call: true, limit: { context, output } }] as const;
+    const variants = variantsOf(model);
+    return [
+      model.id,
+      {
+        name: model.id,
+        tool_call: true,
+        limit: { context, output },
+        ...(variants !== null && { variants }),
+      },
+    ] as const;
   });
   const config = {
     $schema: "https://opencode.ai/config.json",
