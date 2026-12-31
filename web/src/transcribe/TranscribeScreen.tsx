@@ -3,6 +3,9 @@ import { userMessage, isAbortError } from "../api/errors";
 import { createTranscription as defaultCreate } from "../api/transcriptions";
 import type { TranscriptionJob } from "../api/types";
 import { ErrorBanner } from "../components/ErrorBanner";
+import { projectById, useProjects } from "../projects/context";
+import { combineHint } from "../projects/hint";
+import { ProjectSelect } from "../projects/ProjectSelect";
 import type { ScreenProps } from "../screen";
 import { extractAudio as defaultExtractAudio } from "./extractAudio";
 import { FilePicker } from "./FilePicker";
@@ -44,6 +47,9 @@ export function TranscribeScreen({ config, onDirtyChange, onCreated, deps }: Pro
     storeDiarizationChoice(next);
   };
   const [hint, setHint] = useState(readHint);
+  const { projects, targets, setTarget, move } = useProjects();
+  const project = projectById(projects, targets.transcription);
+  const combined = combineHint(hint, project?.hint ?? "");
   const [rejection, setRejection] = useState<string | null>(null);
   const [state, dispatch] = useReducer(transcribeReducer, initialTranscribeState);
   const nextOpId = useRef(1);
@@ -99,7 +105,7 @@ export function TranscribeScreen({ config, onDirtyChange, onCreated, deps }: Pro
           language: language === "" ? null : language,
           // на сервер уходит извлечённая дорожка (.mka) — название берём у исходного видео
           title: plan.kind === "extract" ? file.name : null,
-          ...(hint.trim() !== "" && { hotwords: hint.trim() }),
+          ...(combined.text !== "" && { hotwords: combined.text }),
           ...(diarizationAvailable &&
             diarize.enabled && { diarize: true, numSpeakers: diarize.count }),
         },
@@ -111,6 +117,8 @@ export function TranscribeScreen({ config, onDirtyChange, onCreated, deps }: Pro
         },
       );
       dispatch({ type: "created", opId });
+      // не вышло — запись остаётся без проекта, об этом скажет её страница
+      if (project !== null) await move([{ kind: "transcription", id: job.id }], project.id);
       onCreated(job, file);
     } catch (error) {
       if (isAbortError(error)) return;
@@ -197,6 +205,14 @@ export function TranscribeScreen({ config, onDirtyChange, onCreated, deps }: Pro
               )}
             </div>
           )}
+          <ProjectSelect
+            id="transcribe-project"
+            value={targets.transcription}
+            disabled={busy}
+            onChange={(id) => {
+              setTarget("transcription", id);
+            }}
+          />
           <div className="field field-hint">
             <label htmlFor="transcribe-hint">Подсказка</label>
             <input
@@ -213,6 +229,12 @@ export function TranscribeScreen({ config, onDirtyChange, onCreated, deps }: Pro
             />
           </div>
         </div>
+        {combined.added.length > 0 && (
+          <p className="muted small transcribe-terms">
+            Из проекта добавится: {combined.added.join(", ")}
+            {combined.dropped > 0 && `. Не поместилось: ${String(combined.dropped)}`}
+          </p>
+        )}
       </div>
       <FilePicker
         disabled={busy}

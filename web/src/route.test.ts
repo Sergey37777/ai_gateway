@@ -1,5 +1,12 @@
 import { expect, test } from "vitest";
-import { conversationHash, documentHash, hitHash, parseRoute, recordHash } from "./route";
+import {
+  conversationHash,
+  documentHash,
+  hitHash,
+  parseRoute,
+  projectHash,
+  recordHash,
+} from "./route";
 
 const none = {
   recordId: null,
@@ -7,6 +14,7 @@ const none = {
   documentId: null,
   questionId: null,
   searchId: null,
+  projectId: null,
   at: null,
 };
 
@@ -102,4 +110,10 @@ test("hitHash ведёт туда, что разбирает parseRoute", () => 
   expect(hashes.map((hash) => parseRoute(hash).at)).toEqual([754.2, 0, 3]);
   expect(parseRoute(hashes[0] ?? "").recordId).toBe("r?1");
   expect(hitHash({ ...nowhere, kind: "transcription", id: "r1" })).toBe("#history/r1");
+});
+
+test("проекты: список и страница", () => {
+  expect(parseRoute("#projects")).toMatchObject({ tab: "projects", projectId: null });
+  expect(parseRoute("#projects/p%2F1")).toMatchObject({ tab: "projects", projectId: "p/1" });
+  expect(projectHash("p/1")).toBe("#projects/p%2F1");
 });

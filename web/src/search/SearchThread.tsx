@@ -15,6 +15,8 @@ interface Props {
   settings: ChatSettings;
   models: UiModel[];
   deps: AnswerDeps;
+  /** Указания проекта, по которому спрашивают. */
+  instructions: string;
   onBack: () => void;
   onChanged: () => void;
   onCreated: (conversation: Conversation) => void;

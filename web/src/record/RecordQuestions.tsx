@@ -4,10 +4,11 @@ import * as conversationsApi from "../api/conversations";
 import { isAbortError, userMessage } from "../api/errors";
 import type { ConversationItem, Transcription, UiModel } from "../api/types";
 import { EffortField } from "../chat/EffortField";
-import { questionSettings } from "../chat/questionSettings";
+import { useQuestionSettings } from "../chat/questionSettings";
 import { useIsCloud, useModelLabel } from "../cloud/label";
 import { ErrorBanner } from "../components/ErrorBanner";
 import { formatDate } from "../history/format";
+import { projectOf, useProjects } from "../projects/context";
 import { CloudNotice } from "./CloudNotice";
 import { contextBudget, DEFAULT_WINDOW, transcriptLines } from "./context";
 import { RecordThread, type Opened, type RecordDeps } from "./RecordThread";
@@ -45,7 +46,8 @@ export function RecordQuestions({ record, result, models, onSeek, deps }: Props)
   const isCloud = useIsCloud();
   const modelLabel = useModelLabel();
   const names = models.map((m) => m.id);
-  const [settings, setSettings] = useState(() => questionSettings(names, isCloud));
+  const project = projectOf(useProjects().projects, "transcription", record.id);
+  const { settings, setModel, setEffort } = useQuestionSettings(names, project?.model ?? null);
   const [mode, setMode] = useState<Mode>({ kind: "list" });
   const [draft, setDraft] = useState("");
   const [items, setItems] = useState<ConversationItem[]>([]);
@@ -152,7 +154,7 @@ export function RecordQuestions({ record, result, models, onSeek, deps }: Props)
                 aria-label="Модель для вопроса"
                 value={settings.model}
                 onChange={(event) => {
-                  setSettings({ ...settings, model: event.target.value });
+                  setModel(event.target.value);
                 }}
               >
                 {names.map((name) => (
@@ -165,9 +167,7 @@ export function RecordQuestions({ record, result, models, onSeek, deps }: Props)
             <EffortField
               model={models.find((m) => m.id === settings.model)}
               value={settings.reasoningEffort}
-              onChange={(reasoningEffort) => {
-                setSettings({ ...settings, reasoningEffort });
-              }}
+              onChange={setEffort}
             />
           </div>
         )}
@@ -210,6 +210,7 @@ export function RecordQuestions({ record, result, models, onSeek, deps }: Props)
           settings={settings}
           models={models}
           deps={api}
+          instructions={project?.instructions ?? ""}
           onSeek={onSeek}
           onBack={() => {
             setMode({ kind: "list" });

@@ -9,6 +9,9 @@ import { reveal } from "../components/reveal";
 import { documentHash } from "../route";
 import type { ScreenProps } from "../screen";
 import { AgentAccess } from "../connect/AgentAccess";
+import { useProjects } from "../projects/context";
+import { ProjectField } from "../projects/ProjectField";
+import { ProjectSelect } from "../projects/ProjectSelect";
 import { AskButton } from "./AskButton";
 import { buildContext } from "./context";
 import { DocumentHeader, type ViewMode } from "./DocumentHeader";
@@ -135,6 +138,7 @@ export function DocumentsScreen({
 }: Props) {
   const api: Api = { ...documentsApi, ...conversationsApi, streamChat: defaultStreamChat, ...deps };
   const models = config.models.filter((m) => m.kind === "chat").map((m) => m.id);
+  const { targets, setTarget, move } = useProjects();
   const narrow = useNarrow("(width < 1000px)");
 
   const [items, setItems] = useState<DocumentItem[] | null>(null);
@@ -435,24 +439,31 @@ export function DocumentsScreen({
       target.getBoundingClientRect().top - pane.getBoundingClientRect().top + pane.scrollTop - 12;
   };
 
+  /** Новый документ — сразу в выбранный проект; не вышло — об этом скажет сам документ. */
+  const create: Api["createDocument"] = async (body) => {
+    const doc = await api.createDocument(body);
+    if (targets.document !== null) {
+      await move([{ kind: "document", id: doc.id }], targets.document);
+    }
+    return doc;
+  };
+
   const createNew = () => {
-    api
-      .createDocument({
-        title: NEW_TITLE,
-        filename: `${NEW_TITLE}.md`,
-        format: "markdown",
-        text: "",
-      })
-      .then(
-        (doc) => {
-          storeMode(doc.id, "split");
-          setReloadKey((key) => key + 1);
-          window.location.hash = documentHash(doc.id);
-        },
-        (error: unknown) => {
-          setActionError(userMessage(error));
-        },
-      );
+    create({
+      title: NEW_TITLE,
+      filename: `${NEW_TITLE}.md`,
+      format: "markdown",
+      text: "",
+    }).then(
+      (doc) => {
+        storeMode(doc.id, "split");
+        setReloadKey((key) => key + 1);
+        window.location.hash = documentHash(doc.id);
+      },
+      (error: unknown) => {
+        setActionError(userMessage(error));
+      },
+    );
   };
 
   const upload = (files: File[]) => {
@@ -462,7 +473,7 @@ export function DocumentsScreen({
       setUploadNotes([]);
       const result = await importFiles(files, {
         maxMb: config.max_document_mb,
-        create: api.createDocument,
+        create,
         onProgress: (done, total) => {
           setUploading({ done, total });
         },
@@ -562,6 +573,17 @@ export function DocumentsScreen({
           uploading={uploading}
           uploadErrors={uploadErrors}
           uploadNotes={uploadNotes}
+          project={
+            <ProjectSelect
+              id="documents-project"
+              label="Проект для новых"
+              value={targets.document}
+              disabled={uploading !== null}
+              onChange={(project) => {
+                setTarget("document", project);
+              }}
+            />
+          }
           deps={{ listDocuments: api.listDocuments }}
         />
       </aside>
@@ -610,7 +632,12 @@ export function DocumentsScreen({
           <>
             <DocumentHeader
               title={current.title}
-              access={<AgentAccess kind="document" id={current.id} />}
+              access={
+                <>
+                  <ProjectField kind="document" id={current.id} />
+                  <AgentAccess kind="document" id={current.id} />
+                </>
+              }
               mode={effectiveMode}
               canSplit={!narrow}
               onMode={changeMode}

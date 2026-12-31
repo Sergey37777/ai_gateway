@@ -5,6 +5,7 @@ import {
   useState,
   type Dispatch,
   type DragEvent,
+  type ReactNode,
   type SetStateAction,
 } from "react";
 import { listDocuments as defaultList } from "../api/documents";
@@ -30,6 +31,8 @@ interface Props {
   uploadErrors: { name: string; message: string }[];
   /** Итоги по архивам. */
   uploadNotes: string[];
+  /** Выбор проекта для новых документов. */
+  project?: ReactNode;
   /** Подмена API в тестах. */
   deps?: { listDocuments?: typeof defaultList };
 }
@@ -52,6 +55,7 @@ export function DocumentList({
   uploading,
   uploadErrors,
   uploadNotes,
+  project,
   deps,
 }: Props) {
   const list = deps?.listDocuments ?? defaultList;
@@ -181,6 +185,7 @@ export function DocumentList({
       <p className="muted small doc-list-hint">
         .md, .txt, .pdf, .docx или архив .zip, .tar.gz — можно перетащить сюда
       </p>
+      {project}
       {uploadNotes.length > 0 && (
         <ul className="doc-upload-notes" role="status">
           {uploadNotes.map((note) => (

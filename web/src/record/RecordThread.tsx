@@ -13,6 +13,8 @@ interface Props {
   settings: ChatSettings;
   models: UiModel[];
   deps: AnswerDeps;
+  /** Указания проекта записи. */
+  instructions: string;
   /** Перемотка плеера; `null` — плеера нет. */
   onSeek: ((time: number) => void) | null;
   onBack: () => void;

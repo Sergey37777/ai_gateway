@@ -9,6 +9,9 @@ import { reveal } from "../components/reveal";
 import { conversationHash } from "../route";
 import type { ScreenProps } from "../screen";
 import { AgentAccess } from "../connect/AgentAccess";
+import { projectById, projectOf, useProjects } from "../projects/context";
+import { ProjectField } from "../projects/ProjectField";
+import { ProjectSelect } from "../projects/ProjectSelect";
 import { ChatSettings } from "./ChatSettings";
 import { Composer } from "./Composer";
 import { ConversationHeader } from "./ConversationHeader";
@@ -65,6 +68,8 @@ export function ChatScreen({
   const models = config.models.filter((m) => m.kind === "chat");
   const firstModel = models[0]?.id ?? "";
   const modelLabel = useModelLabel();
+  const { projects, targets, setTarget, move } = useProjects();
+  const newProject = targets.conversation;
   const [initial] = useState(() => readStoredSettings());
   const [model, setModel] = useState(() =>
     initial !== null && models.some((m) => m.id === initial.model) ? initial.model : firstModel,
@@ -105,6 +110,11 @@ export function ChatScreen({
         },
         ...(current ?? []).filter((item) => item.id !== conversation.id),
       ]);
+      if (newProject !== null) {
+        void move([{ kind: "conversation", id: conversation.id }], newProject);
+        // следующий новый диалог — снова без проекта
+        setTarget("conversation", null);
+      }
       // адрес диалога без перезагрузки: экран уже показывает этот диалог
       window.location.replace(conversationHash(conversation.id));
     },
@@ -130,6 +140,12 @@ export function ChatScreen({
     streamChat: api.streamChat,
     buildBody: buildRequest,
     settings: currentSettings,
+    instructions: () => {
+      const id = openIdRef.current;
+      const project =
+        id === null ? projectById(projects, newProject) : projectOf(projects, "conversation", id);
+      return project?.instructions ?? "";
+    },
     onApply: (next, action) => {
       // дельты стрима не меняют сохраняемое (стримящийся ответ не пишется) — не пересчитываем план
       if (action.type !== "delta" && action.type !== "usage" && action.type !== "started") {
@@ -166,6 +182,20 @@ export function ChatScreen({
     saver.syncSettings(apiSettings());
   };
 
+  /** Модель проекта — новому диалогу: моделью остальных вопросов она не становится. */
+  const applyProjectModel = () => {
+    const wanted = projectById(projects, newProject)?.model ?? null;
+    if (wanted === null || !models.some((m) => m.id === wanted)) return;
+    settingsRef.current = { ...settingsRef.current, model: wanted };
+    setModel(wanted);
+  };
+  const onNewProject = useEffectEvent(() => {
+    if (openIdRef.current === null && stateRef.current.messages.length === 0) applyProjectModel();
+  });
+  useEffect(() => {
+    if (newProject !== null) onNewProject();
+  }, [newProject]);
+
   /** Показать диалог: сообщения, настройки, снимок для сохранения. */
   const show = (conversation: Conversation | null) => {
     openIdRef.current = conversation?.id ?? null;
@@ -175,6 +205,7 @@ export function ChatScreen({
     setSidebarOpen(false);
     if (conversation === null) {
       setNotice(null);
+      applyProjectModel();
       apply({ type: "load", messages: [] });
       return;
     }
@@ -391,7 +422,10 @@ export function ChatScreen({
             onDelete={remove}
             access={
               saver.conversationId !== null && (
-                <AgentAccess kind="conversation" id={saver.conversationId} />
+                <>
+                  <ProjectField kind="conversation" id={saver.conversationId} />
+                  <AgentAccess kind="conversation" id={saver.conversationId} />
+                </>
               )
             }
           />
@@ -414,6 +448,13 @@ export function ChatScreen({
                 Картинку можно вставить из буфера или перетащить в поле ввода. Диалог сохраняется в
                 историю — он появится в списке слева.
               </p>
+              <ProjectSelect
+                id="chat-project"
+                value={newProject}
+                onChange={(project) => {
+                  setTarget("conversation", project);
+                }}
+              />
             </div>
           ) : (
             <MessageList

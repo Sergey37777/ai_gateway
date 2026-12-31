@@ -43,6 +43,8 @@ interface Props {
     settings: ChatSettings,
     context: string,
   ) => ChatCompletionCreateParamsStreaming;
+  /** Указания проекта (этап 16). */
+  instructions?: string;
   /** Привязка нового диалога к тому, о чём спрашивают. */
   link: (context: string) => CreateExtra;
   renderAnswer: (text: string) => ReactNode;
@@ -74,6 +76,7 @@ export function AnswerThread({
   models,
   deps,
   buildBody,
+  instructions = "",
   link,
   renderAnswer,
   onLink,
@@ -114,6 +117,7 @@ export function AnswerThread({
     streamChat: deps.streamChat,
     buildBody: (history, current) => buildBody(history, current, contextRef.current),
     settings: () => settingsRef.current,
+    instructions: () => instructions,
     onApply: (next, action) => {
       if (action.type !== "delta" && action.type !== "usage" && action.type !== "started") {
         saver.sync(next.messages, toApiSettings(settingsRef.current));

@@ -11,6 +11,7 @@ import { MessageList } from "../chat/MessageList";
 import { fromApiMessages, titleFrom, toApiSettings } from "../chat/persist";
 import type { ChatSettings as RequestSettings } from "../chat/request";
 import { questionSettings } from "../chat/questionSettings";
+import { projectOf, useProjects } from "../projects/context";
 import { useIsCloud, useModelLabel } from "../cloud/label";
 import { useChatSession } from "../chat/useChatSession";
 import { useConversationSaver } from "../chat/useConversationSaver";
@@ -80,7 +81,8 @@ export function QuestionThread({
   const [actionError, setActionError] = useState<string | null>(null);
   const isCloud = useIsCloud();
   const modelLabel = useModelLabel();
-  const [initial] = useState(() => questionSettings(models, isCloud));
+  const project = projectOf(useProjects().projects, "document", document.id);
+  const [initial] = useState(() => questionSettings(models, isCloud, project?.model));
   const settingsRef = useRef<RequestSettings>(initial);
   const [model, setModel] = useState(initial.model);
   const [effort, setEffort] = useState(initial.reasoningEffort);
@@ -109,6 +111,7 @@ export function QuestionThread({
     buildBody: (history, settings) =>
       buildQuestionRequest(history, settings, { title: document.title, ...quoteRef.current }),
     settings: () => settingsRef.current,
+    instructions: () => project?.instructions ?? "",
     onApply: (next, action) => {
       if (action.type !== "delta" && action.type !== "usage" && action.type !== "started") {
         saver.sync(next.messages, apiSettings());

@@ -10,6 +10,7 @@ import type {
 } from "../api/types";
 import { ErrorBanner } from "../components/ErrorBanner";
 import { AgentAccess } from "../connect/AgentAccess";
+import { ProjectField } from "../projects/ProjectField";
 import { TitleEditor } from "../components/TitleEditor";
 import { Waveform } from "../components/Waveform";
 import { RecordQuestions } from "../record/RecordQuestions";
@@ -254,6 +255,7 @@ export function RecordScreen({
 
   const actions = (
     <div className="record-actions">
+      <ProjectField kind="transcription" id={id} />
       {done && <AgentAccess kind="transcription" id={id} />}
       <button
         type="button"

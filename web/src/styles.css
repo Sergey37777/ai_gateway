@@ -2657,3 +2657,126 @@ a.record-question:hover {
 .cloud-key {
   flex: 1 1 260px;
 }
+
+/* проекты (этап 16) */
+
+.project p,
+.transcribe-terms {
+  margin: 0;
+}
+
+.search-project {
+  color: var(--signal);
+}
+
+.doc-list .project-select {
+  width: 100%;
+  max-width: none;
+}
+
+.project-field {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  min-width: 0;
+}
+
+.project-select {
+  max-width: 240px;
+  text-overflow: ellipsis;
+}
+
+.project-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+
+.project-head .chat-title {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.project-about {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  flex-basis: 100%;
+  gap: 4px 16px;
+  margin: 0;
+}
+
+.project-about dt {
+  color: var(--graphite);
+}
+
+.project-about dd {
+  margin: 0;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.project-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 32px;
+}
+
+.project-body .search {
+  max-width: none;
+}
+
+.project-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.project-actions h3 {
+  flex-basis: 100%;
+}
+
+.project .materials {
+  max-height: 420px;
+}
+
+.project-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding-right: 16px;
+}
+
+.project-item a {
+  display: grid;
+  flex: 1;
+  gap: 2px;
+  min-width: 0;
+  padding: 12px 0 12px 22px;
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.project-item a:hover .history-title {
+  color: var(--signal);
+}
+
+@media (min-width: 1100px) {
+  .project-body {
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+    align-items: start;
+  }
+}
+
+@media (max-width: 640px) {
+  .project-about {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .project-about dd + dt {
+    margin-top: 8px;
+  }
+}

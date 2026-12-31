@@ -59,9 +59,9 @@ export function parseHit(value: unknown): SearchHit | null {
   };
 }
 
-/** Без `kinds` — по записям, документам и диалогам сразу. */
+/** Без `kinds` — по записям, документам и диалогам сразу; с `project` — только его материалы. */
 export async function searchArchive(
-  body: { query: string; kinds?: SearchKind[]; limit?: number },
+  body: { query: string; kinds?: SearchKind[]; limit?: number; project?: string },
   signal?: AbortSignal,
 ): Promise<SearchResult> {
   const response = await request(BASE, {

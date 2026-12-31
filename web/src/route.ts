@@ -2,7 +2,8 @@
 
 import type { SearchHit } from "./api/types";
 
-export type Tab = "transcribe" | "history" | "search" | "chat" | "documents" | "models" | "connect";
+export type Tab =
+  "transcribe" | "history" | "projects" | "search" | "chat" | "documents" | "models" | "connect";
 
 export interface Route {
   tab: Tab;
@@ -16,6 +17,8 @@ export interface Route {
   questionId: string | null;
   /** `#search/<id>` — сохранённый ответ по архиву. */
   searchId: string | null;
+  /** `#projects/<id>` — страница проекта. */
+  projectId: string | null;
   /** Место из поиска: секунды записи (`?t=`), смещение (`?at=`) или номер сообщения (`?m=`). */
   at: number | null;
 }
@@ -26,6 +29,7 @@ const EMPTY = {
   documentId: null,
   questionId: null,
   searchId: null,
+  projectId: null,
   at: null,
 };
 
@@ -59,6 +63,8 @@ export function parseRoute(hash: string): Route {
       };
     case "#search":
       return { ...EMPTY, tab: "search", searchId: id };
+    case "#projects":
+      return { ...EMPTY, tab: "projects", projectId: id };
     case "#models":
       return { ...EMPTY, tab: "models" };
     case "#connect":
@@ -83,6 +89,10 @@ export function documentHash(id: string, questionId: string | null = null): stri
 
 export function searchHash(id: string): string {
   return `#search/${encodeURIComponent(id)}`;
+}
+
+export function projectHash(id: string): string {
+  return `#projects/${encodeURIComponent(id)}`;
 }
 
 /** Место находки: минута записи, раздел документа, сообщение диалога. */

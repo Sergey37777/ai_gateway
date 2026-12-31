@@ -9,6 +9,7 @@ import { useContext, useEffect, useRef, useState } from "react";
 import type { ChatCompletionCreateParamsStreaming } from "openai/resources/chat/completions";
 import type { streamChat as defaultStreamChat } from "../api/chat";
 import { isAbortError, userMessage } from "../api/errors";
+import { withInstructions } from "../projects/instructions";
 import { effortFor, ModelList } from "./effort";
 import type { ChatSettings as RequestSettings } from "./request";
 import {
@@ -28,6 +29,8 @@ export interface ChatSessionOptions {
   ) => ChatCompletionCreateParamsStreaming;
   /** Настройки на момент запуска запроса. */
   settings: () => RequestSettings;
+  /** Указания проекта на момент запроса (этап 16); пусто — без них. */
+  instructions?: () => string;
   /** После каждого действия, включая дельты стрима: что сохранять, решает вызывающий. */
   onApply: (next: ChatState, action: ChatAction) => void;
 }
@@ -66,13 +69,14 @@ export function useChatSession(options: ChatSessionOptions) {
     apply({ type: "started", id });
     const controller = new AbortController();
     controllerRef.current = controller;
-    const { streamChat, buildBody, settings: current } = optionsRef.current;
+    const { streamChat, buildBody, settings: current, instructions } = optionsRef.current;
     const settings = current();
     const model = modelsRef.current.find((m) => m.id === settings.model);
-    const body = buildBody(historyBefore(next, id), {
+    const own = buildBody(historyBefore(next, id), {
       ...settings,
       reasoningEffort: effortFor(model, settings.reasoningEffort),
     });
+    const body = withInstructions(own, instructions?.() ?? "");
     void (async () => {
       try {
         for await (const event of streamChat(body, controller.signal)) {

@@ -3,23 +3,20 @@ import { userMessage } from "../api/errors";
 import { streamChat } from "../api/chat";
 import * as conversationsApi from "../api/conversations";
 import * as searchApi from "../api/search";
-import type {
-  AnswerSource,
-  ReasoningEffort,
-  SearchKind,
-  SearchResult,
-  SearchStatus,
-  UiModel,
-} from "../api/types";
+import type { Project } from "../api/projects";
+import type { AnswerSource, SearchKind, SearchResult, SearchStatus, UiModel } from "../api/types";
 import type { AnswerDeps, Opened } from "../chat/AnswerThread";
 import { EffortField } from "../chat/EffortField";
-import { questionSettings } from "../chat/questionSettings";
+import { useQuestionSettings } from "../chat/questionSettings";
 import { useIsCloud, useModelLabel } from "../cloud/label";
 import { ErrorBanner } from "../components/ErrorBanner";
 import { usePolling } from "../history/poll";
+import { projectById, projectOf, useProjects } from "../projects/context";
+import { ProjectField } from "../projects/ProjectField";
+import { ProjectSelect } from "../projects/ProjectSelect";
 import { CloudNotice } from "../record/CloudNotice";
 import { contextBudget, DEFAULT_WINDOW } from "../record/context";
-import { searchHash } from "../route";
+import { projectHash, searchHash } from "../route";
 import { buildSources } from "./context";
 import { HitCard } from "./HitCard";
 import { IndexState } from "./IndexState";
@@ -33,6 +30,8 @@ interface Props {
   visible: boolean;
   /** `#search/<id>` — сохранённый ответ; `null` — поиск. */
   answerId?: string | null;
+  /** Искать только в этом проекте (страница проекта); иначе — выбор на экране. */
+  project?: Project;
   /** Чат-модели шлюза: пусто — только поиск, без ответа модели. */
   models?: UiModel[];
   /** Подмена API в тестах. */
@@ -57,26 +56,28 @@ interface Thread {
   id: string | null;
   opened: Opened;
   sources: AnswerSource[];
+  /** Проект нового вопроса: ответ сохранится в него. */
+  project: string | null;
 }
 
 const NO_MODELS: UiModel[] = [];
 
 /** Поиск по записям, документам и диалогам: своими словами или точным словом (этап 11). */
-export function SearchScreen({ visible, answerId = null, models = NO_MODELS, deps }: Props) {
+export function SearchScreen({
+  visible,
+  answerId = null,
+  project: fixed,
+  models = NO_MODELS,
+  deps,
+}: Props) {
   const [api] = useState<Deps>(() => ({ ...searchApi, ...conversationsApi, streamChat, ...deps }));
   const isCloud = useIsCloud();
   const modelLabel = useModelLabel();
   const names = models.map((m) => m.id);
-  // null — модель не выбирали: берётся последняя из чата, но не облачная
-  const [picked, setPicked] = useState<string | null>(null);
-  const suggested = questionSettings(names, isCloud);
-  // undefined — рассуждения не выбирали: как в чате
-  const [pickedEffort, setPickedEffort] = useState<ReasoningEffort | null>();
-  const settings = {
-    ...suggested,
-    ...(picked !== null && names.includes(picked) && { model: picked }),
-    ...(pickedEffort !== undefined && { reasoningEffort: pickedEffort }),
-  };
+  const { projects, move } = useProjects();
+  const [scopeId, setScopeId] = useState<string | null>(null);
+  const project = fixed ?? projectById(projects, scopeId);
+  const { settings, setModel, setEffort } = useQuestionSettings(names, project?.model ?? null);
   const [thread, setThread] = useState<Thread | null>(null);
   const [answersKey, setAnswersKey] = useState(0);
   const [input, setInput] = useState("");
@@ -99,6 +100,7 @@ export function SearchScreen({ visible, answerId = null, models = NO_MODELS, dep
         id: answerId,
         opened: { kind: "saved", id: answerId },
         sources: [],
+        project: null,
       });
     }
   }
@@ -121,17 +123,27 @@ export function SearchScreen({ visible, answerId = null, models = NO_MODELS, dep
     visible && status !== null && status.indexed < status.total,
   );
 
-  const search = (query: string, where: SearchKind | null, ask = false) => {
+  const search = (
+    query: string,
+    where: SearchKind | null,
+    ask = false,
+    scope: string | null = project?.id ?? null,
+  ) => {
     const request = ++requestRef.current;
     setAsked(query);
     setBusy(true);
     setError(null);
-    api.searchArchive({ query, ...(where !== null && { kinds: [where] }) }).then(
+    const body = {
+      query,
+      ...(where !== null && { kinds: [where] }),
+      ...(scope !== null && { project: scope }),
+    };
+    api.searchArchive(body).then(
       (result) => {
         if (request !== requestRef.current) return;
         setBusy(false);
         setFound({ ...result, query });
-        if (ask && result.data.length > 0) answer(query, result);
+        if (ask && result.data.length > 0) answer(query, result, scope);
       },
       (e: unknown) => {
         if (request !== requestRef.current) return;
@@ -143,7 +155,7 @@ export function SearchScreen({ visible, answerId = null, models = NO_MODELS, dep
   };
 
   /** Вопрос модели по найденному; уточнения пойдут по тем же фрагментам. */
-  const answer = (question: string, result: SearchResult) => {
+  const answer = (question: string, result: SearchResult, scope: string | null) => {
     const size = models.find((m) => m.id === settings.model)?.context_length ?? DEFAULT_WINDOW;
     const { sources, context } = buildSources(result.data, contextBudget(size));
     setThread((current) => ({
@@ -151,6 +163,7 @@ export function SearchScreen({ visible, answerId = null, models = NO_MODELS, dep
       id: null,
       opened: { kind: "new", question, title: null, context },
       sources,
+      project: scope,
     }));
   };
 
@@ -177,8 +190,13 @@ export function SearchScreen({ visible, answerId = null, models = NO_MODELS, dep
   }, []);
 
   if (thread !== null) {
+    const saved = projectOf(projects, "conversation", thread.id);
+    const owner = saved ?? projectById(projects, thread.project);
     return (
       <div className="history search">
+        {fixed === undefined && thread.id !== null && (
+          <ProjectField kind="conversation" id={thread.id} />
+        )}
         <SearchThread
           key={thread.key}
           opened={thread.opened}
@@ -186,12 +204,16 @@ export function SearchScreen({ visible, answerId = null, models = NO_MODELS, dep
           settings={settings}
           models={models}
           deps={api}
+          instructions={owner?.instructions ?? ""}
           onBack={() => {
             setThread(null);
             if (answerId !== null) window.location.hash = "search";
           }}
           onChanged={reloadAnswers}
           onCreated={({ id }) => {
+            if (thread.project !== null) {
+              void move([{ kind: "conversation", id }], thread.project);
+            }
             setThread((current) =>
               current === null || current.key !== thread.key ? current : { ...current, id },
             );
@@ -254,6 +276,16 @@ export function SearchScreen({ visible, answerId = null, models = NO_MODELS, dep
             </label>
           ))}
         </fieldset>
+        {fixed === undefined && (
+          <ProjectSelect
+            value={project?.id ?? null}
+            none="Весь архив"
+            onChange={(id) => {
+              setScopeId(id);
+              if (asked !== null) search(asked, kind, false, id);
+            }}
+          />
+        )}
         {names.length > 0 && (
           <div className="question-controls">
             {names.length > 1 && (
@@ -261,7 +293,7 @@ export function SearchScreen({ visible, answerId = null, models = NO_MODELS, dep
                 aria-label="Модель для ответа"
                 value={settings.model}
                 onChange={(event) => {
-                  setPicked(event.target.value);
+                  setModel(event.target.value);
                 }}
               >
                 {names.map((name) => (
@@ -274,7 +306,7 @@ export function SearchScreen({ visible, answerId = null, models = NO_MODELS, dep
             <EffortField
               model={models.find((m) => m.id === settings.model)}
               value={settings.reasoningEffort}
-              onChange={setPickedEffort}
+              onChange={setEffort}
             />
           </div>
         )}
@@ -282,12 +314,26 @@ export function SearchScreen({ visible, answerId = null, models = NO_MODELS, dep
       {isCloud(settings.model) && (
         <CloudNotice model={settings.model} what="при вопросе модели найденные фрагменты" />
       )}
-      {status !== null && <IndexState status={status} />}
-      <SavedAnswers
-        list={api.listConversations}
-        reloadKey={answersKey}
-        compact={found !== null && found.data.length > 0}
-      />
+      {/* счёт — по всему архиву: у проекта он нужен, только пока объясняет пропуски */}
+      {status !== null &&
+        (fixed === undefined || !status.available || status.indexed < status.total) && (
+          <IndexState status={status} />
+        )}
+      {project === null ? (
+        <SavedAnswers
+          list={api.listConversations}
+          reloadKey={answersKey}
+          compact={found !== null && found.data.length > 0}
+        />
+      ) : (
+        fixed === undefined && (
+          <p className="small">
+            <a className="search-project" href={projectHash(project.id)}>
+              Прежние вопросы и материалы проекта «{project.name}»
+            </a>
+          </p>
+        )
+      )}
 
       {error !== null && asked !== null && (
         <ErrorBanner
