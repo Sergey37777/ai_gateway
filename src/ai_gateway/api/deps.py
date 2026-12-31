@@ -4,6 +4,7 @@ import secrets
 
 from fastapi import Request
 
+from ai_gateway.actions import ActionStore
 from ai_gateway.agents.store import AgentAccessStore
 from ai_gateway.backends.base import ChatBackend, EmbeddingBackend
 from ai_gateway.cloud import CloudService
@@ -112,6 +113,11 @@ def get_agent_access(request: Request) -> AgentAccessStore:
 def get_projects(request: Request) -> ProjectStore:
     projects: ProjectStore = request.app.state.projects
     return projects
+
+
+def get_actions(request: Request) -> ActionStore:
+    actions: ActionStore = request.app.state.actions
+    return actions
 
 
 def api_key_valid(authorization: str, expected: str) -> bool:

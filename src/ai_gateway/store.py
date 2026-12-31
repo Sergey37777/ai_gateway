@@ -15,6 +15,7 @@ from sqlalchemy import case, cast, delete, func, literal, or_, select, text, tup
 from sqlalchemy.dialects.postgresql import REGCONFIG
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from ai_gateway.actions import leave_to_project
 from ai_gateway.backends.base import DiarizationOptions, Segment, TranscriptionResult, Word
 from ai_gateway.db.models import TranscriptionResultRow, TranscriptionRow
 from ai_gateway.db.session import SNIPPET_OPTIONS, decode_position, encode_position, session_scope
@@ -559,6 +560,7 @@ class SqlTranscriptionStore:
 
     async def delete(self, tid: uuid.UUID) -> TranscriptionRecord | None:
         async with self._session() as session:
+            await leave_to_project(session, tid)
             row = (
                 await session.execute(
                     delete(TranscriptionRow)

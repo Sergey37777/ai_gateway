@@ -15,6 +15,18 @@ from typing import Any, Literal
 
 import httpx
 
+from ai_gateway.actions import (
+    CONFIRMED,
+    ActionBoard,
+    ActionChanges,
+    ActionItem,
+    ActionStatus,
+    FoundAction,
+    NewAction,
+    ScannedRecord,
+    Scope,
+    settled,
+)
 from ai_gateway.agents.store import Material
 from ai_gateway.backends.base import (
     DiarizationOptions,
@@ -427,6 +439,8 @@ class InMemoryTranscriptionStore:
         self.originals: dict[uuid.UUID, TranscriptionResult] = {}
         # связывается в conftest: каскадное удаление вопросов к записи (этап 9)
         self.conversations: InMemoryConversationStore | None = None
+        # подключает `InMemoryActionStore`: принятые задачи переживают запись (этап 17)
+        self.before_delete: Callable[[uuid.UUID], None] = lambda _tid: None
         self.available = True
         self._tick = 0
 
@@ -750,6 +764,7 @@ class InMemoryTranscriptionStore:
 
     async def delete(self, tid: uuid.UUID) -> TranscriptionRecord | None:
         self._check()
+        self.before_delete(tid)
         self.results.pop(tid, None)
         self.speakers.pop(tid, None)
         if self.conversations is not None:
@@ -1746,3 +1761,104 @@ class InMemoryProjectStore:
             return None
         own = {sid for (_, sid), owner in self._owner.items() if owner == pid}
         return {s.number for sid, s in self._search.sources.items() if sid in own}
+
+
+class InMemoryActionStore:
+    """`ActionStore` в памяти поверх фейков записей и проектов (этап 17)."""
+
+    def __init__(self, records: InMemoryTranscriptionStore, projects: InMemoryProjectStore) -> None:
+        self._records, self._projects = records, projects
+        self._items: dict[uuid.UUID, tuple[Scope, ActionItem]] = {}
+        self._scans: dict[uuid.UUID, datetime] = {}
+        records.before_delete = self._leave
+
+    def _leave(self, tid: uuid.UUID) -> None:
+        project = self._projects._owner.get(("transcription", tid))
+        for aid, (scope, item) in list(self._items.items()):
+            if scope.id != tid:
+                continue
+            if project is None or item.status not in CONFIRMED:
+                del self._items[aid]
+                continue
+            title = self._records.records[tid].title
+            left = replace(item, transcription=None, start=None, source=title)
+            self._items[aid] = Scope("project", project), left
+
+    def _exists(self, scope: Scope) -> bool:
+        self._records._check()
+        owners = self._projects._projects if scope.kind == "project" else self._records.records
+        return scope.id in owners
+
+    async def board(self, scope: Scope) -> ActionBoard | None:
+        if not self._exists(scope):
+            return None
+        inside = {scope.id}
+        if scope.kind == "project":
+            inside |= {sid for (_, sid), pid in self._projects._owner.items() if pid == scope.id}
+        return ActionBoard(
+            [item for owner, item in self._items.values() if owner.id in inside],
+            [
+                ScannedRecord(tid, record.title, self._scans.get(tid))
+                for tid, record in self._records.records.items()
+                if tid in inside and record.status == "done"
+            ],
+        )
+
+    async def create(self, scope: Scope, action: NewAction) -> ActionItem | None:
+        if not self._exists(scope):
+            return None
+        item = ActionItem(
+            id=uuid.uuid4(),
+            kind=action.kind,
+            status="open",
+            text=action.text,
+            owner=action.owner,
+            due=action.due,
+            due_date=action.due_date,
+            start=None,
+            original="",
+            source="",
+            transcription=scope.id if scope.kind == "transcription" else None,
+        )
+        self._items[item.id] = scope, item
+        return item
+
+    async def update(self, aid: uuid.UUID, changes: ActionChanges) -> ActionItem | None:
+        if aid not in self._items:
+            return None
+        scope, item = self._items[aid]
+        item = replace(item, **changes)
+        item = replace(item, status=settled(item.kind, item.status))
+        self._items[aid] = scope, item
+        return item
+
+    async def set_status(self, ids: Collection[uuid.UUID], status: ActionStatus) -> int:
+        return len([aid for aid in ids if await self.update(aid, {"status": status})])
+
+    async def delete(self, aid: uuid.UUID) -> bool:
+        return self._items.pop(aid, None) is not None
+
+    async def save_scan(self, tid: uuid.UUID, found: Sequence[FoundAction]) -> int | None:
+        scope = Scope("transcription", tid)
+        if not self._exists(scope):
+            return None
+        self._items = {
+            aid: (owner, item)
+            for aid, (owner, item) in self._items.items()
+            if owner.id != tid or item.status != "proposed"
+        }
+        for action in found:
+            item = await self.create(scope, NewAction(action.kind, action.text, action.owner))
+            assert item is not None
+            self._items[item.id] = (
+                scope,
+                replace(
+                    item,
+                    status="proposed",
+                    due=action.due,
+                    start=action.start,
+                    original=action.text,
+                ),
+            )
+        self._scans[tid] = datetime.now(UTC)
+        return len(found)

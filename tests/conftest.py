@@ -32,6 +32,7 @@ from tests.fakes import (
     FakeOllamaServer,
     FakeOpenRouter,
     FakeTranscriptionBackend,
+    InMemoryActionStore,
     InMemoryAgentAccessStore,
     InMemoryCloudModelStore,
     InMemoryConversationStore,
@@ -160,6 +161,7 @@ async def make_client(tmp_path: Path) -> AsyncIterator[MakeClient]:
         models, server, hub = InMemoryModelStore(), FakeOllamaServer(), FakeHub()
         router, custom = FakeOpenRouter(), FakeCustomGateway()
         search = InMemorySearchStore(store, documents, conversations)
+        projects = InMemoryProjectStore(search)
         app = create_app(
             settings,
             registry=registry,
@@ -176,7 +178,8 @@ async def make_client(tmp_path: Path) -> AsyncIterator[MakeClient]:
             gateway_client=httpx.AsyncClient(transport=custom.transport),
             search_store=search,
             agent_store=InMemoryAgentAccessStore(search),
-            project_store=InMemoryProjectStore(search),
+            project_store=projects,
+            action_store=InMemoryActionStore(store, projects),
             hub=ModelHub(transport=hub.transport),
             ollama_admin=OllamaAdmin(
                 "http://ollama", transport=server.transport, sleep=lambda _s: asyncio.sleep(0)

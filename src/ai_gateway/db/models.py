@@ -1,13 +1,15 @@
 """ORM-модели истории распознаваний и диалогов; наружу (за пределы хранилищ) строки не выходят."""
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
+from typing import Literal
 
 from sqlalchemy import (
     BigInteger,
     Boolean,
     CheckConstraint,
     Computed,
+    Date,
     DateTime,
     Float,
     ForeignKey,
@@ -422,3 +424,48 @@ class ProjectItemRow(Base):
     conversation_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("conversations.id", ondelete="CASCADE"), unique=True
     )
+
+
+class ActionItemRow(Base):
+    """Задача или решение (этап 17): принадлежит либо записи, либо проекту."""
+
+    __tablename__ = "action_items"
+    __table_args__ = (
+        CheckConstraint(
+            "num_nonnulls(transcription_id, project_id) = 1", name="ck_action_items_one"
+        ),
+        CheckConstraint("kind IN ('task', 'decision')", name="ck_action_items_kind"),
+        CheckConstraint(
+            "status IN ('proposed', 'open', 'done', 'rejected')", name="ck_action_items_status"
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    # порядок появления
+    number: Mapped[int] = mapped_column(BigInteger, Identity())
+    transcription_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("transcriptions.id", ondelete="CASCADE"), index=True
+    )
+    project_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("projects.id", ondelete="CASCADE"), index=True
+    )
+    kind: Mapped[Literal["task", "decision"]] = mapped_column(Text)
+    status: Mapped[Literal["proposed", "open", "done", "rejected"]] = mapped_column(Text)
+    text: Mapped[str] = mapped_column(Text)
+    owner: Mapped[str] = mapped_column(Text, server_default="")
+    due: Mapped[str] = mapped_column(Text, server_default="")
+    due_date: Mapped[date | None] = mapped_column(Date)
+    start_at: Mapped[float | None] = mapped_column(Float)
+    original: Mapped[str] = mapped_column(Text, server_default="")
+    source: Mapped[str] = mapped_column(Text, server_default="")
+
+
+class ActionScanRow(Base):
+    """Когда в записи искали задачи; нет строки — не искали."""
+
+    __tablename__ = "action_scans"
+
+    transcription_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("transcriptions.id", ondelete="CASCADE"), primary_key=True
+    )
+    scanned_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

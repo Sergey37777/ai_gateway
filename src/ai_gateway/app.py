@@ -13,9 +13,11 @@ from loguru import logger
 from starlette.routing import Route
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from ai_gateway.actions import ActionStore, SqlActionStore
 from ai_gateway.agents.server import McpEndpoint
 from ai_gateway.agents.store import AgentAccessStore, SqlAgentAccessStore
 from ai_gateway.agents.tools import ArchiveTools
+from ai_gateway.api import actions as actions_api
 from ai_gateway.api import (
     agents,
     audio,
@@ -290,6 +292,7 @@ def create_app(
     search_store: SearchStore | None = None,
     agent_store: AgentAccessStore | None = None,
     project_store: ProjectStore | None = None,
+    action_store: ActionStore | None = None,
 ) -> FastAPI:
     """Фабрика приложения; реестр, менеджер, чат-бэкенд и хранилища можно внедрить (тесты)."""
     settings = settings if settings is not None else Settings()
@@ -340,8 +343,9 @@ def create_app(
         index: SearchStore | None = search_store
         access: AgentAccessStore | None = agent_store
         projects: ProjectStore | None = project_store
+        actions: ActionStore | None = action_store
         stores = (jobs_store, chats, docs, installed, cloud_models, custom, index, access)
-        if None in (*stores, projects):
+        if None in (*stores, projects, actions):
             engine = create_engine(settings.database_url)
             await asyncio.to_thread(migrate, settings.database_url)
             sessions = make_sessions(engine)
@@ -354,9 +358,12 @@ def create_app(
             index = index or SqlSearchStore(sessions)
             access = access or SqlAgentAccessStore(sessions)
             projects = projects or SqlProjectStore(sessions)
+            actions = actions or SqlActionStore(sessions)
         assert jobs_store is not None and chats is not None and docs is not None
         assert installed is not None and cloud_models is not None and index is not None
         assert custom is not None and access is not None and projects is not None
+        assert actions is not None
+        app.state.actions = actions
         app.state.agent_access = access
         app.state.projects = projects
         app.state.conversations = chats
@@ -486,6 +493,7 @@ def create_app(
     app.include_router(search_api.router, prefix="/api")
     app.include_router(agents.router, prefix="/api")
     app.include_router(projects_api.router, prefix="/api")
+    app.include_router(actions_api.router, prefix="/api")
     app.router.routes.append(Route(MCP_PATH, mcp))
     app.include_router(health.router)
     app.include_router(ui.router)

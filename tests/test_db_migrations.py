@@ -472,3 +472,26 @@ async def test_0014_projects_and_downgrade(pg_engine, postgres_url):
         with pytest.raises(IntegrityError):
             async with pg_engine.begin() as connection:
                 await connection.execute(insert, bad | {"pid": pid})
+
+
+async def test_0015_actions_and_downgrade(pg_engine, postgres_url):
+    tables = {"action_items", "action_scans"}
+    await asyncio.to_thread(downgrade, postgres_url, "0014")
+    assert not tables & await _tables(pg_engine)
+    await asyncio.to_thread(migrate, postgres_url)
+    assert tables <= await _tables(pg_engine)
+    insert = text(
+        "INSERT INTO action_items (id, project_id, kind, status, text) "
+        "VALUES (:id, :pid, :kind, :status, 'Позвонить')"
+    )
+    pid = uuid.uuid4()
+    good = {"pid": pid, "kind": "task", "status": "open"}
+    async with pg_engine.begin() as connection:
+        await connection.execute(
+            text("INSERT INTO projects (id, name) VALUES (:id, 'Сайт')"), {"id": pid}
+        )
+        await connection.execute(insert, good | {"id": uuid.uuid4()})
+    for bad in ({"pid": None}, {"kind": "idea"}, {"status": "lost"}):
+        with pytest.raises(IntegrityError):
+            async with pg_engine.begin() as connection:
+                await connection.execute(insert, good | bad | {"id": uuid.uuid4()})
