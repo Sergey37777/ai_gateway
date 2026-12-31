@@ -2,12 +2,13 @@
 
 import { request } from "./http";
 import { isRecord } from "./json";
-import { parseSpeakers, parseTranscription } from "./transcribe";
+import { parseSegment, parseSpeakers, parseTranscription } from "./transcribe";
 import type {
   DiarizationState,
   DiarizationStatus,
   EditTarget,
   JobStatus,
+  Segment,
   SpeakerData,
   Transcription,
   TranscriptionJob,
@@ -201,6 +202,18 @@ export async function listTranscriptions(
     data: data["data"].map(parseJob).filter((job): job is TranscriptionJob => job !== null),
     next: typeof next === "string" ? next : null,
   };
+}
+
+/** Текст, распознанный к этому моменту; `after` — сколько сегментов уже есть на странице. */
+export async function getPartial(id: string, after: number): Promise<Segment[]> {
+  const response = await request(
+    `${BASE}/${encodeURIComponent(id)}/partial?after=${String(after)}`,
+  );
+  const data: unknown = JSON.parse(await response.text());
+  if (!isRecord(data) || !Array.isArray(data["segments"])) {
+    throw new Error("Некорректный ответ сервера истории");
+  }
+  return data["segments"].map(parseSegment).filter((s): s is Segment => s !== null);
 }
 
 /** Результат (`verbose_json`, со словами, если сохранены). */

@@ -18,12 +18,14 @@ import { baseName, isVideo } from "../transcribe/media";
 import { TranscriptView } from "../transcribe/TranscriptView";
 import { DiarizationPanel } from "./DiarizationPanel";
 import { formatDate, statusLabel } from "./format";
+import { LiveTranscript } from "./LiveTranscript";
 import { isActive, usePolling } from "./poll";
 
 type Api = Pick<
   typeof api,
   | "getTranscription"
   | "getResult"
+  | "getPartial"
   | "getAudio"
   | "cancelTranscription"
   | "retryTranscription"
@@ -364,6 +366,14 @@ export function RecordScreen({
                 </button>
               )}
             </div>
+          )}
+          {(job.status === "running" || done) && (
+            <LiveTranscript
+              key={job.started_at}
+              id={id}
+              running={job.status === "running"}
+              getPartial={client.getPartial}
+            />
           )}
           {done && loaded === null && error === null && <p className="muted">Загрузка…</p>}
           {!isActive(job.status) && actions}

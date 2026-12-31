@@ -251,6 +251,20 @@ async def get_transcription(tid: str, service: Service, store: Store) -> dict[st
     return await _json(service, store, await _record(store, tid))
 
 
+@router.get("/transcriptions/{tid}/partial")
+async def get_partial(
+    tid: str, service: Service, store: Store, after: Annotated[int, Query(ge=0)] = 0
+) -> dict[str, object]:
+    """Текст, распознанный к этому моменту; `after` — сколько сегментов уже получено."""
+    segments = service.partial(await _record(store, tid), after)
+    return {
+        "segments": [
+            {"id": after + i, "start": s.start, "end": s.end, "text": s.text}
+            for i, s in enumerate(segments)
+        ]
+    }
+
+
 @router.get("/transcriptions/{tid}/result")
 async def get_result(tid: str, store: Store, format: str = "verbose_json") -> Response:
     if not is_response_format(format):

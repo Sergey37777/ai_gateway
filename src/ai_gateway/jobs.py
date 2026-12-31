@@ -19,6 +19,7 @@ from starlette.datastructures import UploadFile
 from ai_gateway.backends.base import (
     DiarizationBackend,
     DiarizationOptions,
+    Segment,
     TranscriptionBackend,
     TranscriptionCancelled,
     TranscriptionHooks,
@@ -105,9 +106,10 @@ def prepare_params(
 
 @dataclass
 class RunState:
-    """Выполняющееся распознавание: ход (пишет поток инференса) и флаг остановки."""
+    """Выполняющееся распознавание: ход и готовый текст (пишет поток инференса), флаг остановки."""
 
     progress: float = 0.0
+    segments: list[Segment] = field(default_factory=list)
     stop: threading.Event = field(default_factory=threading.Event)
     done: asyncio.Event = field(default_factory=asyncio.Event)
 
@@ -251,7 +253,11 @@ class TranscriptionService:
         def on_progress(fraction: float) -> None:
             state.progress = fraction  # из потока инференса; присваивание float атомарно
 
-        hooks = TranscriptionHooks(on_progress=on_progress, should_stop=state.stop.is_set)
+        hooks = TranscriptionHooks(
+            on_progress=on_progress,
+            should_stop=state.stop.is_set,
+            on_segment=state.segments.append,  # append тоже атомарен
+        )
         try:
             async with self._manager.acquire(params.model) as backend:
                 # отменили, пока ждали модель (её держала другая задача) — инференс не нужен
@@ -483,6 +489,11 @@ class TranscriptionService:
             state = self._runs.get(record.id)
             return 0.0 if state is None else state.progress
         return None
+
+    def partial(self, record: TranscriptionRecord, after: int) -> list[Segment]:
+        """Уже распознанные сегменты с номера `after`; у записи не в работе — пусто."""
+        state = self._runs.get(record.id)
+        return [] if record.status != "running" or state is None else state.segments[after:]
 
     def wake(self) -> None:
         self._wake.set()

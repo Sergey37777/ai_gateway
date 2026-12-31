@@ -94,7 +94,8 @@ npm run test:e2e             # Playwright: сборка + реальный шл�
   пакета — применяются при старте), `files.py` (`AIGW_DATA_DIR`: `uploads/`, `audio/`),
   `backends/opus.py` (Opus/WebM для плеера). **Прогресс и флаг отмены — в памяти процесса**
   (`RunState`), не в БД. Бэкенд распознавания получает `TranscriptionHooks` (ход и остановка между
-  сегментами). Собственный API — `/api/transcriptions…`, не `/v1/`.
+  сегментами, готовые сегменты — `on_segment`). Текст по ходу распознавания — тоже в `RunState`, отдаёт
+  `/partial?after=N`, в UI — `history/LiveTranscript.tsx`; отменённое не сохраняется. Собственный API — `/api/transcriptions…`, не `/v1/`.
 - **Этап 5 — диалоги чата:** генерация по-прежнему идёт из браузера через `/v1/chat/completions`;
   UI сохраняет диалог сам через `/api/conversations…`. `conversations.py` — протокол
   `ConversationStore` + SQLAlchemy (в тестах — `InMemoryConversationStore`); главная операция —

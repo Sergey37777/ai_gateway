@@ -61,12 +61,20 @@ class TranscriptionResult:
     words: list[Word] | None = None
 
 
+def _ignore(_segment: Segment) -> None:
+    pass
+
+
 @dataclass(frozen=True, slots=True)
 class TranscriptionHooks:
-    """Связь с исполнителем: ход (доля 0..1) и запрос остановки; вызываются из потока инференса."""
+    """Связь с исполнителем: ход (доля 0..1), запрос остановки и готовые сегменты текста.
+
+    Вызываются из потока инференса.
+    """
 
     on_progress: Callable[[float], None]
     should_stop: Callable[[], bool]
+    on_segment: Callable[[Segment], None] = _ignore
 
 
 @dataclass(frozen=True, slots=True)

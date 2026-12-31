@@ -25,6 +25,7 @@ PostgreSQL: длинную запись можно отправить и зак�
 | `POST /api/transcriptions` | фоновое распознавание (multipart: `file`, `model`, `language`, `prompt`, `temperature`, `title`; `hotwords` — подсказка, до 400 символов; `diarize`, `num_speakers` — разметка спикеров) → 202 |
 | `GET /api/transcriptions` | история: `q` (поиск по словоформам), `status`, `limit` (≤ 100), `before` (курсор `next`) |
 | `GET /api/transcriptions/{id}` | статус, `progress`, `queue_position`, ошибка, `diarization` (состояние разметки) |
+| `GET /api/transcriptions/{id}/partial` | текст, распознанный к этому моменту: `segments`; `after` — сколько сегментов уже получено |
 | `GET /api/transcriptions/{id}/result` | результат, `format=verbose_json` (по умолчанию, с `speakers`, если есть разметка, и состоянием правки `revision`, `edited`) / `json` / `text` / `srt` / `vtt` |
 | `PATCH /api/transcriptions/{id}/result` | правка строки: `{"revision": n, "words": [from, to], "text": "…"}` (слова `from…to-1`); у записи без слов — `"segment": id` вместо `words`; пустой `text` удаляет строку |
 | `POST /api/transcriptions/{id}/result/reset` | возврат к распознанному тексту: `{"revision": n}` |

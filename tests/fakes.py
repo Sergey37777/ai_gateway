@@ -140,7 +140,10 @@ class FakeTranscriptionBackend:
         load_gate: threading.Event | None = None,
         transcribe_gate: threading.Event | None = None,
         progress_steps: list[float] | None = None,
+        early_segments: list[Segment] | None = None,
     ) -> None:
+        # сегменты, готовые до ворот: их видно, пока распознавание идёт
+        self.early_segments = early_segments or []
         self.result = result if result is not None else make_result()
         self.load_error = load_error
         self.transcribe_error = transcribe_error
@@ -185,6 +188,8 @@ class FakeTranscriptionBackend:
         self.last_options = options
         self.transcribe_started.set()
         if hooks is not None:
+            for segment in self.early_segments:
+                hooks.on_segment(segment)
             for step in self.progress_steps:
                 hooks.on_progress(step)
         if self.transcribe_gate is not None:

@@ -26,6 +26,22 @@ from ai_gateway.errors import GatewayError
 FALLBACK_TEMPERATURES: tuple[float, ...] = (0.0, 0.2, 0.4, 0.6, 0.8, 1.0)
 
 
+def _segment(raw: Any) -> Segment:  # noqa: ANN401 — у библиотеки нет стабов
+    """Сегмент faster-whisper в типах шлюза."""
+    return Segment(
+        id=int(raw.id),
+        start=float(raw.start),
+        end=float(raw.end),
+        text=str(raw.text),
+        avg_logprob=float(raw.avg_logprob),
+        compression_ratio=float(raw.compression_ratio),
+        no_speech_prob=float(raw.no_speech_prob),
+        temperature=float(raw.temperature or 0.0),
+        seek=int(raw.seek),
+        tokens=[int(t) for t in raw.tokens],
+    )
+
+
 class WhisperBackend:
     """Модель faster-whisper; веса грузятся в `load()`, не в конструкторе."""
 
@@ -91,11 +107,14 @@ class WhisperBackend:
             # сегментами сообщаем ход и проверяем запрос остановки
             duration = float(info.duration)
             raw: list[Any] = []
-            for segment in raw_segments:
-                raw.append(segment)
+            segments: list[Segment] = []
+            for item in raw_segments:
+                raw.append(item)
+                segments.append(_segment(item))
                 if hooks is not None:
+                    hooks.on_segment(segments[-1])
                     if duration > 0:
-                        hooks.on_progress(min(1.0, float(segment.end) / duration))
+                        hooks.on_progress(min(1.0, segments[-1].end / duration))
                     if hooks.should_stop():
                         raise TranscriptionCancelled
         except (av.error.FFmpegError, IndexError) as exc:
@@ -104,21 +123,6 @@ class WhisperBackend:
                 400, "invalid_audio", "Не удалось декодировать аудиофайл", param="file"
             ) from exc
 
-        segments = [
-            Segment(
-                id=int(s.id),
-                start=float(s.start),
-                end=float(s.end),
-                text=str(s.text),
-                avg_logprob=float(s.avg_logprob),
-                compression_ratio=float(s.compression_ratio),
-                no_speech_prob=float(s.no_speech_prob),
-                temperature=float(s.temperature or 0.0),
-                seek=int(s.seek),
-                tokens=[int(t) for t in s.tokens],
-            )
-            for s in raw
-        ]
         words: list[Word] | None = None
         if options.word_timestamps:
             words = [

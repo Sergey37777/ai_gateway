@@ -182,6 +182,18 @@ def test_progress_reported_per_segment(tmp_path):
     assert progress == [0.5, 1.0]
 
 
+def test_segments_reported_as_they_appear(tmp_path):
+    seen: list[tuple[int, str]] = []
+    hooks = TranscriptionHooks(
+        on_progress=lambda _f: None,
+        should_stop=lambda: False,
+        # сколько сегментов отдал генератор к этому моменту: текст не ждёт конца записи
+        on_segment=lambda s: seen.append((FakeWhisperModel.instances[0].yielded, s.text)),
+    )
+    result = _loaded().transcribe(tmp_path / "a.wav", TranscriptionOptions(), hooks)
+    assert seen == [(1, result.segments[0].text), (2, result.segments[1].text)]
+
+
 def test_should_stop_raises_between_segments(tmp_path):
     hooks = TranscriptionHooks(on_progress=lambda _f: None, should_stop=lambda: True)
     backend = _loaded()

@@ -32,3 +32,50 @@ test("история: поиск, переименование, удаление
   await page.getByRole("searchbox", { name: "Поиск по истории" }).fill("hello");
   await expect(page.getByText("Ничего не нашлось по запросу «hello»")).toBeVisible();
 });
+
+test("текст появляется по ходу распознавания, прокрутка следует за ним", async ({ page }) => {
+  const id = "00000000-0000-4000-8000-000000000001";
+  const running = {
+    id,
+    status: "running",
+    source: "ui",
+    title: "Созвон",
+    filename: "call.m4a",
+    model: "whisper-tiny",
+    language: null,
+    duration: null,
+    progress: 0.3,
+    queue_position: null,
+    error: null,
+    has_audio: false,
+    retryable: false,
+    created_at: "2026-12-31T10:00:00Z",
+    started_at: "2026-12-31T10:00:01Z",
+    finished_at: null,
+    diarization: null,
+  };
+  let ready = 40;
+  await page.route(`**/api/transcriptions/${id}`, (route) => route.fulfill({ json: running }));
+  await page.route(`**/api/transcriptions/${id}/partial?*`, (route) => {
+    const after = Number(new URL(route.request().url()).searchParams.get("after"));
+    const segments = Array.from({ length: Math.max(0, ready - after) }, (_, i) => ({
+      id: after + i,
+      start: (after + i) * 5,
+      end: (after + i) * 5 + 5,
+      text: ` Строка ${String(after + i + 1)}.`,
+    }));
+    return route.fulfill({ json: { segments } });
+  });
+  await page.goto(`/#history/${id}`);
+  const live = page.getByRole("region", { name: "Распознанный текст" });
+  await expect(live.getByText("Строка 40.")).toBeInViewport();
+  ready = 60;
+  await expect(live.getByText("Строка 60.")).toBeInViewport();
+  // читают начало — новые строки не утаскивают вниз
+  await live.evaluate((box) => {
+    box.scrollTop = 0;
+  });
+  ready = 80;
+  await expect(live.getByText("Строка 80.")).toBeAttached();
+  await expect(live.getByText("Строка 1.", { exact: true })).toBeInViewport();
+});

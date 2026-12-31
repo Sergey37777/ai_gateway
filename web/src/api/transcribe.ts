@@ -3,7 +3,7 @@
 import { isRecord } from "./json";
 import type { Segment, SpeakerData, SpeakerTurn, Transcription, Word } from "./types";
 
-function parseSegment(value: unknown): Segment | null {
+export function parseSegment(value: unknown): Segment | null {
   if (!isRecord(value)) return null;
   const { id, start, end, text } = value;
   if (

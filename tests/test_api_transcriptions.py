@@ -77,6 +77,45 @@ async def test_get_progress_and_done(make_client):
     assert done["finished_at"].endswith("Z")
 
 
+async def test_partial_text_while_running(make_client):
+    gate = threading.Event()
+    first = make_result("раз").segments[0]
+    second = replace(make_result("два").segments[0], id=1, start=1.0, end=2.0)
+    client = await make_client(
+        backend=FakeTranscriptionBackend(
+            transcribe_gate=gate, progress_steps=[0.4], early_segments=[first, second]
+        )
+    )
+    tid = (await create(client))["id"]
+    waiting = (await create(client))["id"]
+    await wait_status(client, tid, "running")
+    async with asyncio.timeout(2):
+        while (await client.get(f"{URL}/{tid}")).json()["progress"] != 0.4:
+            await asyncio.sleep(0.01)
+    body = (await client.get(f"{URL}/{tid}/partial")).json()
+    assert body == {
+        "segments": [
+            {"id": 0, "start": 0.0, "end": 1.0, "text": " раз"},
+            {"id": 1, "start": 1.0, "end": 2.0, "text": " два"},
+        ]
+    }
+    rest = (await client.get(f"{URL}/{tid}/partial", params={"after": 1})).json()
+    assert [s["id"] for s in rest["segments"]] == [1]
+    assert (await client.get(f"{URL}/{waiting}/partial")).json() == {"segments": []}
+    gate.set()
+    await wait_status(client, tid, "done")
+    # готовый текст — в /result
+    assert (await client.get(f"{URL}/{tid}/partial")).json() == {"segments": []}
+
+
+async def test_partial_errors(make_client):
+    client = await make_client()
+    assert (await client.get(f"{URL}/{uuid.uuid4()}/partial")).status_code == 404
+    tid = (await create(client))["id"]
+    r = await client.get(f"{URL}/{tid}/partial", params={"after": -1})
+    assert r.status_code == 400
+
+
 async def test_queue_position(make_client):
     gate = threading.Event()
     client = await make_client(backend=FakeTranscriptionBackend(transcribe_gate=gate))

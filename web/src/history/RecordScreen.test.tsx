@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { ApiError } from "../api/errors";
@@ -41,6 +41,7 @@ function deps(overrides: Record<string, unknown> = {}) {
   return {
     getTranscription: vi.fn<JobFn>(() => Promise.resolve(job())),
     getResult: vi.fn<(id: string) => Promise<Transcription>>(() => Promise.resolve(RESULT)),
+    getPartial: vi.fn<typeof api.getPartial>(() => Promise.resolve([])),
     getAudio: vi.fn<(id: string) => Promise<Blob>>(() => Promise.resolve(new Blob(["opus"]))),
     cancelTranscription: vi.fn<JobFn>(() => Promise.resolve(job({ status: "cancelled" }))),
     retryTranscription: vi.fn<JobFn>(() => Promise.resolve(job({ status: "queued" }))),
@@ -116,6 +117,73 @@ test("идёт распознавание: ход, отмена, опрос до
   expect(d.cancelTranscription).toHaveBeenCalledWith("job-1");
   await vi.advanceTimersByTimeAsync(2000);
   expect(await screen.findByText("Привет мир")).toBeInTheDocument();
+});
+
+const tick = (ms: number) =>
+  act(async () => {
+    await vi.advanceTimersByTimeAsync(ms);
+  });
+
+test("текст появляется по ходу распознавания и остаётся до готового результата", async () => {
+  const lines = ["Раз", "Два", "Три"].map((text, id) => ({ id, start: id, end: id + 1, text }));
+  const state = { job: job({ status: "running", progress: 0.1 }), ready: 2 };
+  const audio: { send?: (blob: Blob) => void } = {};
+  const d = deps({
+    getTranscription: vi.fn<JobFn>(() => Promise.resolve(state.job)),
+    getPartial: vi.fn<typeof api.getPartial>((_id, after) =>
+      Promise.resolve(lines.slice(after, state.ready)),
+    ),
+    getAudio: vi.fn<(id: string) => Promise<Blob>>(
+      () =>
+        new Promise((resolve) => {
+          audio.send = resolve;
+        }),
+    ),
+  });
+  setup(d);
+  // сначала страница, потом часы: опрос заводится вместе с ней
+  await screen.findByText(/^Распознаётся/);
+  await tick(1500);
+  expect(await screen.findByText("Два")).toBeInTheDocument();
+  expect(screen.queryByText("Три")).not.toBeInTheDocument();
+  state.ready = 3;
+  await tick(1000);
+  expect(await screen.findByText("Три")).toBeInTheDocument();
+  // уже полученное заново не запрашивается и не повторяется
+  expect(d.getPartial).toHaveBeenLastCalledWith("job-1", expect.any(Number));
+  expect(d.getPartial.mock.calls.filter(([, after]) => after === 0)).toHaveLength(1);
+  expect(screen.getAllByText("Раз")).toHaveLength(1);
+  // готово, но аудио ещё качается — текст не мигает
+  state.job = job();
+  await tick(1500);
+  expect(screen.getByText("Три")).toBeInTheDocument();
+  audio.send?.(new Blob(["opus"]));
+  expect(await screen.findByText("Привет мир")).toBeInTheDocument();
+  expect(screen.queryByText("Три")).not.toBeInTheDocument();
+});
+
+test("повторный запуск начинает текст сначала", async () => {
+  const state = {
+    job: job({ status: "running", started_at: "2026-11-04T18:02:01Z" }),
+    text: "Старое",
+  };
+  const d = deps({
+    getTranscription: vi.fn<JobFn>(() => Promise.resolve(state.job)),
+    getPartial: vi.fn<typeof api.getPartial>((_id, after) =>
+      Promise.resolve([{ id: 0, start: 0, end: 1, text: state.text }].slice(after)),
+    ),
+  });
+  setup(d);
+  // сначала страница, потом часы: опрос заводится вместе с ней
+  await screen.findByText(/^Распознаётся/);
+  await tick(1500);
+  expect(await screen.findByText("Старое")).toBeInTheDocument();
+  state.job = job({ status: "running", started_at: "2026-11-04T18:09:00Z" });
+  state.text = "Новое";
+  await tick(1000); // страница узнала о новом запуске
+  await tick(1500);
+  expect(await screen.findByText("Новое")).toBeInTheDocument();
+  expect(screen.queryByText("Старое")).not.toBeInTheDocument();
 });
 
 test("ошибка: текст и «Повторить»", async () => {

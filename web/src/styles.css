@@ -1421,6 +1421,28 @@ a.record-question:hover {
   gap: 16px;
 }
 
+/* текст по ходу распознавания: своя прокрутка, чтобы страница не уезжала */
+.live-transcript {
+  /* скрытые подписи строк — absolute: без этого они растягивают страницу */
+  position: relative;
+  /* остаток окна под шапкой записи: последняя строка всегда видна */
+  max-height: max(240px, calc(100dvh - 470px));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0 12px;
+  margin: 0 -12px;
+}
+
+@media (max-width: 640px) {
+  .live-transcript {
+    max-height: max(240px, calc(100dvh - 520px));
+  }
+}
+
+.record-pending:has(.live-transcript:not([hidden])) .wave {
+  height: 40px;
+}
+
 .record-title {
   font-family: var(--font-display);
   font-size: 22px;
