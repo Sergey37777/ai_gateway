@@ -15,6 +15,7 @@ from ai_gateway.conversations import (
     MAX_LIMIT,
     MAX_QUOTE,
     MAX_TITLE,
+    MAX_VARIANTS,
     AssistantMessage,
     ChatSettings,
     Conversation,
@@ -30,6 +31,8 @@ from ai_gateway.conversations import (
     TranscriptionLink,
     Usage,
     UserMessage,
+    Variants,
+    message_json,
     settings_json,
 )
 from ai_gateway.db.session import decode_position, encode_position
@@ -95,6 +98,7 @@ class UserMessageIn(_Strict):
     role: Literal["user"]
     text: Text
     images: list[ImageIn] = []
+    variants: "VariantsIn | None" = None
 
 
 class WebSourceIn(_Strict):
@@ -128,9 +132,20 @@ class AssistantMessageIn(_Strict):
     usage: UsageIn | None = None
     model: Text | None = None
     web: WebIn | None = None
+    variants: "VariantsIn | None" = None
 
 
 MessageIn = Annotated[UserMessageIn | AssistantMessageIn, Field(discriminator="role")]
+
+
+class VariantsIn(_Strict):
+    """Другие варианты сообщения (этап 20), каждый — с продолжением разговора."""
+
+    index: Annotated[int, Field(ge=0)]
+    others: Annotated[
+        list[Annotated[list[MessageIn], Field(min_length=1)]],
+        Field(min_length=1, max_length=MAX_VARIANTS - 1),
+    ]
 
 
 class DocumentIn(_Strict):
@@ -261,10 +276,25 @@ def _link_filter(value: str | None, param: str) -> uuid.UUID | None:
         ) from exc
 
 
+def _variants(item: UserMessageIn | AssistantMessageIn) -> Variants | None:
+    found = item.variants
+    if found is None:
+        return None
+    if found.index > len(found.others) or any(tail[0].role != item.role for tail in found.others):
+        raise GatewayError(
+            400,
+            "invalid_request_error",
+            "Варианты сообщения начинаются с той же роли, index — место показанного среди них",
+            param="variants",
+        )
+    return Variants(found.index, tuple(tuple(_message(m) for m in t) for t in found.others))
+
+
 def _message(item: UserMessageIn | AssistantMessageIn) -> Message:
+    variants = _variants(item)
     if isinstance(item, UserMessageIn):
         images = tuple(ImagePart(name=i.name, data_url=i.data_url) for i in item.images)
-        return UserMessage(text=item.text, images=images)
+        return UserMessage(text=item.text, images=images, variants=variants)
     if item.status == "error" and not item.error:
         raise GatewayError(
             400, "invalid_request_error", "У ответа с ошибкой нужен текст ошибки", param="error"
@@ -282,29 +312,8 @@ def _message(item: UserMessageIn | AssistantMessageIn) -> Message:
         ),
         model=item.model,
         web=None if item.web is None else item.web.model_dump(mode="json"),
+        variants=variants,
     )
-
-
-def message_json(message: Message) -> dict[str, object]:
-    if isinstance(message, UserMessage):
-        return {
-            "role": "user",
-            "text": message.text,
-            "images": [{"name": i.name, "data_url": i.data_url} for i in message.images],
-        }
-    usage = message.usage
-    return {
-        "role": "assistant",
-        "text": message.text,
-        "reasoning": message.reasoning,
-        "status": message.status,
-        "error": message.error,
-        "usage": None
-        if usage is None
-        else {"prompt_tokens": usage.prompt_tokens, "completion_tokens": usage.completion_tokens},
-        "model": message.model,
-        "web": message.web,
-    }
 
 
 def _id(value: uuid.UUID | None) -> str | None:

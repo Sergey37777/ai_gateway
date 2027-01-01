@@ -24,6 +24,7 @@ from ai_gateway.conversations import (
     TranscriptionLink,
     Usage,
     UserMessage,
+    Variants,
 )
 from ai_gateway.db.engine import make_sessions
 from ai_gateway.documents import DocumentStore, SqlDocumentStore
@@ -96,6 +97,23 @@ async def test_web_sources(store):
     assert loaded is not None
     assert loaded.messages == tuple(messages)
     assert loaded.meta.settings.web_search is True
+
+
+async def test_variants_kept_and_not_searched(store):
+    hidden = (question("Про жирафа", images=True), replace(answer("Б"), variants=None))
+    nested = (answer("А"), replace(question("Ещё"), variants=Variants(0, ((question("Было"),),))))
+    messages = [
+        replace(question("Про кота"), variants=Variants(1, (hidden,))),
+        replace(answer(), variants=Variants(0, (nested,))),
+    ]
+    created = await store.create("Звери", SETTINGS, messages)
+    loaded = await store.get(created.meta.id)
+    assert loaded is not None
+    assert loaded.messages == tuple(messages)
+    assert loaded.meta.message_count == 2
+    # ищется то, что показано
+    assert (await store.list(ListQuery(q="жирафа"))).items == []
+    assert len((await store.list(ListQuery(q="кота"))).items) == 1
 
 
 async def test_replace_tail_append_truncate_replace(store):

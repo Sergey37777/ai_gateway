@@ -45,6 +45,8 @@ MAX_LIMIT = 100
 # вопрос к документу (этап 6): выделенный фрагмент и снимок контекста для модели
 MAX_QUOTE = 4000
 MAX_CONTEXT = 200_000
+# вариантов одного сообщения вместе с показанным (этап 20)
+MAX_VARIANTS = 100
 
 
 @dataclass(frozen=True, slots=True)
@@ -76,6 +78,7 @@ class Usage:
 class UserMessage:
     text: str
     images: tuple[ImagePart, ...]
+    variants: "Variants | None" = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -88,9 +91,21 @@ class AssistantMessage:
     model: str | None
     # что искали в интернете и нашли (этап 19): {queries, sources}
     web: dict[str, object] | None = None
+    variants: "Variants | None" = None
 
 
 Message = UserMessage | AssistantMessage
+
+
+@dataclass(frozen=True, slots=True)
+class Variants:
+    """Другие варианты сообщения (этап 20) — каждый вместе со своим продолжением разговора.
+
+    Показанная ветка лежит в диалоге обычными сообщениями; `index` — её место среди всех.
+    """
+
+    index: int
+    others: tuple[tuple[Message, ...], ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -265,38 +280,121 @@ def _answer_status(value: str | None) -> AnswerStatus:
     return "error" if value == "error" else "done"
 
 
+def _images_json(images: Sequence[ImagePart]) -> list[dict[str, object]]:
+    return [{"name": i.name, "data_url": i.data_url} for i in images]
+
+
+def _variants_json(variants: Variants) -> dict[str, object]:
+    return {
+        "index": variants.index,
+        "others": [[message_json(m) for m in tail] for tail in variants.others],
+    }
+
+
+def message_json(message: Message) -> dict[str, object]:
+    """Сообщение в виде API; так же хранятся сообщения скрытых вариантов."""
+    own = {} if message.variants is None else {"variants": _variants_json(message.variants)}
+    if isinstance(message, UserMessage):
+        return {
+            "role": "user",
+            "text": message.text,
+            "images": _images_json(message.images),
+            **own,
+        }
+    return {
+        "role": "assistant",
+        "text": message.text,
+        "reasoning": message.reasoning,
+        "status": message.status,
+        "error": message.error,
+        "usage": None if message.usage is None else asdict(message.usage),
+        "model": message.model,
+        "web": message.web,
+        **own,
+    }
+
+
+def _records(value: object) -> list[dict[str, object]]:
+    return [v for v in value if isinstance(v, dict)] if isinstance(value, list) else []
+
+
+def _images(value: object) -> tuple[ImagePart, ...]:
+    return tuple(
+        ImagePart(name=str(i.get("name", "")), data_url=str(i.get("data_url", "")))
+        for i in _records(value)
+    )
+
+
+def _usage(value: object) -> Usage | None:
+    if not isinstance(value, dict):
+        return None
+    return Usage(
+        prompt_tokens=_int(value, "prompt_tokens"),
+        completion_tokens=_int(value, "completion_tokens"),
+    )
+
+
+def _text(value: object) -> str | None:
+    return value if isinstance(value, str) else None
+
+
+def _variants(value: object) -> Variants | None:
+    if not isinstance(value, dict):
+        return None
+    others = value.get("others")
+    if not isinstance(others, list):
+        return None
+    return Variants(
+        index=_int(value, "index"),
+        others=tuple(tuple(_from_json(m) for m in _records(tail)) for tail in others),
+    )
+
+
+def _from_json(data: dict[str, object]) -> Message:
+    """Обратное к `message_json`."""
+    text = _text(data.get("text")) or ""
+    variants = _variants(data.get("variants"))
+    if data.get("role") == "user":
+        return UserMessage(text=text, images=_images(data.get("images")), variants=variants)
+    web = data.get("web")
+    return AssistantMessage(
+        text=text,
+        reasoning=_text(data.get("reasoning")) or "",
+        status=_answer_status(_text(data.get("status"))),
+        error=_text(data.get("error")),
+        usage=_usage(data.get("usage")),
+        model=_text(data.get("model")),
+        web=web if isinstance(web, dict) else None,
+        variants=variants,
+    )
+
+
 def _message(row: ConversationMessageRow) -> Message:
+    variants = _variants(row.variants)
     if row.role == "user":
-        images = tuple(
-            ImagePart(name=str(i.get("name", "")), data_url=str(i.get("data_url", "")))
-            for i in row.images or []
-        )
-        return UserMessage(text=row.text, images=images)
-    usage = row.usage
+        return UserMessage(text=row.text, images=_images(row.images), variants=variants)
     return AssistantMessage(
         text=row.text,
         reasoning=row.reasoning or "",
         status=_answer_status(row.status),
         error=row.error,
-        usage=None
-        if usage is None
-        else Usage(
-            prompt_tokens=_int(usage, "prompt_tokens"),
-            completion_tokens=_int(usage, "completion_tokens"),
-        ),
+        usage=_usage(row.usage),
         model=row.model,
         web=row.web,
+        variants=variants,
     )
 
 
 def _message_row(cid: uuid.UUID, position: int, message: Message) -> ConversationMessageRow:
+    variants = None if message.variants is None else _variants_json(message.variants)
     if isinstance(message, UserMessage):
         return ConversationMessageRow(
             conversation_id=cid,
             position=position,
             role="user",
             text=message.text,
-            images=[{"name": i.name, "data_url": i.data_url} for i in message.images],
+            images=_images_json(message.images),
+            variants=variants,
         )
     return ConversationMessageRow(
         conversation_id=cid,
@@ -309,6 +407,7 @@ def _message_row(cid: uuid.UUID, position: int, message: Message) -> Conversatio
         usage=None if message.usage is None else asdict(message.usage),
         model=message.model,
         web=message.web,
+        variants=variants,
     )
 
 

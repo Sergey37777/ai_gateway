@@ -543,3 +543,46 @@ async def test_archive_answer_nan_is_400(make_client):
     body = json.dumps({"title": "q", "settings": SETTINGS, "messages": [user()], "search": link})
     r = await client.post(URL, content=body, headers={"Content-Type": "application/json"})
     assert (r.status_code, r.json()["error"]["param"]) == (400, "score")
+
+
+def variants(index: int, *others: list[dict[str, Any]]) -> dict[str, Any]:
+    return {"variants": {"index": index, "others": list(others)}}
+
+
+async def test_variants_survive_round_trip(make_client):
+    client = await make_client()
+    hidden = [user("Раньше", [IMAGE]), {**assistant("Б"), **variants(1, [assistant("А")])}]
+    messages = [user(), assistant(), {**user("Теперь"), **variants(1, hidden)}]
+    created = await create(client, messages=messages)
+    # счётчик — только показанная ветка
+    assert created["message_count"] == 3
+    got = (await client.get(f"{URL}/{created['id']}")).json()
+    assert got["messages"] == messages
+    tail = [{**assistant("Новый"), **variants(0, [assistant("Старый")])}]
+    r = await client.put(
+        f"{URL}/{created['id']}/messages?from=1", json={"revision": 0, "messages": tail}
+    )
+    assert r.status_code == 200, r.text
+    got = (await client.get(f"{URL}/{created['id']}")).json()
+    assert got["messages"] == [user(), *tail]
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        variants(0),
+        variants(0, []),
+        variants(2, [assistant()]),
+        variants(-1, [assistant()]),
+        variants(0, [user()]),
+        variants(0, [{**assistant(), "text": "\x00"}]),
+        variants(0, *[[assistant()]] * 100),
+    ],
+)
+async def test_bad_variants_rejected(make_client, bad):
+    client = await make_client()
+    r = await client.post(
+        URL,
+        json={"title": "а", "settings": SETTINGS, "messages": [user(), {**assistant(), **bad}]},
+    )
+    assert r.status_code == 400

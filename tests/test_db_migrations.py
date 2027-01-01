@@ -577,3 +577,25 @@ async def test_0017_web_search_keeps_messages(pg_engine, postgres_url):
         )
         assert list(rows.scalars()) == ["Кот", "Пёс"]
     await asyncio.to_thread(migrate, postgres_url)
+
+
+async def test_0018_variants_keep_messages(pg_engine, postgres_url):
+    await asyncio.to_thread(downgrade, postgres_url, "0017")
+    async with pg_engine.begin() as connection:
+        cid = await _insert_conversation(connection)
+        await connection.execute(
+            text(
+                "INSERT INTO conversation_messages (conversation_id, position, role, text) "
+                "VALUES (:cid, 0, 'user', 'Кот')"
+            ),
+            {"cid": cid},
+        )
+    await asyncio.to_thread(migrate, postgres_url)
+    rows = text("SELECT text, variants FROM conversation_messages")
+    async with pg_engine.connect() as connection:
+        assert [tuple(r) for r in await connection.execute(rows)] == [("Кот", None)]
+    await asyncio.to_thread(downgrade, postgres_url, "0017")
+    async with pg_engine.connect() as connection:
+        left = await connection.execute(text("SELECT text FROM conversation_messages"))
+        assert list(left.scalars()) == ["Кот"]
+    await asyncio.to_thread(migrate, postgres_url)

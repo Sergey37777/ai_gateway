@@ -238,6 +238,8 @@ class ConversationMessageRow(Base):
     model: Mapped[str | None] = mapped_column(Text)
     # ответ по интернету (этап 19): {queries, sources}
     web: Mapped[dict[str, object] | None] = mapped_column(JSONB(none_as_null=True))
+    # другие варианты сообщения с их продолжениями (этап 20): {index, others: [[сообщение…]…]}
+    variants: Mapped[dict[str, object] | None] = mapped_column(JSONB(none_as_null=True))
     search: Mapped[str] = mapped_column(TSVECTOR, Computed(MESSAGE_SEARCH, persisted=True))
 
 
