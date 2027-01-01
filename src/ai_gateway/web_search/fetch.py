@@ -13,7 +13,8 @@ from dataclasses import dataclass
 import httpx
 
 MAX_BYTES = 2 * 1024 * 1024
-MAX_SECONDS = 8.0
+# из 80 страниц за 5 секунд открылись 55, после шестой — ни одной
+MAX_SECONDS = 5.0
 MAX_REDIRECTS = 5
 PORTS = {"http": 80, "https": 443}
 HTML_TYPES = ("text/html", "application/xhtml+xml")

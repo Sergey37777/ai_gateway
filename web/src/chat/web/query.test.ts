@@ -1,6 +1,6 @@
 import type { ChatCompletionCreateParamsStreaming } from "openai/resources/chat/completions";
-import { describe, expect, it } from "vitest";
-import type { ChatEvent } from "../../api/chat";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { ChatEvent, streamChat } from "../../api/chat";
 import type { UiModel } from "../../api/types";
 import type { ChatMessage } from "../state";
 import { askQueries, parseQueries } from "./query";
@@ -39,6 +39,28 @@ async function ask(history: ChatMessage[], reply: string, model: UiModel = LOCAL
   });
   return { queries, body: bodies[0], sent: JSON.stringify(bodies[0]) };
 }
+
+/** Начала отвечать и задумалась; отмену понимает так же, как настоящий стрим. */
+const thinking: typeof streamChat = async function* (_body, signal) {
+  yield { type: "content", text: "node.js верс" };
+  await new Promise((_resolve, reject) => {
+    const stop = () => {
+      reject(new DOMException("Отменено", "AbortError"));
+    };
+    if (signal.aborted) stop();
+    else signal.addEventListener("abort", stop);
+  });
+};
+
+const start = (signal: AbortSignal) =>
+  askQueries({
+    history: [user("Какая версия Node.js последняя?")],
+    modelId: "slow",
+    model: undefined,
+    stream: thinking,
+    signal,
+    today: TODAY,
+  });
 
 describe("parseQueries", () => {
   it.each([
@@ -94,5 +116,35 @@ describe("askQueries", () => {
   it("вопроса словами нет и модель не ответила — понятная ошибка", async () => {
     const question: ChatMessage = { id: 0, role: "user", text: "", images: [] };
     await expect(ask([question], "")).rejects.toThrow("Напишите");
+  });
+
+  it("модель не ответила — уточнение ищется и вместе с прежним вопросом", async () => {
+    const history = [user("Сколько стоит RTX 5070 Ti?"), answer("200 000 [1]."), user("А где?", 2)];
+    expect((await ask(history, "")).queries).toEqual([
+      "Сколько стоит RTX 5070 Ti? А где?",
+      "А где?",
+    ]);
+  });
+
+  describe("модель думает слишком долго", () => {
+    beforeEach(() => {
+      vi.useFakeTimers();
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("через 20 секунд ищется сам вопрос, а не обрывок", async () => {
+      const queries = start(new AbortController().signal);
+      await vi.advanceTimersByTimeAsync(20_000);
+      await expect(queries).resolves.toEqual(["Какая версия Node.js последняя?"]);
+    });
+
+    it("«Стоп» — отмена, а не поиск", async () => {
+      const controller = new AbortController();
+      const queries = start(controller.signal);
+      controller.abort();
+      await expect(queries).rejects.toThrow("Отменено");
+    });
   });
 });

@@ -20,6 +20,8 @@ const QUESTION_CHARS = 4000;
 const ANSWER_TOKENS = 200;
 /** Рассуждения тратят тот же предел. */
 const THOUGHT_TOKENS = 3000;
+/** Модель, у которой рассуждения не выключить, думает над запросом до минуты: дольше не ждём. */
+const WAIT_MS = 20_000;
 
 const RULES = `Ты составляешь запрос для поисковика в интернете, чтобы ответить на последний вопрос пользователя. Сам на вопрос не отвечай.
 
@@ -56,7 +58,41 @@ function said(message: ChatMessage): string {
     : `Ассистент: ${cut(message.content, CONTEXT_CHARS)}`;
 }
 
-/** 1–2 запроса; модель ответила не тем — сам вопрос. */
+/** Ответ модели; не успела — пусто. */
+async function replyInTime(
+  job: QueryJob,
+  body: ChatCompletionCreateParamsStreaming,
+): Promise<string> {
+  const limit = new AbortController();
+  const timer = setTimeout(() => {
+    limit.abort();
+  }, WAIT_MS);
+  let reply = "";
+  try {
+    for await (const event of job.stream(body, AbortSignal.any([job.signal, limit.signal]))) {
+      if (event.type === "content") reply += event.text;
+    }
+  } catch (error) {
+    // «Стоп» и ошибки модели — дальше, как обычно
+    if (!limit.signal.aborted || job.signal.aborted) throw error;
+  } finally {
+    clearTimeout(timer);
+  }
+  return limit.signal.aborted ? "" : reply;
+}
+
+/** Запросы без помощи модели: вопрос, а у уточнения — ещё и вместе с прежним, иначе тема потеряна. */
+function ownQueries(history: readonly ChatMessage[]): string[] {
+  const asked = history.flatMap((m) =>
+    m.role === "user" ? [m.text.replace(/\s+/g, " ").trim()] : [],
+  );
+  const question = cut(asked.at(-1) ?? "", MAX_QUERY).trim();
+  if (question === "") return [];
+  const both = `${asked.at(-2) ?? ""} ${question}`.trim();
+  return both === question || both.length > MAX_QUERY ? [question] : [both, question];
+}
+
+/** 1–2 запроса; модель ответила не тем или не успела — сам вопрос. */
 export async function askQueries(job: QueryJob): Promise<string[]> {
   const question = job.history.at(-1);
   if (question?.role !== "user") throw new Error("Нет вопроса");
@@ -83,13 +119,9 @@ export async function askQueries(job: QueryJob): Promise<string[]> {
       { role: "user", content: question.images.length === 0 ? text : parts },
     ],
   };
-  let reply = "";
-  for await (const event of job.stream(body, job.signal)) {
-    if (event.type === "content") reply += event.text;
-  }
-  const queries = parseQueries(reply);
+  const queries = parseQueries(await replyInTime(job, body));
   if (queries.length > 0) return queries;
-  const own = cut(question.text.replace(/\s+/g, " ").trim(), MAX_QUERY).trim();
-  if (own === "") throw new Error("Напишите, что найти в интернете");
-  return [own];
+  const own = ownQueries(job.history);
+  if (own.length === 0) throw new Error("Напишите, что найти в интернете");
+  return own;
 }
