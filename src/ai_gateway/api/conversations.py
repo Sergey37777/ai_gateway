@@ -36,11 +36,13 @@ from ai_gateway.db.session import decode_position, encode_position
 from ai_gateway.errors import GatewayError, conversation_not_found
 from ai_gateway.reasoning import ReasoningEffort
 from ai_gateway.search.store import SourceKind
+from ai_gateway.web_search.searx import MAX_URL
+from ai_gateway.web_search.service import MAX_PAGE_TITLE, MAX_QUERIES, MAX_QUERY, MAX_SOURCES
 
 router = APIRouter()
 
 
-def _no_nul(value: str) -> str:
+def no_nul(value: str) -> str:
     # PostgreSQL не хранит NUL ни в text, ни в jsonb: без проверки запрос упал бы с 500
     if "\x00" in value:
         raise ValueError("строка содержит символ NUL")
@@ -53,7 +55,7 @@ def _image_url(value: str) -> str:
     return value
 
 
-Text = Annotated[str, AfterValidator(_no_nul)]
+Text = Annotated[str, AfterValidator(no_nul)]
 
 
 class _Strict(BaseModel):
@@ -66,6 +68,7 @@ class SettingsIn(_Strict):
     temperature: Annotated[float, Field(ge=0, le=2)] | None = None
     max_tokens: Annotated[int, Field(ge=1)] | None = None
     reasoning_effort: ReasoningEffort | None = None
+    web_search: bool = False
 
     def to_settings(self) -> ChatSettings:
         return ChatSettings(
@@ -74,12 +77,13 @@ class SettingsIn(_Strict):
             temperature=self.temperature,
             max_tokens=self.max_tokens,
             reasoning_effort=self.reasoning_effort,
+            web_search=self.web_search,
         )
 
 
 class ImageIn(_Strict):
     name: Text = ""
-    data_url: Annotated[str, AfterValidator(_no_nul), AfterValidator(_image_url)]
+    data_url: Annotated[str, AfterValidator(no_nul), AfterValidator(_image_url)]
 
 
 class UsageIn(_Strict):
@@ -93,6 +97,28 @@ class UserMessageIn(_Strict):
     images: list[ImageIn] = []
 
 
+class WebSourceIn(_Strict):
+    """Страница, на которую опирается ответ; `text` — её начало."""
+
+    # адрес становится ссылкой в ответе: только http(s)
+    url: Annotated[Text, Field(pattern=r"^https?://", max_length=MAX_URL)]
+    title: Annotated[Text, Field(max_length=MAX_PAGE_TITLE)]
+    site: Annotated[Text, Field(max_length=255)]
+    date: Annotated[str, Field(pattern=r"^\d{4}-\d\d-\d\d$")] | None
+    text: Annotated[Text, Field(max_length=500)]
+    full: bool
+
+
+class WebIn(_Strict):
+    """Ответ по интернету (этап 19): что искали и что нашли."""
+
+    queries: Annotated[
+        list[Annotated[Text, Field(min_length=1, max_length=MAX_QUERY)]],
+        Field(min_length=1, max_length=MAX_QUERIES),
+    ]
+    sources: Annotated[list[WebSourceIn], Field(min_length=1, max_length=MAX_SOURCES)]
+
+
 class AssistantMessageIn(_Strict):
     role: Literal["assistant"]
     text: Text
@@ -101,6 +127,7 @@ class AssistantMessageIn(_Strict):
     error: Text | None = None
     usage: UsageIn | None = None
     model: Text | None = None
+    web: WebIn | None = None
 
 
 MessageIn = Annotated[UserMessageIn | AssistantMessageIn, Field(discriminator="role")]
@@ -254,6 +281,7 @@ def _message(item: UserMessageIn | AssistantMessageIn) -> Message:
             completion_tokens=item.usage.completion_tokens,
         ),
         model=item.model,
+        web=None if item.web is None else item.web.model_dump(mode="json"),
     )
 
 
@@ -275,6 +303,7 @@ def message_json(message: Message) -> dict[str, object]:
         if usage is None
         else {"prompt_tokens": usage.prompt_tokens, "completion_tokens": usage.completion_tokens},
         "model": message.model,
+        "web": message.web,
     }
 
 

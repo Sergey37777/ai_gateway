@@ -11,6 +11,8 @@ from ai_gateway.errors import GatewayError
 SECONDS = 15.0
 # под этими именами поисковик отдаёт не сайты, а свои врезки: курсы валют, ответы нейросети
 SERVICE_HOSTS = frozenset({"yandex.ru", "ya.ru"})
+# длиннее — не адрес статьи, а ссылка с целым состоянием страницы
+MAX_URL = 2000
 _DATE = re.compile(r"(?:19|20)\d\d-\d\d-\d\d")
 
 
@@ -51,7 +53,8 @@ def _hit(value: object) -> Hit | None:
     except httpx.InvalidURL:
         return None
     site = url.host.removeprefix("www.")
-    if url.scheme not in ("http", "https") or not site or site in SERVICE_HOSTS:
+    bad = url.scheme not in ("http", "https") or not site or len(str(url)) > MAX_URL
+    if bad or site in SERVICE_HOSTS:
         return None
     date = _DATE.match(_text(value.get("publishedDate")))
     return Hit(

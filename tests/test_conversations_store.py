@@ -5,6 +5,7 @@ SQL-варианты помечены `postgres` и по умолчанию не
 
 import asyncio
 import uuid
+from dataclasses import replace
 from datetime import UTC, datetime
 
 import pytest
@@ -84,6 +85,17 @@ async def test_create_and_get(store):
     assert loaded.messages == (question(images=True), answer())
     assert loaded.meta == created.meta
     assert await store.get(uuid.uuid4()) is None
+
+
+async def test_web_sources(store):
+    web = {"queries": ["кот"], "sources": [{"url": "https://cats.example/"}]}
+    settings = replace(SETTINGS, web_search=True)
+    messages = [question(), replace(answer(), web=web)]
+    created = await store.create("Кот", settings, messages)
+    loaded = await store.get(created.meta.id)
+    assert loaded is not None
+    assert loaded.messages == tuple(messages)
+    assert loaded.meta.settings.web_search is True
 
 
 async def test_replace_tail_append_truncate_replace(store):

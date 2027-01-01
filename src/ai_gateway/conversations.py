@@ -56,6 +56,8 @@ class ChatSettings:
     temperature: float | None
     max_tokens: int | None
     reasoning_effort: ReasoningEffort | None
+    # искать в интернете на каждый вопрос (этап 19)
+    web_search: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -84,6 +86,8 @@ class AssistantMessage:
     error: str | None
     usage: Usage | None
     model: str | None
+    # что искали в интернете и нашли (этап 19): {queries, sources}
+    web: dict[str, object] | None = None
 
 
 Message = UserMessage | AssistantMessage
@@ -232,6 +236,7 @@ def settings_json(settings: ChatSettings) -> dict[str, object]:
         "temperature": settings.temperature,
         "max_tokens": settings.max_tokens,
         "reasoning_effort": settings.reasoning_effort,
+        "web_search": settings.web_search,
     }
 
 
@@ -245,6 +250,7 @@ def settings_from_json(data: dict[str, object]) -> ChatSettings:
         temperature=float(temperature) if isinstance(temperature, int | float) else None,
         max_tokens=max_tokens if isinstance(max_tokens, int) else None,
         reasoning_effort=parse_effort(data.get("reasoning_effort")),
+        web_search=data.get("web_search") is True,
     )
 
 
@@ -279,6 +285,7 @@ def _message(row: ConversationMessageRow) -> Message:
             completion_tokens=_int(usage, "completion_tokens"),
         ),
         model=row.model,
+        web=row.web,
     )
 
 
@@ -301,6 +308,7 @@ def _message_row(cid: uuid.UUID, position: int, message: Message) -> Conversatio
         error=message.error,
         usage=None if message.usage is None else asdict(message.usage),
         model=message.model,
+        web=message.web,
     )
 
 

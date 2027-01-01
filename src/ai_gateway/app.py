@@ -37,6 +37,7 @@ from ai_gateway.api import documents as documents_api
 from ai_gateway.api import knowledge as knowledge_api
 from ai_gateway.api import projects as projects_api
 from ai_gateway.api import search as search_api
+from ai_gateway.api import web as web_api
 from ai_gateway.api.deps import api_key_valid, invalid_api_key
 from ai_gateway.backends import build_backend
 from ai_gateway.backends.base import ChatBackend, EmbeddingBackend
@@ -77,6 +78,10 @@ from ai_gateway.search.service import SearchService
 from ai_gateway.search.store import SearchStore, SqlSearchStore
 from ai_gateway.store import SqlTranscriptionStore, TranscriptionStore
 from ai_gateway.web import mount_web
+from ai_gateway.web_search.access import SqlWebAccessStore, WebAccessStore
+from ai_gateway.web_search.fetch import PageFetcher, parse_networks
+from ai_gateway.web_search.searx import SearxClient
+from ai_gateway.web_search.service import WebSearch
 
 TRANSCRIPTIONS_PATH = "/v1/audio/transcriptions"
 CHAT_PATH = "/v1/chat/completions"
@@ -297,6 +302,8 @@ def create_app(
     project_store: ProjectStore | None = None,
     action_store: ActionStore | None = None,
     knowledge_store: KnowledgeStore | None = None,
+    web_search: WebSearch | None = None,
+    web_access: WebAccessStore | None = None,
 ) -> FastAPI:
     """Фабрика приложения; реестр, менеджер, чат-бэкенд и хранилища можно внедрить (тесты)."""
     settings = settings if settings is not None else Settings()
@@ -349,8 +356,9 @@ def create_app(
         projects: ProjectStore | None = project_store
         actions: ActionStore | None = action_store
         knowledge: KnowledgeStore | None = knowledge_store
+        switch: WebAccessStore | None = web_access
         stores = (jobs_store, chats, docs, installed, cloud_models, custom, index, access)
-        if None in (*stores, projects, actions, knowledge):
+        if None in (*stores, projects, actions, knowledge, switch):
             engine = create_engine(settings.database_url)
             await asyncio.to_thread(migrate, settings.database_url)
             sessions = make_sessions(engine)
@@ -365,10 +373,12 @@ def create_app(
             projects = projects or SqlProjectStore(sessions)
             actions = actions or SqlActionStore(sessions)
             knowledge = knowledge or SqlKnowledgeStore(sessions)
+            switch = switch or SqlWebAccessStore(sessions)
         assert jobs_store is not None and chats is not None and docs is not None
         assert installed is not None and cloud_models is not None and index is not None
         assert custom is not None and access is not None and projects is not None
-        assert actions is not None and knowledge is not None
+        assert actions is not None and knowledge is not None and switch is not None
+        app.state.web_access = switch
         app.state.actions = actions
         app.state.knowledge = knowledge
         app.state.search_store = index
@@ -454,6 +464,12 @@ def create_app(
         app.state.search = SearchService(index, app.state.embedder, search_spec)
         indexing = asyncio.create_task(indexer.run())
         app.state.indexing = indexing
+        # поиск в интернете (этап 19); внедрённый закрывает вызывающий
+        own_web: WebSearch | None = None
+        if web_search is None and settings.search_url:
+            allowed = parse_networks(settings.search_allowed_networks)
+            own_web = WebSearch(SearxClient(settings.search_url), PageFetcher(allowed=allowed))
+        app.state.web_search = web_search or own_web
         tools = ArchiveTools(access, app.state.search, jobs_store, docs, chats)
         try:
             async with mcp.serve(tools, KnowledgeTools(knowledge, app.state.search)):
@@ -475,6 +491,8 @@ def create_app(
                 await cloud_service.aclose()
             if gateway_client is None:
                 await gateway_service.aclose()
+            if own_web is not None:
+                await own_web.aclose()
             if own_hub is not None:
                 await own_hub.aclose()
             await local_efforts.aclose()
@@ -492,6 +510,7 @@ def create_app(
     app.state.conversations = conversations
     app.state.documents = documents
     app.state.service = None
+    app.state.web_search = web_search
     # без lifespan (тесты) устройство берётся из настроек; lifespan уточняет его
     app.state.device = "cpu" if settings.device == "auto" else settings.device
 
@@ -511,6 +530,7 @@ def create_app(
     app.include_router(projects_api.router, prefix="/api")
     app.include_router(actions_api.router, prefix="/api")
     app.include_router(knowledge_api.router, prefix="/api")
+    app.include_router(web_api.router, prefix="/api")
     app.router.routes.append(Route(MCP_PATH, mcp))
     app.include_router(health.router)
     app.include_router(ui.router)

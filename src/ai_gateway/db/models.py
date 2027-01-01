@@ -17,6 +17,7 @@ from sqlalchemy import (
     Index,
     Integer,
     LargeBinary,
+    SmallInteger,
     Text,
     func,
 )
@@ -114,7 +115,7 @@ MESSAGE_SEARCH = "to_tsvector('russian'::regconfig, left(text, 300000))"
 # поля ответа — только у assistant, картинки — только у user
 MESSAGE_ROLE_FIELDS = (
     "(role = 'user' AND status IS NULL AND reasoning IS NULL AND error IS NULL "
-    "AND usage IS NULL AND model IS NULL) "
+    "AND usage IS NULL AND model IS NULL AND web IS NULL) "
     "OR (role = 'assistant' AND status IS NOT NULL AND images IS NULL)"
 )
 
@@ -235,6 +236,8 @@ class ConversationMessageRow(Base):
     # {prompt_tokens, completion_tokens}
     usage: Mapped[dict[str, object] | None] = mapped_column(JSONB)
     model: Mapped[str | None] = mapped_column(Text)
+    # ответ по интернету (этап 19): {queries, sources}
+    web: Mapped[dict[str, object] | None] = mapped_column(JSONB(none_as_null=True))
     search: Mapped[str] = mapped_column(TSVECTOR, Computed(MESSAGE_SEARCH, persisted=True))
 
 
@@ -526,3 +529,13 @@ class KnowledgeProposalRow(Base):
     author: Mapped[str] = mapped_column(Text, server_default="")
     reason: Mapped[str] = mapped_column(Text, server_default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class WebAccessRow(Base):
+    """Открыт ли поиск в интернете агентам (этап 19); строка одна."""
+
+    __tablename__ = "web_access"
+    __table_args__ = (CheckConstraint("id = 1", name="ck_web_access_one"),)
+
+    id: Mapped[int] = mapped_column(SmallInteger, primary_key=True, autoincrement=False)
+    agents: Mapped[bool] = mapped_column(Boolean)

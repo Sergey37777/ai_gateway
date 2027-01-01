@@ -545,3 +545,35 @@ async def test_0016_knowledge_and_downgrade(pg_engine, postgres_url):
         chunks = await connection.execute(text("SELECT count(*) FROM search_chunks"))
         assert chunks.scalar_one() == 1
     await asyncio.to_thread(migrate, postgres_url)
+
+
+async def test_0017_web_search_keeps_messages(pg_engine, postgres_url):
+    await asyncio.to_thread(downgrade, postgres_url, "0016")
+    insert = (
+        "INSERT INTO conversation_messages (conversation_id, position, role, text, status{}) "
+        "VALUES (:cid, {}, {}{})"
+    )
+    async with pg_engine.begin() as connection:
+        cid = await _insert_conversation(connection)
+        await connection.execute(
+            text(insert.format("", 0, "'assistant', 'Кот', 'done'", "")), {"cid": cid}
+        )
+    await asyncio.to_thread(migrate, postgres_url)
+    assert "web_access" in await _tables(pg_engine)
+    async with pg_engine.begin() as connection:
+        await connection.execute(
+            text(insert.format(", web", 1, "'assistant', 'Пёс', 'done'", ", '{}'")), {"cid": cid}
+        )
+    with pytest.raises(IntegrityError):
+        async with pg_engine.begin() as connection:
+            await connection.execute(
+                text(insert.format(", web", 2, "'user', 'Кто?', NULL", ", '{}'")), {"cid": cid}
+            )
+    await asyncio.to_thread(downgrade, postgres_url, "0016")
+    assert "web_access" not in await _tables(pg_engine)
+    async with pg_engine.connect() as connection:
+        rows = await connection.execute(
+            text("SELECT text FROM conversation_messages ORDER BY position")
+        )
+        assert list(rows.scalars()) == ["Кот", "Пёс"]
+    await asyncio.to_thread(migrate, postgres_url)

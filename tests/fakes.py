@@ -2071,3 +2071,14 @@ class FakeInternet:
     def search(self) -> WebSearch:
         searx = SearxClient("http://searxng:8080", httpx.MockTransport(self._searx))
         return WebSearch(searx, self.fetcher())
+
+
+class InMemoryWebAccessStore:
+    def __init__(self) -> None:
+        self.allowed = False
+
+    async def get(self) -> bool:
+        return self.allowed
+
+    async def set(self, allowed: bool) -> None:
+        self.allowed = allowed

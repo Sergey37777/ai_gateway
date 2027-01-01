@@ -28,6 +28,7 @@ from ai_gateway.registry import ModelRegistry
 from tests.fakes import (
     FakeCustomGateway,
     FakeHub,
+    FakeInternet,
     FakeOllama,
     FakeOllamaServer,
     FakeOpenRouter,
@@ -43,6 +44,7 @@ from tests.fakes import (
     InMemoryProjectStore,
     InMemorySearchStore,
     InMemoryTranscriptionStore,
+    InMemoryWebAccessStore,
     fake_encode,
 )
 
@@ -108,6 +110,7 @@ class MakeClient(Protocol):
         ollama: FakeOllama | None = None,
         web_dir: Path | None = None,
         embedding: bool = False,
+        internet: FakeInternet | None = None,
     ) -> Awaitable[GatewayClient]: ...
 
 
@@ -128,6 +131,7 @@ async def make_client(tmp_path: Path) -> AsyncIterator[MakeClient]:
         ollama: FakeOllama | None = None,
         web_dir: Path | None = None,
         embedding: bool = False,
+        internet: FakeInternet | None = None,
     ) -> GatewayClient:
         fake_ollama = ollama if ollama is not None else FakeOllama()
         chat_backend = OllamaChatBackend(
@@ -182,6 +186,8 @@ async def make_client(tmp_path: Path) -> AsyncIterator[MakeClient]:
             project_store=projects,
             action_store=InMemoryActionStore(store, projects),
             knowledge_store=InMemoryKnowledgeStore(projects),
+            web_search=None if internet is None else internet.search(),
+            web_access=InMemoryWebAccessStore(),
             hub=ModelHub(transport=hub.transport),
             ollama_admin=OllamaAdmin(
                 "http://ollama", transport=server.transport, sleep=lambda _s: asyncio.sleep(0)
@@ -257,7 +263,7 @@ async def pg_engine(postgres_url: str) -> AsyncIterator[AsyncEngine]:
     async with engine.begin() as connection:
         tables = (
             "transcriptions, conversations, documents, installed_models, cloud_models, gateways, "
-            "projects"
+            "projects, web_access"
         )
         # search_sources, search_chunks, agent_access и gateway_models чистит CASCADE
         await connection.execute(text(f"TRUNCATE {tables} CASCADE"))

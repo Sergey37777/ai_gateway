@@ -33,6 +33,11 @@ class Settings(BaseSettings):
     data_dir: Path = Path("data")
     # файлы моделей, которые шлюз скачивает сам (разметка спикеров); по умолчанию data_dir/models
     models_dir: Path | None = None
+    # поиск в интернете (этап 19): адрес SearXNG; пусто — поиска нет
+    search_url: str | None = None
+    # сети через запятую, страницы из которых открывать можно, хотя они не внешние: роутер с
+    # туннелем отвечает на имена части сайтов служебными адресами (обычно 198.18.0.0/15)
+    search_allowed_networks: str = ""
     log_level: str = "INFO"
 
 

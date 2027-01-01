@@ -5,7 +5,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends
 
-from ai_gateway.api.deps import get_local_efforts, get_registry, get_settings
+from ai_gateway.api.deps import get_local_efforts, get_registry, get_settings, get_web_search
 from ai_gateway.config import Settings
 from ai_gateway.languages import LANGUAGES
 from ai_gateway.local_efforts import LocalEfforts
@@ -18,6 +18,7 @@ from ai_gateway.registry import (
     OllamaSpec,
     spec_kind,
 )
+from ai_gateway.web_search.service import WebSearch
 
 router = APIRouter()
 
@@ -52,6 +53,7 @@ async def ui_config(
     settings: Annotated[Settings, Depends(get_settings)],
     registry: Annotated[ModelRegistry, Depends(get_registry)],
     local_efforts: Annotated[LocalEfforts, Depends(get_local_efforts)],
+    web: Annotated[WebSearch | None, Depends(get_web_search)],
 ) -> dict[str, object]:
     local = await local_efforts.lookup(
         {spec.model for spec in registry.specs() if isinstance(spec, OllamaSpec)}
@@ -64,6 +66,8 @@ async def ui_config(
         "default_transcription": registry.default_transcription,
         # этап 7: null — разметка спикеров не настроена, UI её не предлагает
         "default_diarization": registry.default_diarization,
+        # этап 19: false — UI не предлагает искать в интернете
+        "web_search": web is not None,
         # только реальные модели: алиасы нужны клиентам с захардкоженными именами
         # облачные — последними: UI по умолчанию берёт первую чат-модель, платной она быть не должна
         "models": [

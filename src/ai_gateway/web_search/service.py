@@ -13,11 +13,13 @@ from ai_gateway.web_search.extract import PageText, pick, read_page
 from ai_gateway.web_search.fetch import PageError, PageFetcher
 from ai_gateway.web_search.searx import Hit, SearxClient
 
+MAX_QUERIES = 2
+MAX_QUERY = 200
 MAX_SOURCES = 5
 MAX_TEXT = 6000
 # короче — скорее заглушка «включите JavaScript», чем статья
 MIN_TEXT = 300
-MAX_TITLE = 300
+MAX_PAGE_TITLE = 300
 
 
 @dataclass(frozen=True, slots=True)
@@ -87,4 +89,4 @@ class WebSearch:
         if not text:
             return None
         date = hit.date or page.date
-        return WebSource(hit.url, hit.title[:MAX_TITLE], hit.site, date, text, full)
+        return WebSource(hit.url, hit.title[:MAX_PAGE_TITLE], hit.site, date, text, full)

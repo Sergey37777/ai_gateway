@@ -25,6 +25,8 @@ from ai_gateway.search.indexer import Indexer
 from ai_gateway.search.service import SearchService
 from ai_gateway.search.store import SearchStore
 from ai_gateway.store import TranscriptionStore
+from ai_gateway.web_search.access import WebAccessStore
+from ai_gateway.web_search.service import WebSearch
 
 
 def get_settings(request: Request) -> Settings:
@@ -125,6 +127,17 @@ def get_actions(request: Request) -> ActionStore:
 def get_knowledge(request: Request) -> KnowledgeStore:
     knowledge: KnowledgeStore = request.app.state.knowledge
     return knowledge
+
+
+def get_web_search(request: Request) -> WebSearch | None:
+    """`None` — поиск в интернете не настроен."""
+    web: WebSearch | None = request.app.state.web_search
+    return web
+
+
+def get_web_access(request: Request) -> WebAccessStore:
+    access: WebAccessStore = request.app.state.web_access
+    return access
 
 
 def get_search_store(request: Request) -> SearchStore:

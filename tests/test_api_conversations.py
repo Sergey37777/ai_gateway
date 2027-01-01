@@ -16,6 +16,7 @@ SETTINGS: dict[str, Any] = {
     "temperature": None,
     "max_tokens": None,
     "reasoning_effort": None,
+    "web_search": False,
 }
 IMAGE = {"name": "cat.png", "data_url": "data:image/png;base64,iVBORw0KGgo="}
 
@@ -33,6 +34,7 @@ def assistant(text: str = "Здравствуйте", **extra: Any) -> dict[str,
         "error": None,
         "usage": {"prompt_tokens": 5, "completion_tokens": 2},
         "model": "qwen3-14b",
+        "web": None,
         **extra,
     }
 
