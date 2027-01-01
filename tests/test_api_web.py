@@ -28,13 +28,16 @@ async def test_search(make_client):
     assert (await client.get("/ui/config")).json()["web_search"] is True
     r = await client.post("/api/web/search", json={"queries": ["  postgresql 19 "]})
     assert r.status_code == 200
-    assert r.json() == {"sources": [{**SOURCE, "date": None, "text": "описание", "full": False}]}
+    assert r.json() == {
+        "sources": [{**SOURCE, "date": None, "text": "описание", "full": False}],
+        "found": 1,
+    }
     r = await client.post("/api/web/search", json={"queries": ["нет такого"]})
     assert (r.status_code, r.json()["error"]["code"]) == (404, "web_nothing_found")
 
 
 @pytest.mark.parametrize(
-    "queries", [[], ["a", "b", "c"], ["  "], ["x" * 201], ["a\x00b"], "строка", None]
+    "queries", [[], ["a", "b", "c", "d", "e"], ["  "], ["x" * 201], ["a\x00b"], "строка", None]
 )
 async def test_bad_queries(make_client: MakeClient, queries: object) -> None:
     client = await make_client(internet=FakeInternet())
@@ -74,11 +77,15 @@ def _conversation(web: object, role: str = "assistant") -> dict[str, Any]:
     }
 
 
-async def test_sources_are_stored_with_the_answer(make_client):
+# без `found` — ответы, сохранённые до этапа 19.1
+@pytest.mark.parametrize("web", [WEB, {**WEB, "found": 52}])
+async def test_sources_are_stored_with_the_answer(
+    make_client: MakeClient, web: dict[str, Any]
+) -> None:
     client = await make_client()
-    created = (await client.post(CONVERSATIONS, json=_conversation(WEB))).json()
+    created = (await client.post(CONVERSATIONS, json=_conversation(web))).json()
     got = (await client.get(f"{CONVERSATIONS}/{created['id']}")).json()
-    assert got["messages"][0]["web"] == WEB
+    assert got["messages"][0]["web"] == web
     assert got["settings"]["web_search"] is True
 
 
@@ -87,8 +94,9 @@ async def test_sources_are_stored_with_the_answer(make_client):
     [
         {"queries": ["q"], "sources": [{**SOURCE, "url": "javascript:alert(1)"}]},
         {"queries": ["q"], "sources": [{**SOURCE, "text": "x" * 501}]},
+        {"queries": ["q"], "sources": [SOURCE] * 11},
+        {"queries": ["q"], "sources": [SOURCE], "found": 0},
         {"queries": ["q"], "sources": [{**SOURCE, "date": "вчера"}]},
-        {"queries": ["q"], "sources": [SOURCE] * 6},
         {"queries": ["q"], "sources": []},
         {"queries": [], "sources": [SOURCE]},
     ],

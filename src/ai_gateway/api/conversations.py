@@ -121,6 +121,8 @@ class WebIn(_Strict):
         Field(min_length=1, max_length=MAX_QUERIES),
     ]
     sources: Annotated[list[WebSourceIn], Field(min_length=1, max_length=MAX_SOURCES)]
+    # сколько страниц было в выдаче; у ответов до этапа 19.1 не указано
+    found: Annotated[int, Field(ge=1)] | None = None
 
 
 class AssistantMessageIn(_Strict):
@@ -311,7 +313,7 @@ def _message(item: UserMessageIn | AssistantMessageIn) -> Message:
             completion_tokens=item.usage.completion_tokens,
         ),
         model=item.model,
-        web=None if item.web is None else item.web.model_dump(mode="json"),
+        web=None if item.web is None else item.web.model_dump(mode="json", exclude_unset=True),
         variants=variants,
     )
 

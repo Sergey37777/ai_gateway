@@ -15,7 +15,14 @@ LONG = "PostgreSQL 19 вышел осенью и принёс новое хра�
 
 
 async def found(net: FakeInternet, *queries: str, limit: int = 5) -> list[Any]:
-    return await net.search().search(list(queries), limit)
+    return (await net.search().search(list(queries), limit)).sources
+
+
+def sites(net: FakeInternet, count: int, opening: set[int]) -> None:
+    """Выдача `q`: s1…sN, открываются только `opening`."""
+    net.results["q"] = [web_hit(f"https://s{n}.example/") for n in range(1, count + 1)]
+    for n in opening:
+        net.page(f"s{n}.example", LONG)
 
 
 async def test_page_text_with_address_and_date():
@@ -77,6 +84,65 @@ async def test_limit_and_long_text():
     assert len(sources) == 3
     assert all(1000 < len(s.text) <= 6000 for s in sources)
     assert len(net.opened) == 3
+
+
+async def test_unopened_page_is_replaced():
+    net = FakeInternet()
+    sites(net, 5, {2, 4, 5})
+    answer = await net.search().search(["q"], 3)
+    assert [(s.site, s.full) for s in answer.sources] == [
+        ("s2.example", True),
+        ("s4.example", True),
+        ("s5.example", True),
+    ]
+    assert len(net.opened) == 5
+    assert answer.found == 5
+
+
+async def test_descriptions_fill_what_is_left():
+    net = FakeInternet()
+    sites(net, 4, {3})
+    assert [(s.site, s.full) for s in await found(net, "q", limit=3)] == [
+        ("s1.example", False),
+        ("s2.example", False),
+        ("s3.example", True),
+    ]
+
+
+async def test_no_extra_pages_when_all_open():
+    net = FakeInternet()
+    sites(net, 9, set(range(1, 10)))
+    answer = await net.search().search(["q"], 3)
+    assert (len(net.opened), len(answer.sources), answer.found) == (3, 3, 9)
+
+
+async def test_tries_are_limited():
+    net = FakeInternet()
+    sites(net, 30, set())
+    assert len(await found(net, "q", limit=10)) == 10
+    assert len(net.opened) == 20
+
+
+async def test_hanging_sites_do_not_hold_the_answer():
+    net = FakeInternet()
+    sites(net, 3, {2})
+    net.hanging = {"s1.example", "s3.example"}
+    answer = await net.search(read_seconds=0.3).search(["q"], 3)
+    assert [(s.site, s.full) for s in answer.sources] == [
+        ("s1.example", False),
+        ("s2.example", True),
+        ("s3.example", False),
+    ]
+
+
+async def test_broken_query_does_not_spoil_the_others():
+    net = FakeInternet()
+    net.results["good"] = [web_hit("https://good.example/")]
+    net.broken = {"bad", "worse"}
+    assert len(await found(net, "bad", "good")) == 1
+    with pytest.raises(GatewayError) as error:
+        await found(net, "bad", "worse")
+    assert (error.value.status_code, error.value.code) == (503, "web_search_unavailable")
 
 
 async def test_one_failed_query_does_not_spoil_the_other():

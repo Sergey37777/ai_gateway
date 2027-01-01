@@ -35,5 +35,6 @@ class WebTools:
             raise GatewayError(
                 400, "invalid_request_error", f"Запрос — от 1 до {MAX_QUERY} символов"
             )
-        sources = await self._web.search([wanted], limit)
-        return "\n\n---\n\n".join(_source(n, source) for n, source in enumerate(sources, 1))
+        answer = await self._web.search([wanted], limit)
+        numbered = enumerate(answer.sources, 1)
+        return "\n\n---\n\n".join(_source(n, source) for n, source in numbered)

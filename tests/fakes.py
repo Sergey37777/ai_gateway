@@ -130,7 +130,7 @@ from ai_gateway.store import (
 )
 from ai_gateway.web_search.fetch import PageFetcher
 from ai_gateway.web_search.searx import SearxClient
-from ai_gateway.web_search.service import WebSearch
+from ai_gateway.web_search.service import READ_SECONDS, WebSearch
 
 
 class FakeClock:
@@ -2037,13 +2037,18 @@ def web_hit(
 
 
 class FakeInternet:
-    """SearXNG и сайты: `results` — выдача по запросу, сайт без `page` отвечает 403."""
+    """SearXNG и сайты: `results` — выдача по запросу, сайт без `page` отвечает 403.
+
+    `broken` — запросы, на которые SearXNG отвечает 500; `hanging` — сайты, которые не отвечают.
+    """
 
     def __init__(self) -> None:
         self.results: dict[str, list[JsonObject]] = {}
         self.failed: list[list[str]] = []
         self.asked: list[str] = []
         self.opened: list[str] = []
+        self.broken: set[str] = set()
+        self.hanging: set[str] = set()
         self._pages: dict[str, str] = {}
 
     def page(self, host: str, text: str) -> None:
@@ -2053,14 +2058,18 @@ class FakeInternet:
         query = request.url.params["q"]
         assert request.url.params["format"] == "json"
         self.asked.append(query)
+        if query in self.broken:
+            return httpx.Response(500)
         return httpx.Response(
             200,
             json={"results": self.results.get(query, []), "unresponsive_engines": self.failed},
         )
 
-    def _site(self, request: httpx.Request) -> httpx.Response:
+    async def _site(self, request: httpx.Request) -> httpx.Response:
         host = request.headers["host"]
         self.opened.append(host)
+        if host in self.hanging:
+            await asyncio.Event().wait()
         page = self._pages.get(host)
         if page is None:
             return httpx.Response(403)
@@ -2073,9 +2082,9 @@ class FakeInternet:
         client = httpx.AsyncClient(transport=httpx.MockTransport(self._site))
         return PageFetcher(client, resolve)
 
-    def search(self) -> WebSearch:
+    def search(self, read_seconds: float = READ_SECONDS) -> WebSearch:
         searx = SearxClient("http://searxng:8080", httpx.MockTransport(self._searx))
-        return WebSearch(searx, self.fetcher())
+        return WebSearch(searx, self.fetcher(), read_seconds=read_seconds)
 
 
 class InMemoryWebAccessStore:

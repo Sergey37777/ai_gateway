@@ -47,7 +47,7 @@ async def search(
             "web_search_disabled",
             "Поиск в интернете не настроен: на сервере не задан AIGW_SEARCH_URL",
         )
-    return {"sources": [asdict(source) for source in await web.search(body.queries)]}
+    return asdict(await web.search(body.queries))
 
 
 @router.get("/agents")
