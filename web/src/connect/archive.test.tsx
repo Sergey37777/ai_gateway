@@ -62,6 +62,7 @@ test("настройки программ: адрес есть у всех, кл
   );
   expect(MCP_CLIENTS.filter((c) => c.verified !== undefined).map((c) => c.name)).toEqual([
     "OpenCode",
+    "Claude Code",
   ]);
 });
 

@@ -48,6 +48,7 @@ export const MCP_CLIENTS: readonly McpClient[] = [
   {
     id: "claude-code",
     name: "Claude Code",
+    verified: "Claude Code 2.1.358 и Claude Opus 5.6, шлюз без ключа",
     where: "Выполните в терминале. С --scope user архив будет доступен во всех проектах.",
     config: (url, auth) =>
       `claude mcp add --transport http --scope user ${SERVER_NAME} ${url}` +
