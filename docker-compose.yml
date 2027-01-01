@@ -10,6 +10,8 @@ services:
       - AIGW_OLLAMA_URL=${AIGW_OLLAMA_URL:-http://host.docker.internal:11434}
       - AIGW_DATABASE_URL=postgresql+psycopg://aigw:${POSTGRES_PASSWORD:-aigw}@postgres:5432/aigw
       - AIGW_DATA_DIR=/data
+      # поиск в интернете; AIGW_SEARCH_URL= (пусто) в .env — выключить
+      - AIGW_SEARCH_URL=${AIGW_SEARCH_URL-http://searxng:8080}
     extra_hosts:
       - "host.docker.internal:host-gateway"   # на Linux; Docker Desktop задаёт имя сам
     depends_on:
@@ -73,6 +75,27 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+    restart: unless-stopped
+
+  # Поиск в интернете для чата и агентов. Ходит сюда только шлюз, порт наружу не публикуется.
+  searxng:
+    image: searxng/searxng:2026.12.29-66aa12c6f
+    environment:
+      SEARXNG_SECRET: ${SEARXNG_SECRET:-aigw-internal}
+    volumes:
+      - ./searxng/settings.yml:/etc/searxng/settings.yml:ro
+    # DNS Docker Desktop не отвечает на запросы HTTPS-записей: каждый поисковик ждал бы 10 секунд
+    dns:
+      - 1.1.1.1
+      - 8.8.8.8
+    # при сбое поисковика SearXNG пишет в журнал текст запроса; для отладки строки ниже убрать
+    logging:
+      driver: none
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:8080/healthz"]
+      interval: 30s
+      timeout: 5s
+      start_period: 30s
     restart: unless-stopped
 
 volumes:

@@ -57,6 +57,8 @@ export default defineConfig({
       AIGW_DATA_DIR: E2E_DATA,
       // модели разметки спикеров — в общий кэш репозитория, а не в каталог e2e (он стирается)
       AIGW_MODELS_DIR: "data/models",
+      // поддельный SearXNG поднимает web-search.spec.ts
+      AIGW_SEARCH_URL: "http://127.0.0.1:8790",
     },
   },
 });

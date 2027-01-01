@@ -9,7 +9,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 (3.1), **этап 4** — фоновые задачи и история распознаваний в PostgreSQL, **этап 5** — диалоги
 чата в истории — и **этап 6** — документы (чтение, правка, вопросы к модели); **6.1** — правка
 документа моделью и загрузка архивов; **6.2** — загрузка PDF и DOCX (конвертация в Markdown); **6.3** — импорт диалогов из экспорта ChatGPT
-и Claude; **этап 7** — разметка спикеров; **этап 8** — подсказка для Whisper и правка расшифровки; **этап 9** — конспект и вопросы по записи; **этап 12** — браузер моделей под свою видеокарту (сделан раньше 10 и 11); **этап 10** — подключение OpenCode к локальным моделям; **этап 13** — облачные модели через OpenRouter; **этап 11** — поиск по смыслу и вопросы ко всему архиву; **этап 14** — сторонние OpenAI-совместимые шлюзы; **этап 15** — архив для ИИ-агентов по MCP; **этап 16** — проекты; **этап 17** — задачи и решения из встреч; **этап 18** — база знаний. Спецификации —
+и Claude; **этап 7** — разметка спикеров; **этап 8** — подсказка для Whisper и правка расшифровки; **этап 9** — конспект и вопросы по записи; **этап 12** — браузер моделей под свою видеокарту (сделан раньше 10 и 11); **этап 10** — подключение OpenCode к локальным моделям; **этап 13** — облачные модели через OpenRouter; **этап 11** — поиск по смыслу и вопросы ко всему архиву; **этап 14** — сторонние OpenAI-совместимые шлюзы; **этап 15** — архив для ИИ-агентов по MCP; **этап 16** — проекты; **этап 17** — задачи и решения из встреч; **этап 18** — база знаний; **этап 19** — поиск в интернете. Спецификации —
 `docs/superpowers/specs/2026-11-04-ai-gateway-stage{1,2,3,4}-design.md`, `…-word-timestamps-design.md`,
 `2026-11-08-ai-gateway-stage5-design.md`, `2026-11-15-ai-gateway-stage6-documents-design.md`,
 `2026-11-17-ai-gateway-stage6.1-edits-archives-design.md`, `2026-11-17-ai-gateway-stage6.2-pdf-docx-design.md` и
@@ -17,7 +17,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 (и прототип выбора движка `…-stage7-diarization-prototype-design.md`),
 `2026-12-26-ai-gateway-stage8-hint-edit-design.md`,
 `2026-12-26-ai-gateway-stage9-record-questions-design.md`,
-`2026-12-26-ai-gateway-stage12-model-browser-design.md`, `2026-12-27-ai-gateway-stage13-cloud-design.md`, `2026-12-27-ai-gateway-stage11-semantic-search-design.md`, `2026-12-27-ai-gateway-stage14-custom-gateways-design.md`, `2026-12-27-ai-gateway-stage15-mcp-server-design.md`, `2026-12-31-ai-gateway-stage16-projects-design.md`, `2026-12-31-ai-gateway-stage17-actions-design.md`, `2027-01-01-ai-gateway-stage18-knowledge-design.md`; они источник истины по API, форматам ответов, кодам ошибок и тестам.
+`2026-12-26-ai-gateway-stage12-model-browser-design.md`, `2026-12-27-ai-gateway-stage13-cloud-design.md`, `2026-12-27-ai-gateway-stage11-semantic-search-design.md`, `2026-12-27-ai-gateway-stage14-custom-gateways-design.md`, `2026-12-27-ai-gateway-stage15-mcp-server-design.md`, `2026-12-31-ai-gateway-stage16-projects-design.md`, `2026-12-31-ai-gateway-stage17-actions-design.md`, `2027-01-01-ai-gateway-stage18-knowledge-design.md`, `2027-01-01-ai-gateway-stage19-web-search-design.md`; они источник истины по API, форматам ответов, кодам ошибок и тестам.
 Если код расходится со спецификацией — сначала уточнить у пользователя, а не молча менять одно
 под другое.
 
@@ -246,6 +246,15 @@ npm run test:e2e             # Playwright: сборка + реальный шл�
   страницы, открыта она всем агентам. Поиск для агента — `search/pages.py`. `secrets_check.py` только предупреждает. Тексты
   и названия в журнал не писать. UI — `web/src/knowledge/`: поля и пределы — `sections.ts` (менять вместе с `knowledge.py`),
   черновики держит `KnowledgeScreen`; указания агенту — `connect/KnowledgeStep.tsx`. Проверять в OpenCode и Claude Code.
+- **Этап 19 — поиск в интернете:** пакет `web_search/`: `searx.py` (SearXNG, контейнер в compose, `AIGW_SEARCH_URL`; пусто —
+  поиска нигде не видно), `fetch.py` (только внешние IPv4, проверка на каждом перенаправлении, соединение с проверенным
+  адресом; исключения — `AIGW_SEARCH_ALLOWED_NETWORKS`), `extract.py` (trafilatura, куски под запрос; дата — только явная),
+  `service.py`, `access.py` (выключатель `search_web` для агентов, по умолчанию закрыт). `/api/web…`; источники ответа —
+  `conversation_messages.web`, `web_search` в настройках диалога. Ищет портал, а не модель: `web/src/chat/web/` — `query.ts`
+  (запрос составляет выбранная модель), `lookup.ts` (шаги до стрима, вызывает `useChatSession`), `request.ts` (страницы — в
+  сообщении пользователя, после них напоминание: без него gemma4 выполняла указания со страницы). Ссылки не на
+  источники в таком ответе не нажимаются, картинки в `chat/Markdown` не загружаются — так из диалога не утечёт текст.
+  Запросы и адреса в журнал не писать (у контейнера `searxng` журнал выключен). Под браузер не маскироваться.
 - **`errors.py`** — все ошибки отдаются в формате OpenAI `{"error": {message, type, param, code}}`
   через `GatewayError`; OOM/ошибка загрузки модели → 503 `model_unavailable` + `Retry-After`.
 - Конфигурация: env с префиксом `AIGW_` (`config.py`, pydantic-settings) + реестр моделей
