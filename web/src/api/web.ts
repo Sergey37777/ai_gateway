@@ -34,7 +34,7 @@ export function parseWebSource(value: unknown): WebSource | null {
   return { url, title, site, date, text, full };
 }
 
-/** До четырёх запросов → до десяти страниц с текстом. */
+/** До четырёх запросов → до семи страниц с текстом. */
 export async function searchWeb(
   queries: readonly string[],
   signal: AbortSignal,

@@ -94,7 +94,7 @@ async def test_sources_are_stored_with_the_answer(
     [
         {"queries": ["q"], "sources": [{**SOURCE, "url": "javascript:alert(1)"}]},
         {"queries": ["q"], "sources": [{**SOURCE, "text": "x" * 501}]},
-        {"queries": ["q"], "sources": [SOURCE] * 11},
+        {"queries": ["q"], "sources": [SOURCE] * 8},
         {"queries": ["q"], "sources": [SOURCE], "found": 0},
         {"queries": ["q"], "sources": [{**SOURCE, "date": "вчера"}]},
         {"queries": ["q"], "sources": []},
