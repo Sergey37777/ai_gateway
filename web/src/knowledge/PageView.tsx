@@ -95,6 +95,9 @@ export function PageView({
     );
   }
 
+  // страницу изменили после начала правки: сохранить можно, но видя, что заменяется
+  const stale = draft !== null && draft.revision !== page.revision;
+
   /** Изменение страницы: новая — на экран, список — заново. */
   const change = (action: Promise<KnowledgePage>, after?: () => void) => {
     setBusy(true);
@@ -167,7 +170,7 @@ export function PageView({
               className="button-secondary"
               disabled={busy}
               onClick={() => {
-                onDraft(draftOf(page), false);
+                onDraft({ ...draftOf(page), revision: page.revision }, false);
               }}
             >
               Изменить
@@ -179,7 +182,7 @@ export function PageView({
         )}
       </header>
       {error !== null && <ErrorBanner message={error} />}
-      {conflict && (
+      {(conflict || stale) && (
         <p className="knowledge-note">
           Страницу изменили в другом месте, она загружена заново.
           {draft !== null &&
@@ -195,7 +198,7 @@ export function PageView({
       ) : (
         <>
           <PageForm draft={draft} onChange={onDraft} />
-          {conflict && <Changes before={draftOf(page)} after={draft} />}
+          {stale && <Changes before={draftOf(page)} after={draft} />}
           <div className="row">
             <button
               type="button"

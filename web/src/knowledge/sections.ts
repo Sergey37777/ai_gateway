@@ -53,6 +53,8 @@ const MAX_PAGE = 15_000;
 export interface Draft {
   title: string;
   sections: Record<Section, string>;
+  /** Версия принятой страницы, с которой начата правка. */
+  revision?: number;
 }
 
 export function labelOf(id: Section): string {

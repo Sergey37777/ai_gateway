@@ -405,3 +405,31 @@ test("в списке версия новее открытой — страни�
   go({ page: "k1" });
   expect(await screen.findByRole("heading", { name: "Новое название" })).toBeInTheDocument();
 });
+
+test("страница изменилась, пока её правили: предупреждение до сохранения", async () => {
+  const pages = [page()];
+  const { api, user, go } = setup({ page: "k1" }, { pages });
+  await user.click(await button("Изменить"));
+  await user.type(screen.getByRole("textbox", { name: /^Причина/ }), "моя причина");
+  // например, приняли дополнение к этой же странице и вернулись
+  go({ proposal: "n2" });
+  await button("Принять");
+  pages[0] = page({ revision: 2, sections: { ...page().sections, applies_to: "29.1" } });
+  go({ page: "k1" });
+  const changes = await screen.findByRole("region", { name: "Изменения" });
+  expect(within(changes).getByRole("heading", { name: "Версии и условия" })).toBeInTheDocument();
+  expect(screen.getByText(/при сохранении он её заменит/)).toBeInTheDocument();
+  await user.click(await button("Сохранить"));
+  expect(api.savePage).toHaveBeenLastCalledWith("k1", 2, expect.anything());
+});
+
+test("страницу удалили во время правки: форма не держит портал «несохранённым»", async () => {
+  const { api, user, onDirtyChange } = setup({ page: "k1" });
+  await user.click(await button("Изменить"));
+  await user.type(screen.getByRole("textbox", { name: /^Название/ }), "!");
+  expect(onDirtyChange).toHaveBeenLastCalledWith(true);
+  api.savePage.mockRejectedValueOnce(GONE);
+  await user.click(await button("Сохранить"));
+  expect(await screen.findByText(/больше нет/)).toBeInTheDocument();
+  expect(onDirtyChange).toHaveBeenLastCalledWith(false);
+});

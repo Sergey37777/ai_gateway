@@ -48,18 +48,23 @@ export function KnowledgeScreen({
     onDirtyChange(dirty);
   }, [dirty, onDirtyChange]);
 
-  const onDraft = (draft: Draft | null, touched = true) => {
-    if (openId === null) return;
-    setDrafts((current) => {
-      const { [openId]: _, ...rest } = current;
-      return draft === null ? rest : { ...rest, [openId]: { draft, touched } };
-    });
-  };
+  const onDraft = useCallback(
+    (draft: Draft | null, touched = true) => {
+      if (openId === null) return;
+      setDrafts((current) => {
+        const { [openId]: _, ...rest } = current;
+        return draft === null ? rest : { ...rest, [openId]: { draft, touched } };
+      });
+    },
+    [openId],
+  );
 
   const onGone = useCallback(() => {
     setGone(openId);
+    // сохранять форму больше некуда
+    onDraft(null);
     refresh();
-  }, [openId, refresh]);
+  }, [openId, onDraft, refresh]);
 
   const leave = () => {
     refresh();
