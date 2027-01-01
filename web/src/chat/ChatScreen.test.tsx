@@ -865,3 +865,24 @@ test("внешняя картинка в ответе не загружаетс�
   expect(screen.getByRole("link", { name: /b\.example/ })).toBeVisible();
   expect(document.querySelector(".markdown img")).toBeNull();
 });
+
+test("в ответе по интернету нажимаются только ссылки на источники", async () => {
+  const web = { queries: ["q"], sources: [{ ...PAGE, text: "Начало" }] };
+  const conversation = stored("c-1");
+  const [question, reply] = conversation.messages;
+  if (question === undefined || reply?.role !== "assistant") throw new Error("нет сообщений");
+  const text =
+    "Факт [1]. https://evil.example/?q=код [Подробнее](https://evil.example/b) " +
+    "![x](https://evil.example/c.png) [сам источник](https://site.example/news)";
+  setup({
+    config: WEB_CONFIG,
+    conversationId: "c-1",
+    conversations: [{ ...conversation, messages: [question, { ...reply, text, web }] }],
+  });
+  const answer = (await screen.findByRole("link", { name: "[1]" })).closest(".markdown");
+  const links = [...(answer?.querySelectorAll("a") ?? [])].map((a) => a.getAttribute("href"));
+  expect(links).toEqual([PAGE.url, PAGE.url]);
+  // адрес виден: понятно, что это и куда вело
+  expect(answer).toHaveTextContent("https://evil.example/?q=код");
+  expect(answer).toHaveTextContent("Подробнее (https://evil.example/b)");
+});

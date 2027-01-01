@@ -7,7 +7,7 @@ from collections.abc import Callable
 import httpx
 import pytest
 
-from ai_gateway.web_search.fetch import Networks, PageError, PageFetcher, parse_networks
+from ai_gateway.web_search.fetch import PORTS, Networks, PageError, PageFetcher, parse_networks
 
 PUBLIC = "93.184.216.34"
 HTML = {"Content-Type": "text/html; charset=utf-8"}
@@ -167,3 +167,57 @@ async def test_connection_failure_is_a_page_error():
 async def test_unknown_name_is_a_page_error():
     with pytest.raises(PageError):
         await Web(none_example=[]).fetcher().get("https://none.example/")
+
+
+async def test_sites_on_one_address_do_not_share_a_connection():
+    # за CDN у разных сайтов один адрес: чужое соединение — без проверки сертификата этого сайта
+    opened = 0
+
+    async def serve(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        nonlocal opened
+        opened += 1
+        while await reader.readuntil(b"\r\n\r\n"):
+            writer.write(
+                b"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: 2\r\n\r\nok"
+            )
+            await writer.drain()
+
+    async def resolve(_host: str) -> list[str]:
+        return ["127.0.0.1"]
+
+    server = await asyncio.start_server(serve, "127.0.0.1", 0)
+    port = server.sockets[0].getsockname()[1]
+    fetcher = PageFetcher(resolve=resolve, allowed=parse_networks("127.0.0.0/8"))
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setitem(PORTS, "http", port)
+        await fetcher.get(f"http://one.example:{port}/")
+        await fetcher.get(f"http://two.example:{port}/")
+    await fetcher.aclose()
+    server.close()
+    assert opened == 2
+
+
+async def test_cyrillic_name_is_resolved_as_it_is_sent():
+    asked: list[str] = []
+
+    async def resolve(host: str) -> list[str]:
+        asked.append(host)
+        return [PUBLIC]
+
+    web = Web()
+    client = httpx.AsyncClient(transport=httpx.MockTransport(web._handle))
+    await PageFetcher(client, resolve).get("https://пример.рф/")
+    assert asked == ["xn--e1afmkfd.xn--p1ai"] == [web.requests[0].headers["host"]]
+
+
+async def test_sites_do_not_learn_which_program_reads_them():
+    web = Web()
+    client = httpx.AsyncClient(transport=httpx.MockTransport(web._handle))
+
+    async def resolve(_host: str) -> list[str]:
+        return [PUBLIC]
+
+    await PageFetcher(client, resolve).get("https://site.example/")
+    agent = web.requests[0].headers["user-agent"]
+    # робот назван роботом, но без имени проекта
+    assert "compatible" in agent and "gateway" not in agent

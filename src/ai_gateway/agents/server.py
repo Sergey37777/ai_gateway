@@ -91,8 +91,12 @@ class _Server(MCPServer):
 
     async def list_tools(self) -> list[Tool]:
         tools = await super().list_tools()
-        if self.web is None or await self.web.allowed():
-            return tools
+        try:
+            if self.web is None or await self.web.allowed():
+                return tools
+        except GatewayError:
+            # база недоступна: остальные инструменты объяснят это сами
+            pass
         return [tool for tool in tools if tool.name != WEB_TOOL]
 
 

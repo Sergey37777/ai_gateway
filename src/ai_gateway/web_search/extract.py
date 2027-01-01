@@ -14,17 +14,19 @@ _META_CHARSET = re.compile(rb"<meta[^>]+charset\s*=\s*[\"']?\s*([\w-]+)", re.IGN
 # только явная дата публикации: угаданная по тексту бывает на годы мимо, а модель ей верит
 _PUBLISHED = (
     re.compile(
-        r"<meta[^>]+(?:article:published_time|datePublished)[\"'][^>]*?"
+        r"<meta[^>]{1,300}(?:article:published_time|datePublished)[\"'][^>]{0,300}?"
         r"content\s*=\s*[\"']\s*((?:19|20)\d\d-\d\d-\d\d)",
         re.IGNORECASE,
     ),
     re.compile(
-        r"<meta[^>]+content\s*=\s*[\"']\s*((?:19|20)\d\d-\d\d-\d\d)[^>]*?"
+        r"<meta[^>]{1,300}content\s*=\s*[\"']\s*((?:19|20)\d\d-\d\d-\d\d)[^>]{0,300}?"
         r"(?:article:published_time|datePublished)",
         re.IGNORECASE,
     ),
     re.compile(r"\"datePublished\"\s*:\s*\"((?:19|20)\d\d-\d\d-\d\d)"),
 )
+# дальше начала страницы дату не ищем, и длина шага ограничена: иначе чужая разметка подвесит разбор
+HEAD_CHARS = 200_000
 _WORD = re.compile(r"\w+")
 _SENTENCE = re.compile(r"(?<=[.!?…])\s+")
 
@@ -56,7 +58,7 @@ def decode(body: bytes, charset: str | None) -> str:
 
 
 def _published(source: str) -> str | None:
-    found = (pattern.search(source) for pattern in _PUBLISHED)
+    found = (pattern.search(source, 0, HEAD_CHARS) for pattern in _PUBLISHED)
     return next((match[1] for match in found if match is not None), None)
 
 

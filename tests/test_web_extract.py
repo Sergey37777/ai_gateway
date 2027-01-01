@@ -1,5 +1,7 @@
 """Основной текст страницы и выбор кусков под запрос (этап 19)."""
 
+import time
+
 import pytest
 
 from ai_gateway.web_search.extract import pick, read_page
@@ -87,3 +89,13 @@ def test_long_text_keeps_beginning_and_matching_places():
 
 def test_one_endless_line_is_cut():
     assert 0 < len(pick("слово " * 5000, ["слово"], 1000)) <= 1000
+
+
+@pytest.mark.parametrize("junk", ["<meta ", '<meta content="2026-01-01'])
+def test_hostile_markup_does_not_hang(junk: str) -> None:
+    # текст на странице нужен: без него до поиска даты не доходит
+    text = "<p>Кофейня работает ежедневно с восьми утра до десяти вечера без перерыва.</p>" * 20
+    source = f"<html><head>{junk * 10_000}</head><body><article>{text}</article></body></html>"
+    started = time.monotonic()
+    read_page(FetchedPage(source.encode(), None, True))
+    assert time.monotonic() - started < 3

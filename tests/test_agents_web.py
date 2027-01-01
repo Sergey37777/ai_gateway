@@ -8,6 +8,7 @@ from mcp.client import Client
 from mcp.client.streamable_http import streamable_http_client
 from mcp.types import TextContent
 
+from ai_gateway.errors import database_unavailable
 from tests.conftest import GatewayClient
 from tests.fakes import FakeInternet, web_hit
 
@@ -78,4 +79,16 @@ async def test_not_configured(make_client):
     gateway = await make_client()
     await gateway.put("/api/web/agents", json={"allowed": True})
     async with agent(gateway) as client:
+        assert "search_web" not in await names(client)
+
+
+async def test_database_failure_hides_only_this_tool(make_client, monkeypatch):
+    gateway = await make_client(internet=FakeInternet())
+
+    async def broken() -> bool:
+        raise database_unavailable()
+
+    monkeypatch.setattr(gateway.app.state.web_access, "get", broken)
+    async with agent(gateway) as client:
+        assert "search_archive" in await names(client)
         assert "search_web" not in await names(client)

@@ -1,12 +1,16 @@
+import { useMemo } from "react";
 import type { WebAnswer } from "../../api/types";
 import { linkCitations } from "../../search/citations";
 import { Markdown } from "../Markdown";
 import { webLinks } from "./request";
 import { pageDay, quoted } from "./text";
 
-/** Ответ по интернету: номера страниц — ссылки на них. */
+/** Ответ по интернету: номера страниц — ссылки на них, прочие адреса — текст. */
 export function WebMarkdown({ text, web }: { text: string; web: WebAnswer }) {
-  return <Markdown text={linkCitations(text, webLinks(web.sources))} />;
+  const links = useMemo(() => webLinks(web.sources), [web.sources]);
+  // страница может уговорить модель дописать ссылку с текстом диалога: нажимаются только источники
+  const trusted = useMemo(() => new Set(links), [links]);
+  return <Markdown text={linkCitations(text, links)} trusted={trusted} />;
 }
 
 /** Что искали и какие страницы нашли (этап 19). */

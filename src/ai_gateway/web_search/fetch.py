@@ -18,8 +18,8 @@ MAX_REDIRECTS = 5
 PORTS = {"http": 80, "https": 443}
 HTML_TYPES = ("text/html", "application/xhtml+xml")
 HEADERS = {
-    # честное имя: сайт, который не пускает роботов, останется с описанием из поиска
-    "User-Agent": "Mozilla/5.0 (compatible; ai-gateway)",
+    # робот назван роботом, имя общее; сайт, который роботов не пускает, останется с описанием
+    "User-Agent": "Mozilla/5.0 (compatible; page-reader)",
     # text/plain не просим: часть сайтов тогда отдаёт Markdown вместо страницы
     "Accept": "text/html,application/xhtml+xml,*/*;q=0.5",
     "Accept-Language": "ru,en;q=0.8",
@@ -90,8 +90,11 @@ class PageFetcher:
         seconds: float = MAX_SECONDS,
         allowed: Networks = (),
     ) -> None:
-        # прокси из окружения сам разрешал бы имена — мимо проверки
-        self._client = client or httpx.AsyncClient(trust_env=False, timeout=seconds)
+        # прокси из окружения сам разрешал бы имена — мимо проверки. Соединения не переиспользуются:
+        # адрес у сайтов за CDN общий, а сертификат проверен только для первого
+        self._client = client or httpx.AsyncClient(
+            trust_env=False, timeout=seconds, limits=httpx.Limits(max_keepalive_connections=0)
+        )
         self._resolve = resolve
         self._seconds = seconds
         # сети, которые открывать можно, хотя они и не внешние
@@ -119,14 +122,15 @@ class PageFetcher:
 
     async def _open(self, url: httpx.URL) -> FetchedPage | str:
         """Страница или адрес перенаправления."""
-        addresses = await self._resolve(url.host)
+        host = url.raw_host.decode("ascii")
+        addresses = await self._resolve(host)
         if not addresses or not all(_is_open(a, self._allowed) for a in addresses):
             raise PageError("адрес не открывается")
         request = self._client.build_request(
             "GET",
             url.copy_with(host=addresses[0]),
             headers={**HEADERS, "Host": url.netloc.decode("ascii")},
-            extensions={"sni_hostname": url.raw_host.decode("ascii")},
+            extensions={"sni_hostname": host},
         )
         # cookies одного сайта другому не нужны, да и следующему запросу тоже
         self._client.cookies.clear()
