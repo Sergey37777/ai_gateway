@@ -7,7 +7,7 @@ from collections.abc import Callable
 import httpx
 import pytest
 
-from ai_gateway.web_search.fetch import PageError, PageFetcher
+from ai_gateway.web_search.fetch import Networks, PageError, PageFetcher, parse_networks
 
 PUBLIC = "93.184.216.34"
 HTML = {"Content-Type": "text/html; charset=utf-8"}
@@ -31,9 +31,9 @@ class Web:
         self.requests.append(request)
         return self._handler(request)
 
-    def fetcher(self, **limits: float) -> PageFetcher:
+    def fetcher(self, allowed: Networks = ()) -> PageFetcher:
         client = httpx.AsyncClient(transport=httpx.MockTransport(self._handle))
-        return PageFetcher(client, self.resolve, **limits)
+        return PageFetcher(client, self.resolve, allowed=allowed)
 
 
 @pytest.mark.parametrize(
@@ -69,6 +69,28 @@ async def test_name_with_any_private_address_is_refused():
     with pytest.raises(PageError):
         await web.fetcher().get("https://evil.example/")
     assert web.requests == []
+
+
+async def test_allowed_network_opens_only_itself():
+    # роутер с туннелем отвечает на часть имён служебными адресами
+    web = Web(tunnel_example=["198.18.0.10"], router_example=["192.168.1.1"])
+    with pytest.raises(PageError):
+        await web.fetcher().get("https://tunnel.example/")
+    fetcher = web.fetcher(allowed=parse_networks("198.18.0.0/15"))
+    await fetcher.get("https://tunnel.example/")
+    with pytest.raises(PageError):
+        await fetcher.get("https://router.example/")
+    assert len(web.requests) == 1
+
+
+def test_networks_setting():
+    assert parse_networks("") == ()
+    assert [str(n) for n in parse_networks("198.18.0.0/15, 10.1.0.0/16")] == [
+        "198.18.0.0/15",
+        "10.1.0.0/16",
+    ]
+    with pytest.raises(ValueError):
+        parse_networks("дом")
 
 
 async def test_connects_to_the_checked_address():

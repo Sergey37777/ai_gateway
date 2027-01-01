@@ -26,6 +26,7 @@ HEADERS = {
     "Accept-Encoding": "gzip, deflate",
 }
 
+Networks = tuple[ipaddress.IPv4Network, ...]
 Resolver = Callable[[str], Awaitable[list[str]]]
 
 
@@ -52,11 +53,18 @@ async def resolve_ipv4(host: str) -> list[str]:
     return [str(address[0]) for *_, address in found]
 
 
-def _is_public(address: str) -> bool:
+def parse_networks(value: str) -> Networks:
+    """`AIGW_SEARCH_ALLOWED_NETWORKS`: сети через запятую; негодная — `ValueError` при старте."""
+    return tuple(ipaddress.IPv4Network(part.strip()) for part in value.split(",") if part.strip())
+
+
+def _is_open(address: str, allowed: Networks) -> bool:
     try:
         ip = ipaddress.IPv4Address(address)
     except ValueError:
         return False
+    if any(ip in network for network in allowed):
+        return True
     return ip.is_global and not ip.is_multicast and not ip.is_reserved
 
 
@@ -80,11 +88,14 @@ class PageFetcher:
         resolve: Resolver = resolve_ipv4,
         *,
         seconds: float = MAX_SECONDS,
+        allowed: Networks = (),
     ) -> None:
         # прокси из окружения сам разрешал бы имена — мимо проверки
         self._client = client or httpx.AsyncClient(trust_env=False, timeout=seconds)
         self._resolve = resolve
         self._seconds = seconds
+        # сети, которые открывать можно, хотя они и не внешние
+        self._allowed = allowed
 
     async def aclose(self) -> None:
         await self._client.aclose()
@@ -109,7 +120,7 @@ class PageFetcher:
     async def _open(self, url: httpx.URL) -> FetchedPage | str:
         """Страница или адрес перенаправления."""
         addresses = await self._resolve(url.host)
-        if not addresses or not all(map(_is_public, addresses)):
+        if not addresses or not all(_is_open(a, self._allowed) for a in addresses):
             raise PageError("адрес не открывается")
         request = self._client.build_request(
             "GET",

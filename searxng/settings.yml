@@ -1,0 +1,49 @@
+# SearXNG для поиска в интернете (README, «Поиск в интернете»): ходит к нему только шлюз.
+# Секрет — переменная SEARXNG_SECRET в docker-compose.yml.
+use_default_settings:
+  engines:
+    # остальные поисковики без ключа этот экземпляр блокируют или отвечают капчей
+    keep_only: [google cse, yahoo, yandex, bing news, mwmbl]
+
+general:
+  instance_name: ai_gateway
+
+search:
+  safe_search: 0
+  # json — для шлюза, без него ответ 403
+  formats: [html, json]
+
+server:
+  # клиент один, защищаться от роботов не от кого
+  limiter: false
+  public_instance: false
+  image_proxy: false
+
+outgoing:
+  # зависший поисковик задерживает весь ответ на это время
+  request_timeout: 3.0
+
+engines:
+  - name: google cse
+    disabled: false
+    inactive: false
+    categories: [general]
+  - name: yahoo
+    disabled: false
+    inactive: false
+    categories: [general]
+  - name: yandex
+    disabled: false
+    inactive: false
+    categories: [general]
+  # вес: первое место у этих двоих — не то же, что у остальных (новости не по теме, реклама)
+  - name: bing news
+    disabled: false
+    inactive: false
+    categories: [general]
+    weight: 0.3
+  - name: mwmbl
+    disabled: false
+    inactive: false
+    categories: [general]
+    weight: 0.1
