@@ -121,13 +121,12 @@ h3 {
   z-index: 5;
   display: flex;
   align-items: center;
-  gap: 12px 24px;
-  /* содержимое шапки — по той же сетке, что и основная колонка */
-  padding: 12px max(24px, calc((100% - 1120px) / 2 + 24px));
+  gap: 20px;
+  /* одна на всех вкладках и прижата к краю окна: при переходе меню не сдвигается */
+  padding: 8px 20px;
   background: color-mix(in srgb, var(--ground) 82%, transparent);
   backdrop-filter: blur(14px) saturate(1.4);
   border-bottom: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
-  flex-wrap: wrap;
 }
 
 .brand {
@@ -159,9 +158,14 @@ h3 {
   border-radius: 999px;
   background: var(--sheet);
   border: 1px solid var(--line);
+  /* не помещаются в строку — прокручиваются внутри своей полосы */
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
 }
 
 .tabs [role="tab"] {
+  flex: none;
   background: transparent;
   color: var(--graphite);
   border: none;
@@ -171,6 +175,7 @@ h3 {
 }
 
 .tabs [role="tab"]:hover {
+  background: transparent;
   color: var(--ink);
 }
 
@@ -180,6 +185,7 @@ h3 {
 }
 
 .header-key {
+  flex: none;
   margin-left: auto;
 }
 
@@ -1506,22 +1512,6 @@ a.record-question:hover {
   min-height: 0;
 }
 
-.app-chat .app-header {
-  flex-wrap: nowrap;
-  gap: 20px;
-  padding: 8px 20px;
-}
-
-.app-chat .tabs {
-  min-width: 0;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-
-.app-chat .tabs [role="tab"] {
-  flex: none;
-}
-
 .app-chat .app-main {
   display: flex;
   flex-direction: column;
@@ -1811,13 +1801,19 @@ a.record-question:hover {
 }
 
 @media (width < 1160px) {
-  .app-chat .brand-name {
-    display: none;
+  /* меню важнее подписи: остаётся знак, название читают программы чтения с экрана */
+  .brand-name {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 }
 
 @media (width < 800px) {
-  .app-chat .app-header {
+  .app-header {
     gap: 10px;
     padding: 6px 12px;
   }
@@ -2582,11 +2578,6 @@ a.record-question:hover {
 /* узкие экраны */
 
 @media (width < 640px) {
-  .app-header {
-    padding: 10px 16px;
-    gap: 10px 16px;
-  }
-
   .app-main {
     padding: 20px 16px 40px;
   }
@@ -2621,15 +2612,7 @@ a.record-question:hover {
     width: 100%;
   }
 
-  /* вкладки не помещаются в строку — прокручиваются внутри своей полосы */
-  .tabs {
-    max-width: 100%;
-    overflow-x: auto;
-    scrollbar-width: none;
-  }
-
   .tabs [role="tab"] {
-    flex: none;
     padding: 5px 12px;
   }
 
@@ -2640,18 +2623,6 @@ a.record-question:hover {
 
   .segment:has(.line-edit) {
     grid-template-columns: 64px minmax(0, 1fr) auto;
-  }
-}
-
-@media (width < 420px) {
-  /* на телефоне шапка — одна строка: знак без подписи */
-  .brand-name {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
   }
 }
 
