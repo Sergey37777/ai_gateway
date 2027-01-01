@@ -5,13 +5,13 @@
 """
 
 import uuid
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager
 from dataclasses import asdict, dataclass
 from datetime import date, datetime
 from typing import Literal, NamedTuple, Protocol, TypedDict
 
-from sqlalchemy import delete, func, or_, select, update
+from sqlalchemy import case, delete, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -129,7 +129,8 @@ class ActionStore(Protocol):
     async def delete(self, aid: uuid.UUID) -> bool: ...
 
     async def save_scan(self, tid: uuid.UUID, found: Sequence[FoundAction]) -> int | None:
-        """Заменяет непринятые предложения записи; `None` — нет такой записи."""
+        """Добавляет предложения, кроме уже известных записи слово в слово; сколько добавлено,
+        `None` — нет такой записи."""
         ...
 
 
@@ -161,6 +162,19 @@ async def leave_to_project(session: AsyncSession, tid: uuid.UUID) -> None:
         update(ActionItemRow)
         .where(ActionItemRow.transcription_id == tid, ActionItemRow.status.in_(CONFIRMED))
         .values(project_id=owner, transcription_id=None, start_at=None, source=title)
+    )
+
+
+async def rename_owners(session: AsyncSession, tid: uuid.UUID, names: Mapping[str, str]) -> None:
+    """Спикеров записи переименовали: ответственные в её пунктах — тоже. Все имена меняются разом:
+    спикеров могли поменять местами."""
+    if not names:
+        return
+    owner = ActionItemRow.owner
+    await session.execute(
+        update(ActionItemRow)
+        .where(ActionItemRow.transcription_id == tid, owner.in_(names))
+        .values(owner=case(dict(names), value=owner, else_=owner))
     )
 
 
@@ -252,15 +266,12 @@ class SqlActionStore:
 
     async def save_scan(self, tid: uuid.UUID, found: Sequence[FoundAction]) -> int | None:
         async with self._session() as session:
-            # полная блокировка: два поиска по одной записи не сложат свои предложения
+            # полная блокировка: два поиска по одной записи не добавят одно и то же дважды
             own = select(TranscriptionRow.id).where(TranscriptionRow.id == tid)
             if await session.scalar(own.with_for_update()) is None:
                 return None
-            await session.execute(
-                delete(ActionItemRow).where(
-                    ActionItemRow.transcription_id == tid, ActionItemRow.status == "proposed"
-                )
-            )
+            said = select(ActionItemRow.original).where(ActionItemRow.transcription_id == tid)
+            known = set(await session.scalars(said))
             rows = [
                 {
                     "id": uuid.uuid4(),
@@ -273,7 +284,7 @@ class SqlActionStore:
                     "start_at": action.start,
                     "original": action.text,
                 }
-                for action in found
+                for action in {a.text: a for a in found if a.text not in known}.values()
             ]
             if rows:
                 await session.execute(insert(ActionItemRow).values(rows))

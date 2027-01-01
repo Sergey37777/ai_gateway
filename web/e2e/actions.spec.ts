@@ -54,7 +54,8 @@ test("задачи из встречи: поиск, подтверждение, 
   await board.getByRole("button", { name: "Найти в новых записях (1)" }).click();
   const proposed = board.getByRole("list", { name: "Предложено" });
   await expect(proposed.getByRole("listitem")).toHaveCount(2);
-  expect(prompts).toHaveLength(1);
+  // запись модель читает дважды: с первого раза находит не всё
+  expect(prompts).toHaveLength(2);
   expect(prompts[0]).toMatch(/\[00:00\] Hello/i);
   await board.getByRole("button", { name: "Принять все (2)" }).click();
   const open = board.getByRole("list", { name: "Открытые задачи" });

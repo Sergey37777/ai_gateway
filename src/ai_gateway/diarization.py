@@ -105,6 +105,17 @@ def speaker_name(label: str, names: Mapping[str, str]) -> str:
     return f"Спикер {number}" if known else label
 
 
+def renamed(old: Speakers, new: Speakers) -> dict[str, str]:
+    """Прежнее имя для показа → новое. Имя, которым подписан ещё один спикер, не меняется: чьё
+    оно — неизвестно."""
+    before = {label: speaker_name(label, old.names) for label in old.labels}
+    shown = list(before.values())
+    after = {name: speaker_name(label, new.names) for label, name in before.items()}
+    return {
+        name: other for name, other in after.items() if name != other and shown.count(name) == 1
+    }
+
+
 def apply_names(speakers: Speakers, changes: Mapping[str, str]) -> Speakers:
     """Новые имена (пустое — сброс к «Спикер N»); неизвестная метка — `KeyError`."""
     known = set(speakers.labels)

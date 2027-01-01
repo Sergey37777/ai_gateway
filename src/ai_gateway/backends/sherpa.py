@@ -39,7 +39,7 @@ def _download(url: str, dest: Path) -> None:
     dest.parent.mkdir(parents=True, exist_ok=True)
     part = dest.with_name(dest.name + ".part")
     logger.info("Скачивание модели разметки: {}", url)
-    request = urllib.request.Request(url, headers={"User-Agent": "ai-gateway"})
+    request = urllib.request.Request(url, headers={"User-Agent": "model-downloader"})
     with urllib.request.urlopen(request, timeout=TIMEOUT) as response, part.open("wb") as out:
         expected = int(response.headers.get("Content-Length", 0))
         shutil.copyfileobj(response, out, length=1 << 20)

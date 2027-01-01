@@ -3,6 +3,7 @@
 import uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from typing import Any
 
 import httpx2
@@ -110,6 +111,24 @@ def test_conversation_is_read_to_the_end_with_a_huge_message():
         number, offset = int(first), int(rest or 0)
     assert text.count("я") == 40_000
     assert "1. Пользователь" in text and "2. Модель gemma" in text and "спасибо" in text
+
+
+def test_conversation_page_names_web_sources():
+    sources = [
+        {"url": "https://a.ru/1", "title": "Первая\nстраница", "text": "тайное описание"},
+        {"url": "https://b.ru/2", "title": "Вторая"},
+    ]
+    web: dict[str, object] = {"queries": ["q"], "sources": sources}
+    found = replace(answer("Вышла 18-я версия [2]."), web=web)
+    page = conversation_page([UserMessage("вопрос", ()), found], 2, 0)
+    assert page.text == (
+        "### 2. Модель gemma\nВышла 18-я версия [2].\n\n"
+        "Источники:\n[1] Первая страница — https://a.ru/1\n[2] Вторая — https://b.ru/2"
+    )
+    # длинный ответ: источники доходят с последней частью
+    long = conversation_page([replace(found, text="я" * 20_000)], 1, 15_000)
+    assert long.next is None and long.text.endswith("https://b.ru/2")
+    assert "Источники" not in conversation_page([replace(found, web={"sources": "?"})], 1, 0).text
 
 
 @pytest.mark.parametrize(

@@ -161,6 +161,13 @@ async def test_secret_is_named_but_not_repeated(make_client, capsys):
     assert KEY not in text
 
 
+async def test_secret_in_title_is_named(make_client):
+    client = await make_client()
+    text = await call(client, "save_solution", **(SOLUTION | {"title": f"Ключ {KEY}"}))
+    assert "похожее на секрет" in text and "«Название»" in text
+    assert KEY not in text
+
+
 async def test_repeat_returns_the_same_proposal(make_client):
     client = await make_client()
     first = await call(client, "save_solution", **SOLUTION)

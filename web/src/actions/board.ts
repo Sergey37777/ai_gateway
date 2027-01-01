@@ -1,6 +1,7 @@
 /** Список задач и решений: порядок, фильтр, повторы и сроки. */
 
 import type { ActionItem, FoundAction } from "../api/actions";
+import { nearby, unlike, type Alike, type Pair } from "./meaning";
 import { similar } from "./similar";
 
 export interface Sections {
@@ -48,33 +49,86 @@ export function ownersOf(items: readonly ActionItem[]): string[] {
   return owners.toSorted((a, b) => a.localeCompare(b, "ru"));
 }
 
-function same(item: ActionItem, text: string): boolean {
+interface Said {
+  text: string;
+  start: number | null;
+}
+
+function sameWords(item: ActionItem, text: string): boolean {
   return similar(item.text, text) || (item.original !== "" && similar(item.original, text));
 }
 
+/** Как это назвала модель, пока текст не поправили. */
+function said({ original, text, start }: ActionItem): Said {
+  return { text: original === "" ? text : original, start };
+}
+
+function sameMeaning(a: Said, b: Said, alike: Alike): boolean {
+  return nearby(a.start, b.start) && alike(a.text, b.text);
+}
+
+/** С чем сравнивать предложение: с разобранным и с предложенным раньше в других записях. */
+function rivals(items: readonly ActionItem[], index: number): ActionItem[] {
+  const item = items[index];
+  if (item?.status !== "proposed") return [];
+  return items.filter(
+    (known, at) =>
+      known.transcription !== item.transcription && (known.status !== "proposed" || at < index),
+  );
+}
+
 /** Предложения, похожие на пункт другой записи: ту же встречу могли распознать дважды. */
-export function repeats(items: readonly ActionItem[]): Map<string, ActionItem> {
+export function repeats(
+  items: readonly ActionItem[],
+  alike: Alike = unlike,
+): Map<string, ActionItem> {
   const found = new Map<string, ActionItem>();
   items.forEach((item, index) => {
-    if (item.status !== "proposed") return;
-    const other = items.find(
-      (known, at) =>
-        known.transcription !== item.transcription &&
-        (known.status !== "proposed" || at < index) &&
-        same(known, item.text),
-    );
+    const others = rivals(items, index);
+    const other =
+      others.find((known) => sameWords(known, item.text)) ??
+      others.find((known) => sameMeaning(said(known), said(item), alike));
     if (other !== undefined) found.set(item.id, other);
   });
   return found;
 }
 
-/** Без того, что в этой записи уже приняли, выполнили или отклонили. */
+/** Пары для `repeats`, о которых слова ничего не сказали: их сравнивают по смыслу. */
+export function unclearItems(items: readonly ActionItem[]): Pair[] {
+  return items.flatMap((item, index) => {
+    const others = rivals(items, index);
+    if (others.some((known) => sameWords(known, item.text))) return [];
+    return others
+      .filter((known) => nearby(known.start, item.start))
+      .map((known): Pair => [said(known).text, said(item).text]);
+  });
+}
+
+/** Без того, что в списке этой записи уже есть, в любом состоянии. */
 export function withoutKnown(
   found: readonly FoundAction[],
   items: readonly ActionItem[],
+  alike: Alike = unlike,
 ): FoundAction[] {
-  const known = items.filter((item) => item.status !== "proposed");
-  return found.filter(({ text }) => !known.some((item) => same(item, text)));
+  const fresh: FoundAction[] = [];
+  for (const action of found) {
+    const known =
+      items.some(
+        (item) => sameWords(item, action.text) || sameMeaning(said(item), action, alike),
+      ) || fresh.some((earlier) => sameMeaning(earlier, action, alike));
+    if (!known) fresh.push(action);
+  }
+  return fresh;
+}
+
+/** Пары для `withoutKnown`, о которых слова ничего не сказали. */
+export function unclearFound(found: readonly FoundAction[], items: readonly ActionItem[]): Pair[] {
+  const fresh = withoutKnown(found, items);
+  return fresh.flatMap((action, index) =>
+    [...items.map(said), ...fresh.slice(0, index)]
+      .filter((known) => nearby(known.start, action.start))
+      .map((known): Pair => [known.text, action.text]),
+  );
 }
 
 function two(n: number): string {

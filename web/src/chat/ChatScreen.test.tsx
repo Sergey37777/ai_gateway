@@ -866,6 +866,25 @@ test("внешняя картинка в ответе не загружаетс�
   expect(document.querySelector(".markdown img")).toBeNull();
 });
 
+test("ответ по интернету копируется вместе с адресами", async () => {
+  const web = { queries: ["q"], sources: [{ ...PAGE, text: "Начало" }] };
+  const conversation = stored("c-1");
+  const [question, reply] = conversation.messages;
+  if (question === undefined || reply?.role !== "assistant") throw new Error("нет сообщений");
+  const messages = [question, { ...reply, text: "Ответ [1]", web }];
+  const { user } = setup({
+    config: WEB_CONFIG,
+    conversationId: "c-1",
+    conversations: [{ ...conversation, messages }],
+  });
+  vi.stubGlobal("isSecureContext", true);
+  await user.click(await screen.findByRole("button", { name: "Копировать" }));
+  await screen.findByRole("button", { name: "Скопировано" });
+  expect(await navigator.clipboard.readText()).toBe(
+    `Ответ [1]\n\nИсточники:\n[1] ${PAGE.title} — ${PAGE.url}`,
+  );
+});
+
 test("в ответе по интернету нажимаются только ссылки на источники", async () => {
   const web = { queries: ["q"], sources: [{ ...PAGE, text: "Начало" }] };
   const conversation = stored("c-1");

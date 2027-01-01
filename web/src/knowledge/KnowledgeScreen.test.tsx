@@ -59,6 +59,7 @@ function setup(hash: { page?: string; proposal?: string } = {}, options: Options
     acceptProposal: vi.fn<typeof knowledgeApi.acceptProposal>(() =>
       Promise.resolve(page({ id: "k9" })),
     ),
+    checkSecrets: vi.fn<typeof knowledgeApi.checkSecrets>(() => Promise.resolve([])),
     rejectProposal: vi.fn<typeof knowledgeApi.rejectProposal>(() => Promise.resolve()),
     savePage: vi.fn<typeof knowledgeApi.savePage>((_id, revision, text) =>
       Promise.resolve(page({ ...text, revision: revision + 1 })),
@@ -236,6 +237,39 @@ test("исправить и принять: уходит исправленно�
     { title: "Docker из SSH", sections: { ...CHANGED, solution: "Новые шаги" } },
     null,
   );
+});
+
+test("предупреждение о пароле следует за правкой", async () => {
+  const suspect = addition({ warnings: ["title", "cause"] });
+  const { api, user } = setup({ proposal: "n2" }, { proposals: [suspect] });
+  expect(await screen.findByRole("alert")).toHaveTextContent("«Название», «Причина»");
+  await user.click(await button("Исправить"));
+  const cause = screen.getByRole("textbox", { name: /^Причина/ });
+  await user.clear(cause);
+  await user.type(cause, "хранилище");
+  await waitFor(() => {
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+  // проверяется только то, что меняет дополнение: прежний текст страницы уже принят
+  expect(api.checkSecrets).toHaveBeenLastCalledWith({
+    title: "",
+    sections: { cause: "хранилище" },
+  });
+
+  api.checkSecrets.mockResolvedValue(["solution"]);
+  await user.type(screen.getByRole("textbox", { name: /^Решение/ }), " password=Qwerty123");
+  expect(await screen.findByRole("alert")).toHaveTextContent("«Решение»");
+  // проверить не удалось — прежнее предупреждение остаётся
+  api.checkSecrets.mockRejectedValue(new ApiError("Шлюз недоступен", null));
+  const calls = api.checkSecrets.mock.calls.length;
+  await user.type(screen.getByRole("textbox", { name: /^Решение/ }), "4");
+  await waitFor(() => {
+    expect(api.checkSecrets.mock.calls.length).toBeGreaterThan(calls);
+  });
+  expect(screen.getByRole("alert")).toHaveTextContent("«Решение»");
+  // правку отменили — снова то, что в предложении
+  await user.click(await button("Отменить правку"));
+  expect(screen.getByRole("alert")).toHaveTextContent("«Название», «Причина»");
 });
 
 test("конфликт: предложение перечитано, исправленный текст остался", async () => {

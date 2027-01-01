@@ -1,11 +1,21 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import * as actionsApi from "../api/actions";
 import { streamChat } from "../api/chat";
-import { isAbortError, userMessage } from "../api/errors";
+import { embed } from "../api/embeddings";
+import { ApiError, isAbortError, userMessage } from "../api/errors";
 import { getResult } from "../api/transcriptions";
+import { ModelList } from "../chat/effort";
 import { transcriptLines } from "../record/context";
 import { speakerLabels, speakerName } from "../transcribe/speakers";
-import { withoutKnown } from "./board";
+import { unclearFound, withoutKnown } from "./board";
 import {
   ActionsContext,
   type ActionsDeps,
@@ -15,6 +25,7 @@ import {
   type ScanRun,
 } from "./context";
 import { extractActions, ExtractError } from "./extract";
+import { createCompare } from "./meaning";
 
 interface Props {
   children: ReactNode;
@@ -22,13 +33,31 @@ interface Props {
   deps?: Partial<ActionsDeps>;
 }
 
+/** Беда одной записи: остальные она не касается. `null` — на них повторилось бы то же самое. */
+function ownProblem(error: unknown): string | null {
+  if (error instanceof ExtractError) return error.message;
+  const gone = error instanceof ApiError && error.code === "transcription_not_found";
+  return gone ? "запись удалена" : null;
+}
+
 /** Ищет задачи в записях по одной; найденное по каждой сохраняется сразу. */
 export function ActionsProvider({ children, deps }: Props) {
-  const [api] = useState<ActionsDeps>(() => ({ ...actionsApi, streamChat, getResult, ...deps }));
+  const [api] = useState<ActionsDeps>(() => ({
+    ...actionsApi,
+    streamChat,
+    embed,
+    getResult,
+    ...deps,
+  }));
   const [run, setRun] = useState<ScanRun | null>(null);
   const [outcome, setOutcome] = useState<ScanOutcome | null>(null);
   const [version, setVersion] = useState(0);
   const active = useRef<AbortController | null>(null);
+  const vectors = useContext(ModelList).find((model) => model.kind === "embedding")?.id;
+  const compare = useMemo(
+    () => createCompare(vectors === undefined ? null : (texts) => api.embed(vectors, texts)),
+    [api, vectors],
+  );
 
   useEffect(
     () => () => {
@@ -36,6 +65,19 @@ export function ActionsProvider({ children, deps }: Props) {
     },
     [],
   );
+
+  const busy = run !== null;
+  useEffect(() => {
+    if (!busy) return undefined;
+    // ищет браузер: с закрытой страницей поиск прервётся
+    const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => {
+      window.removeEventListener("beforeunload", onBeforeUnload);
+    };
+  }, [busy]);
 
   const scan = useCallback(
     async (
@@ -61,11 +103,12 @@ export function ActionsProvider({ children, deps }: Props) {
       });
       const { items } = await api.getBoard({ kind: "transcription", id: record.id });
       signal.throwIfAborted();
-      const fresh = withoutKnown(found, items);
+      const fresh = withoutKnown(found, items, await compare(unclearFound(found, items)));
+      signal.throwIfAborted();
       await api.saveScan(record.id, fresh);
       return fresh.length;
     },
-    [api],
+    [api, compare],
   );
 
   const start = useCallback(
@@ -92,11 +135,9 @@ export function ActionsProvider({ children, deps }: Props) {
             setVersion((value) => value + 1);
           } catch (error) {
             if (signal.aborted || isAbortError(error)) return;
-            problems.push(
-              `«${title}»: ${error instanceof ExtractError ? error.message : userMessage(error)}`,
-            );
-            // негодный ответ — беда одной записи, всё прочее повторилось бы и на остальных
-            if (!(error instanceof ExtractError)) break;
+            const own = ownProblem(error);
+            problems.push(`«${title}»: ${own ?? userMessage(error)}`);
+            if (own === null) break;
           }
         }
         setOutcome({ ids, found, problems });
@@ -114,8 +155,8 @@ export function ActionsProvider({ children, deps }: Props) {
   }, []);
 
   const value = useMemo<ActionsValue>(
-    () => ({ api, run, outcome, version, start, stop }),
-    [api, run, outcome, version, start, stop],
+    () => ({ api, run, outcome, version, compare, start, stop }),
+    [api, run, outcome, version, compare, start, stop],
   );
   return <ActionsContext.Provider value={value}>{children}</ActionsContext.Provider>;
 }

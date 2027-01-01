@@ -15,7 +15,7 @@ from sqlalchemy import case, cast, delete, func, literal, or_, select, text, tup
 from sqlalchemy.dialects.postgresql import REGCONFIG
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from ai_gateway.actions import leave_to_project
+from ai_gateway.actions import leave_to_project, rename_owners
 from ai_gateway.backends.base import DiarizationOptions, Segment, TranscriptionResult, Word
 from ai_gateway.db.models import TranscriptionResultRow, TranscriptionRow
 from ai_gateway.db.session import SNIPPET_OPTIONS, decode_position, encode_position, session_scope
@@ -24,6 +24,7 @@ from ai_gateway.diarization import (
     Diarization,
     Speakers,
     is_diarization_status,
+    renamed,
     speakers_from_json,
     speakers_json,
 )
@@ -331,6 +332,13 @@ def _record(row: TranscriptionRow) -> TranscriptionRecord:
 _HAS_SPEAKERS = func.jsonb_typeof(TranscriptionResultRow.speakers) == "object"
 
 
+async def _lock(session: AsyncSession, tid: uuid.UUID) -> None:
+    """Занимает запись до конца транзакции. Первым делом — у всех, кто меняет ещё и её задачи:
+    иначе двое могут ждать друг друга."""
+    own = select(TranscriptionRow.id).where(TranscriptionRow.id == tid)
+    await session.execute(own.with_for_update())
+
+
 class SqlTranscriptionStore:
     """`TranscriptionStore` на PostgreSQL; ошибки соединения → 503 `database_unavailable`."""
 
@@ -560,6 +568,7 @@ class SqlTranscriptionStore:
 
     async def delete(self, tid: uuid.UUID) -> TranscriptionRecord | None:
         async with self._session() as session:
+            await _lock(session, tid)
             await leave_to_project(session, tid)
             row = (
                 await session.execute(
@@ -727,18 +736,24 @@ class SqlTranscriptionStore:
             return None if data is None else speakers_from_json(data)
 
     async def save_speakers(self, tid: uuid.UUID, speakers: Speakers) -> bool:
-        """Перезапись разметки (имена спикеров); записи без разметки — `False`."""
+        """Перезапись разметки (имена спикеров) вместе с ответственными в задачах записи; записи
+        без разметки — `False`."""
         async with self._session() as session:
-            updated = await session.execute(
-                update(TranscriptionResultRow)
-                .where(
-                    TranscriptionResultRow.transcription_id == tid,
-                    _HAS_SPEAKERS,
-                )
-                .values(speakers=speakers_json(speakers))
-                .returning(TranscriptionResultRow.transcription_id)
+            await _lock(session, tid)
+            before = await session.scalar(
+                select(TranscriptionResultRow.speakers)
+                .where(TranscriptionResultRow.transcription_id == tid, _HAS_SPEAKERS)
+                .with_for_update()
             )
-            return updated.scalar_one_or_none() is not None
+            if before is None:
+                return False
+            await session.execute(
+                update(TranscriptionResultRow)
+                .where(TranscriptionResultRow.transcription_id == tid)
+                .values(speakers=speakers_json(speakers))
+            )
+            await rename_owners(session, tid, renamed(speakers_from_json(before), speakers))
+            return True
 
     async def clear_speakers(self, tid: uuid.UUID) -> bool:
         """Убирает разметку; во время разметки — `False`."""

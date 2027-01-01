@@ -86,10 +86,44 @@ test("запрос: без рассуждений, с терминами про�
   expect(body?.messages.at(-1)?.content).toBe("[00:01] Анна: Пришлю макеты");
 });
 
+test("модель перечитывает часть и добавляет пропущенное", async () => {
+  const stream = model([
+    JSON.stringify([item()]),
+    JSON.stringify([item({ text: "Прислать макеты." }), item({ text: "Позвонить Петру" })]),
+  ]);
+  const found = await extractActions({ ...JOB, stream });
+  expect(found.map((i) => i.text)).toEqual(["Прислать макеты", "Позвонить Петру"]);
+  // второй вопрос — продолжение первого: модель видит запись и свой список
+  const messages = stream.mock.calls[1]?.[0].messages;
+  expect(messages?.map(({ role }) => role)).toEqual(["system", "user", "assistant", "user"]);
+  expect(messages?.[2]?.content).toBe(JSON.stringify([item()]));
+});
+
+test("негодный второй ответ не отнимает найденного в первом", async () => {
+  const stream = model([JSON.stringify([item()]), "Больше ничего нет"]);
+  await expect(extractActions({ ...JOB, stream })).resolves.toHaveLength(1);
+});
+
+test("облачная модель читает один раз: второй проход стоил бы денег", async () => {
+  const stream = model([JSON.stringify([item()])]);
+  await extractActions({ ...JOB, stream, model: { ...JOB.model, cloud: true } });
+  expect(stream).toHaveBeenCalledTimes(1);
+});
+
+test("перечитывание не помещается в окно — остаётся первый ответ", async () => {
+  // Ollama молча отбросила бы начало записи
+  const long = JSON.stringify([item({ owner: "я".repeat(9000) })]);
+  const stream = model([long]);
+  const small = { ...JOB.model, context_length: 8192 };
+  await expect(extractActions({ ...JOB, stream, model: small })).resolves.toHaveLength(1);
+  expect(stream).toHaveBeenCalledTimes(1);
+});
+
 test("длинная запись читается по частям, повторы на стыке убираются", async () => {
   const line = `[00:01] Анна: ${"слово ".repeat(150)}`;
   const stream = model([
     JSON.stringify([item()]),
+    "[]",
     JSON.stringify([item({ text: "Прислать макеты." }), item({ text: "Позвонить Петру" })]),
   ]);
   const parts: string[] = [];

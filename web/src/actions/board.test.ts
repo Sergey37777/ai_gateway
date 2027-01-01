@@ -1,11 +1,25 @@
 import { expect, test } from "vitest";
 import type { FoundAction } from "../api/actions";
-import { formatDay, isOverdue, ownersOf, repeats, sections, withoutKnown } from "./board";
+import {
+  formatDay,
+  isOverdue,
+  ownersOf,
+  repeats,
+  sections,
+  unclearFound,
+  unclearItems,
+  withoutKnown,
+} from "./board";
 import { action } from "./fixtures";
 
-function found(text: string): FoundAction {
-  return { kind: "task", text, owner: "", due: "", start: null };
+function found(text: string, start: number | null = null): FoundAction {
+  return { kind: "task", text, owner: "", due: "", start };
 }
+
+const BRIGHT = "Сделать бегунок более ярким";
+const COLOR = "Выделить бегунок другим цветом";
+const alike = (a: string, b: string) =>
+  [a, b].toSorted().join() === [BRIGHT, COLOR].toSorted().join();
 
 test("пункты раскладываются по состоянию, срочное — первым", () => {
   const items = [
@@ -68,10 +82,43 @@ test("просмотренное раньше второй раз не пред�
     // текст поправили — узнаётся и по тому, что сказала модель
     action({ text: "Отправить дизайн заказчику", original: "Прислать макеты" }),
     action({ status: "rejected", text: "Позвонить Петру", original: "Позвонить Петру" }),
+    // непринятое остаётся в списке — второй раз не нужно
     action({ status: "proposed", text: "Написать отчёт", original: "Написать отчёт" }),
   ];
-  const all = ["Прислать макеты", "Позвонить Петру", "Написать отчёт", "Купить билеты"].map(found);
-  expect(withoutKnown(all, items).map((i) => i.text)).toEqual(["Написать отчёт", "Купить билеты"]);
+  const all = ["Прислать макеты", "Позвонить Петру", "Написать отчёт", "Купить билеты"];
+  expect(
+    withoutKnown(
+      all.map((text) => found(text)),
+      items,
+    ).map((i) => i.text),
+  ).toEqual(["Купить билеты"]);
+});
+
+test("сказанное другими словами узнаётся, если оно из того же места записи", () => {
+  const items = [action({ text: BRIGHT, original: BRIGHT, start: 593 })];
+  const near = [found(COLOR, 596), found("Позвонить Петру", 596)];
+  expect(unclearFound(near, items)).toEqual([
+    [BRIGHT, COLOR],
+    [BRIGHT, "Позвонить Петру"],
+    [COLOR, "Позвонить Петру"],
+  ]);
+  expect(withoutKnown(near, items, alike).map((i) => i.text)).toEqual(["Позвонить Петру"]);
+  // в другом месте — другое дело, и спрашивать о нём незачем
+  const far = [found(COLOR, 700), found(COLOR)];
+  expect(unclearFound(far.slice(0, 1), items)).toEqual([]);
+  expect(withoutKnown(far.slice(0, 1), items, alike)).toHaveLength(1);
+  expect(withoutKnown(far.slice(1), items, alike)).toHaveLength(1);
+});
+
+test("ту же встречу распознали дважды — повтор узнаётся и другими словами", () => {
+  const items = [
+    action({ id: "1", status: "open", transcription: "r1", text: BRIGHT, start: 593 }),
+    action({ id: "2", status: "proposed", transcription: "r2", text: COLOR, start: 596 }),
+    action({ id: "3", status: "proposed", transcription: "r2", text: COLOR, start: 20 }),
+  ];
+  expect(unclearItems(items)).toEqual([[BRIGHT, COLOR]]);
+  expect(repeats(items).size).toBe(0);
+  expect([...repeats(items, alike)].map(([id, other]) => [id, other.id])).toEqual([["2", "1"]]);
 });
 
 test("срок: просрочен со следующего дня и только у открытой задачи", () => {

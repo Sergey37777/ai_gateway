@@ -1,6 +1,12 @@
 /** Поля страницы базы знаний: названия, пределы, проверка черновика (как `knowledge.py`). */
 
-import { SECTION_IDS, type PageText, type Section, type Sections } from "../api/knowledge";
+import {
+  SECTION_IDS,
+  type PageText,
+  type Place,
+  type Section,
+  type Sections,
+} from "../api/knowledge";
 
 interface Field {
   id: Section;
@@ -57,8 +63,8 @@ export interface Draft {
   revision?: number;
 }
 
-export function labelOf(id: Section): string {
-  return FIELDS[id].label;
+export function labelOf(id: Place): string {
+  return id === "title" ? "Название" : FIELDS[id].label;
 }
 
 export function draftOf({ title, sections }: PageText): Draft {

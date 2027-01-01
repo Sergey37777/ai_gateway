@@ -1,13 +1,18 @@
 """Задачи и решения из встреч (этап 17)."""
 
+import asyncio
 import uuid
+from dataclasses import replace
 from datetime import date
 from typing import Any
 
 import pytest
+from sqlalchemy import text
 
 from ai_gateway.actions import FoundAction, NewAction, Scope, SqlActionStore
+from ai_gateway.backends.base import DiarizationOptions
 from ai_gateway.db.engine import make_sessions
+from ai_gateway.diarization import LabeledTurn, Speakers
 from ai_gateway.projects import ProjectFields, SqlProjectStore
 from ai_gateway.store import SqlTranscriptionStore
 from tests.conftest import GatewayClient
@@ -73,7 +78,7 @@ async def test_found_actions_wait_for_confirmation(stores):
     assert (task.transcription, decision.status, decision.start) == (tid, "proposed", None)
 
 
-async def test_new_scan_replaces_only_unconfirmed(stores):
+async def test_new_scan_only_adds(stores):
     actions, records, _ = stores
     tid = await meeting(records)
     await actions.save_scan(tid, [MOCKUPS, LAUNCH, FoundAction("task", "Лишнее", "", "", 1.0)])
@@ -81,11 +86,14 @@ async def test_new_scan_replaces_only_unconfirmed(stores):
     assert await actions.set_status([task.id], "open") == 1
     assert await actions.set_status([decision.id, uuid.uuid4()], "rejected") == 1
 
-    assert await actions.save_scan(tid, [FoundAction("task", "Новое", "", "", 2.0)]) == 1
+    # непринятое остаётся, то же самое второй раз не появляется
+    again = [MOCKUPS, LAUNCH, *[FoundAction("task", "Новое", "", "", 2.0)] * 2]
+    assert await actions.save_scan(tid, again) == 1
     items = (await actions.board(of("record", tid))).items
     assert [(i.text, i.status) for i in items] == [
         ("Прислать макеты", "open"),
         ("Запускаем без мобильной версии", "rejected"),
+        ("Лишнее", "proposed"),
         ("Новое", "proposed"),
     ]
     # ничего не нашлось — запись всё равно просмотрена
@@ -111,6 +119,80 @@ async def test_update_keeps_what_model_said(stores):
     assert decision is not None
     assert decision.status == "open"
     assert await actions.update(uuid.uuid4(), {"text": "Нет"}) is None
+
+
+async def talk(records: Any, names: dict[str, str]) -> tuple[uuid.UUID, Speakers]:
+    tid = await meeting(records)
+    await records.request_diarization(tid, DiarizationOptions())
+    await records.claim_diarization()
+    turns = [LabeledTurn(n, n + 1, f"S{n}") for n in (1, 2, 3)]
+    who = Speakers("m", turns, names)
+    await records.finish_diarization(tid, who)
+    return tid, who
+
+
+async def owners(actions: Any, tid: uuid.UUID) -> list[str]:
+    return [item.owner for item in (await actions.board(of("record", tid))).items]
+
+
+async def test_renamed_speaker_is_renamed_in_actions(stores):
+    actions, records, _ = stores
+    tid, who = await talk(records, {"S1": "Анна", "S2": "Пётр"})
+    other = await meeting(records)
+    said = ("Анна", "Пётр", "Спикер 3", "Заказчик")
+    for record in (tid, other):
+        await actions.save_scan(
+            record, [FoundAction("task", f"Дело {name}", name, "", 1.0) for name in said]
+        )
+    first, *_ = (await actions.board(of("record", tid))).items
+    await actions.set_status([first.id], "open")
+
+    # имена меняются местами: второе переименование не подхватывает первое
+    names = {"S1": "Пётр", "S2": "Анна", "S3": "Мария"}
+    assert await records.save_speakers(tid, replace(who, names=names))
+    assert await owners(actions, tid) == ["Пётр", "Анна", "Мария", "Заказчик"]
+    # имя сбросили — снова «Спикер N»
+    assert await records.save_speakers(tid, replace(who, names=names | {"S3": ""}))
+    assert await owners(actions, tid) == ["Пётр", "Анна", "Спикер 3", "Заказчик"]
+    assert await owners(actions, other) == list(said)
+
+
+@pytest.mark.postgres
+async def test_rename_and_delete_do_not_block_each_other(pg_engine):
+    """Оба меняют задачи записи: сначала каждый занимает саму запись."""
+    sessions = make_sessions(pg_engine)
+    records: Any = SqlTranscriptionStore(sessions)
+    actions: Any = SqlActionStore(sessions)
+    projects = SqlProjectStore(sessions)
+    tid, who = await talk(records, {"S1": "Анна"})
+    project = await projects.create(ProjectFields("Сайт"))
+    await projects.move([("transcription", tid)], project.id)
+    await actions.save_scan(tid, [MOCKUPS])
+    [item] = (await actions.board(of("record", tid))).items
+    await actions.set_status([item.id], "open")
+    lock = text("SELECT 1 FROM transcriptions WHERE id = :id FOR UPDATE")
+    waiting = text("SELECT count(*) FROM pg_locks WHERE NOT granted")
+    named = replace(who, names={"S1": "Мария"})
+    for change in (records.save_speakers(tid, named), records.delete(tid)):
+        async with pg_engine.connect() as watch, pg_engine.begin() as other:
+            await other.execute(lock, {"id": tid})
+            task = asyncio.create_task(change)
+            async with asyncio.timeout(5):
+                while not await watch.scalar(waiting):
+                    await asyncio.sleep(0.02)
+            await other.execute(text("UPDATE action_items SET due = 'завтра'"))
+        assert await task
+    [left] = (await actions.board(of("project", project.id))).items
+    assert (left.owner, left.due) == ("Мария", "завтра")
+
+
+async def test_shared_speaker_name_stays_in_actions(stores):
+    """Двух спикеров назвали одинаково: чьё дело — неизвестно, ответственный не меняется."""
+    actions, records, _ = stores
+    tid, who = await talk(records, {"S1": "Анна", "S2": "Анна"})
+    await actions.save_scan(tid, [MOCKUPS])
+    assert await records.save_speakers(tid, replace(who, names={"S1": "Анна", "S2": "Мария"}))
+    assert await owners(actions, tid) == ["Анна"]
 
 
 async def test_project_board_follows_records(stores):

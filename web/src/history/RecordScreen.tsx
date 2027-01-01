@@ -314,6 +314,7 @@ export function RecordScreen({
                   models={chatModels}
                   preferred={project?.model ?? null}
                   hint={project?.hint ?? ""}
+                  contents={JSON.stringify(loaded.result.speakers?.names ?? {})}
                   onSeek={loaded.media === null ? null : seekTo}
                 />
               </>

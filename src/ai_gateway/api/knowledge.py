@@ -6,7 +6,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Response
 from loguru import logger
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, StringConstraints
 
 from ai_gateway.api.deps import get_knowledge, get_search, get_search_store
 from ai_gateway.errors import GatewayError, knowledge_not_found
@@ -47,6 +47,17 @@ class TextBody(Body):
     def clean(self) -> tuple[str, Sections]:
         title = clean_title(self.title)
         return title, merge(title, {}, clean_changes(self.sections))
+
+
+# черновик бывает длиннее предела страницы, но не бесконечным
+Draft = Annotated[str, StringConstraints(max_length=100_000)]
+
+
+class CheckRequest(Body):
+    """Черновик как есть: пустой и слишком длинный — не ошибка."""
+
+    title: Draft
+    sections: dict[Section, Draft]
 
 
 class SaveRequest(TextBody):
@@ -197,6 +208,12 @@ async def set_project(
     return await _page(_found(moved), store, index)
 
 
+@router.post("/check")
+async def check(body: CheckRequest) -> dict[str, object]:
+    """Похожее на секреты в черновике; ничего не хранится."""
+    return {"warnings": find_secrets(body.title, body.sections)}
+
+
 async def _similar(search: SearchService, store: KnowledgeStore, query: str) -> list[Page]:
     try:
         return await find_pages(search, store, query[:1000], SIMILAR)
@@ -230,7 +247,7 @@ async def proposal(
         "reason": content.reason,
         "created_at": found.created_at.isoformat(),
         "similar": [{"id": str(p.id), "title": p.title} for p in similar],
-        "warnings": find_secrets(content.sections),
+        "warnings": find_secrets(content.title, content.sections),
     }
 
 

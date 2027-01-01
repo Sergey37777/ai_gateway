@@ -6,12 +6,16 @@ from ai_gateway.app import create_app
 from ai_gateway.config import Settings
 from ai_gateway.lifecycle import ModelStatus
 from tests.fakes import (
+    InMemoryActionStore,
     InMemoryCloudModelStore,
     InMemoryConversationStore,
     InMemoryDocumentStore,
     InMemoryGatewayStore,
+    InMemoryKnowledgeStore,
     InMemoryModelStore,
+    InMemoryProjectStore,
     InMemoryTranscriptionStore,
+    InMemoryWebAccessStore,
     empty_agent_store,
     empty_search_store,
 )
@@ -160,9 +164,10 @@ async def test_lifespan_builds_from_settings(tmp_path):
     settings = Settings(
         _env_file=None, device="cpu", models_file=models_file, data_dir=tmp_path / "data"
     )
+    records, projects = InMemoryTranscriptionStore(), InMemoryProjectStore(empty_search_store())
     app = create_app(
         settings,
-        store=InMemoryTranscriptionStore(),
+        store=records,
         conversations=InMemoryConversationStore(),
         documents=InMemoryDocumentStore(),
         models_store=InMemoryModelStore(),
@@ -170,6 +175,10 @@ async def test_lifespan_builds_from_settings(tmp_path):
         gateway_store=InMemoryGatewayStore(),
         search_store=empty_search_store(),
         agent_store=empty_agent_store(),
+        project_store=projects,
+        action_store=InMemoryActionStore(records, projects),
+        knowledge_store=InMemoryKnowledgeStore(projects),
+        web_access=InMemoryWebAccessStore(),
     )
     async with app.router.lifespan_context(app):
         assert (tmp_path / "data" / "uploads").is_dir()
@@ -192,10 +201,11 @@ async def test_lifespan_keeps_injected_chat_backend(tmp_path):
     settings = Settings(
         _env_file=None, device="cpu", models_file=models_file, data_dir=tmp_path / "data"
     )
+    records, projects = InMemoryTranscriptionStore(), InMemoryProjectStore(empty_search_store())
     app = create_app(
         settings,
         chat_backend=injected,
-        store=InMemoryTranscriptionStore(),
+        store=records,
         conversations=InMemoryConversationStore(),
         documents=InMemoryDocumentStore(),
         models_store=InMemoryModelStore(),
@@ -203,6 +213,10 @@ async def test_lifespan_keeps_injected_chat_backend(tmp_path):
         gateway_store=InMemoryGatewayStore(),
         search_store=empty_search_store(),
         agent_store=empty_agent_store(),
+        project_store=projects,
+        action_store=InMemoryActionStore(records, projects),
+        knowledge_store=InMemoryKnowledgeStore(projects),
+        web_access=InMemoryWebAccessStore(),
     )
     async with app.router.lifespan_context(app):
         assert app.state.chat_backend is injected

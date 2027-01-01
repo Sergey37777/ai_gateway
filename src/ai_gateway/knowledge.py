@@ -398,18 +398,24 @@ class SqlKnowledgeStore:
         project: uuid.UUID | None,
     ) -> Page | None:
         async with self._session() as session:
+            # сначала страница, потом предложение — в том же порядке их блокирует удаление страницы
+            waiting = KnowledgeProposalRow
+            target = await session.scalar(select(waiting.page_id).where(waiting.id == pid))
+            row = (
+                None
+                if target is None
+                else await session.get(KnowledgePageRow, target, with_for_update=True)
+            )
             # второе нажатие ждёт здесь и предложения уже не находит
             proposal = await session.get(KnowledgeProposalRow, pid, with_for_update=True)
             if proposal is None:
                 return None
-            row: KnowledgePageRow | None
             if proposal.page_id is None:
                 if revision is not None:
                     raise knowledge_conflict()
                 await self._check_project(session, project)
                 row = KnowledgePageRow(id=uuid.uuid4(), revision=0, project_id=project)
             else:
-                row = await session.get(KnowledgePageRow, proposal.page_id, with_for_update=True)
                 if row is None:
                     return None
                 if row.revision != revision:

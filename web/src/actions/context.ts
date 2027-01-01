@@ -3,11 +3,14 @@
 import { createContext, useContext } from "react";
 import type * as actionsApi from "../api/actions";
 import type { streamChat } from "../api/chat";
+import type { embed } from "../api/embeddings";
 import type { getResult } from "../api/transcriptions";
 import type { UiModel } from "../api/types";
+import type { Compare } from "./meaning";
 
 export type ActionsDeps = typeof actionsApi & {
   streamChat: typeof streamChat;
+  embed: typeof embed;
   getResult: typeof getResult;
 };
 
@@ -40,6 +43,8 @@ export interface ActionsValue {
   outcome: ScanOutcome | null;
   /** Растёт после каждой просмотренной записи: списки перечитываются. */
   version: number;
+  /** Узнаёт повторы, сказанные другими словами. */
+  compare: Compare;
   start: (job: ScanJob) => void;
   stop: () => void;
 }

@@ -2,6 +2,7 @@
 
 import re
 from collections.abc import Mapping
+from typing import Literal
 
 from ai_gateway.knowledge import Section
 
@@ -29,6 +30,13 @@ _PATTERNS = tuple(
 )
 
 
-def find_secrets(sections: Mapping[Section, str]) -> list[Section]:
-    """Разделы, где есть похожее на ключ, токен или пароль; само значение не возвращается."""
-    return [name for name, text in sections.items() if any(p.search(text) for p in _PATTERNS)]
+def _noticed(text: str) -> bool:
+    return any(pattern.search(text) for pattern in _PATTERNS)
+
+
+def find_secrets(
+    title: str | None, sections: Mapping[Section, str]
+) -> list[Literal["title"] | Section]:
+    """Где есть похожее на ключ, токен или пароль; само значение не возвращается."""
+    places: list[Literal["title"] | Section] = ["title"] if title and _noticed(title) else []
+    return places + [name for name, text in sections.items() if _noticed(text)]

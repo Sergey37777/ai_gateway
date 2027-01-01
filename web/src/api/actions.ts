@@ -151,7 +151,7 @@ export async function deleteAction(id: string): Promise<void> {
   await request(`${BASE}/${encodeURIComponent(id)}`, { method: "DELETE" });
 }
 
-/** Заменяет непринятые предложения записи; запись считается просмотренной. */
+/** Добавляет предложения к прежним; запись считается просмотренной. */
 export async function saveScan(record: string, items: readonly FoundAction[]): Promise<void> {
   await request(`${BASE}/scans/${encodeURIComponent(record)}`, jsonInit("PUT", { items }));
 }

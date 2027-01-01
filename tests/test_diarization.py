@@ -15,6 +15,7 @@ import pytest
 from starlette.datastructures import UploadFile
 
 from ai_gateway.app import create_app
+from ai_gateway.backends import sherpa
 from ai_gateway.backends.base import DiarizationOptions, SpeakerTurn
 from ai_gateway.config import Settings
 from ai_gateway.diarization import (
@@ -36,12 +37,17 @@ from tests.fakes import (
     FakeDiarizer,
     FakeOllama,
     FakeTranscriptionBackend,
+    InMemoryActionStore,
     InMemoryCloudModelStore,
     InMemoryConversationStore,
     InMemoryDocumentStore,
     InMemoryGatewayStore,
+    InMemoryKnowledgeStore,
     InMemoryModelStore,
+    InMemoryProjectStore,
     InMemoryTranscriptionStore,
+    InMemoryWebAccessStore,
+    diarization_spec,
     empty_agent_store,
     empty_search_store,
     fake_encode,
@@ -436,6 +442,7 @@ async def api(tmp_path: Path) -> AsyncIterator[tuple[httpx.AsyncClient, Env]]:
     from ai_gateway.backends.ollama import OllamaChatBackend
 
     chat = OllamaChatBackend("http://ollama", read_timeout=5, transport=FakeOllama().transport)
+    projects = InMemoryProjectStore(empty_search_store())
     app = create_app(
         settings,
         registry=registry,
@@ -449,6 +456,10 @@ async def api(tmp_path: Path) -> AsyncIterator[tuple[httpx.AsyncClient, Env]]:
         gateway_store=InMemoryGatewayStore(),
         search_store=empty_search_store(),
         agent_store=empty_agent_store(),
+        project_store=projects,
+        action_store=InMemoryActionStore(store, projects),
+        knowledge_store=InMemoryKnowledgeStore(projects),
+        web_access=InMemoryWebAccessStore(),
     )
     async with app.router.lifespan_context(app):
         service: TranscriptionService = app.state.service
@@ -571,3 +582,17 @@ async def test_ui_config_default_diarization(api, make_client):
     )
     assert response.status_code == 400
     assert response.json()["error"]["code"] == "diarization_unavailable"
+
+
+def test_model_download_does_not_name_the_project(tmp_path, monkeypatch):
+    seen: list[Any] = []
+
+    def urlopen(request: Any, timeout: float) -> Any:
+        seen.append(request)
+        raise OSError("дальше не нужно")
+
+    monkeypatch.setattr("urllib.request.urlopen", urlopen)
+    with pytest.raises(OSError, match="дальше"):
+        sherpa.ensure_models(diarization_spec(), tmp_path)
+    [request] = seen
+    assert "gateway" not in str(request.header_items()).lower()

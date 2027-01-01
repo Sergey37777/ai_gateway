@@ -58,6 +58,9 @@ export interface ProposalHead {
   created_at: string;
 }
 
+/** Поле страницы. */
+export type Place = "title" | Section;
+
 /** Предложение; `title`, `sections` и `text` — какой страница станет после принятия. */
 export interface KnowledgeProposal extends PageText {
   id: string;
@@ -69,8 +72,8 @@ export interface KnowledgeProposal extends PageText {
   reason: string;
   created_at: string;
   similar: { id: string; title: string }[];
-  /** Разделы, где есть похожее на секрет. */
-  warnings: Section[];
+  /** Где есть похожее на секрет. */
+  warnings: Place[];
 }
 
 export interface KnowledgeList {
@@ -151,10 +154,14 @@ function parsePage(raw: unknown): KnowledgePage {
   };
 }
 
+function parsePlaces(value: unknown): Place[] {
+  if (!Array.isArray(value)) throw invalid();
+  return (["title", ...SECTION_IDS] as const).filter((place) => value.includes(place));
+}
+
 function parseProposal(raw: unknown): KnowledgeProposal {
   const value = record(raw);
-  const { page, warnings } = value;
-  if (!Array.isArray(warnings)) throw invalid();
+  const { page } = value;
   return {
     ...parseText(value),
     id: field(value, "id"),
@@ -167,7 +174,7 @@ function parseProposal(raw: unknown): KnowledgeProposal {
       id: field(item, "id"),
       title: field(item, "title"),
     })),
-    warnings: SECTION_IDS.filter((id) => warnings.includes(id)),
+    warnings: parsePlaces(value["warnings"]),
   };
 }
 
@@ -234,6 +241,12 @@ export async function deletePage(id: string): Promise<void> {
 
 export async function getProposal(id: string): Promise<KnowledgeProposal> {
   return parseProposal(await send(proposalUrl(id)));
+}
+
+/** Где в черновике похожее на секрет; на сервере ничего не сохраняется. */
+export async function checkSecrets({ title, sections }: PageText): Promise<Place[]> {
+  const data = record(await send(`${BASE}/check`, jsonInit("POST", { title, sections })));
+  return parsePlaces(data["warnings"]);
 }
 
 /** Принимается показанный текст; `revision` — страницы на экране, у новой — `null`. */

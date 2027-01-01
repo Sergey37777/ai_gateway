@@ -4,8 +4,10 @@ import { beforeEach, expect, test, vi } from "vitest";
 import type * as actionsApi from "../api/actions";
 import type { ActionItem, ScannedRecord } from "../api/actions";
 import type { streamChat } from "../api/chat";
+import type { embed } from "../api/embeddings";
 import { ApiError } from "../api/errors";
 import type { Transcription, UiModel } from "../api/types";
+import { ModelList } from "../chat/effort";
 import { CloudNames } from "../cloud/label";
 import { ActionBoard } from "./ActionBoard";
 import { ActionsProvider } from "./ActionsProvider";
@@ -15,6 +17,7 @@ const MODELS: UiModel[] = [
   { id: "gemma", kind: "chat" },
   { id: "claude", kind: "chat", cloud: true },
 ];
+const ALL_MODELS: UiModel[] = [...MODELS, { id: "vectors", kind: "embedding" }];
 const CLOUD: ReadonlySet<string> = new Set(["claude"]);
 const PROJECT = { kind: "project", id: "p1" } as const;
 
@@ -73,7 +76,7 @@ function server(items: ActionItem[] = [], records: ScannedRecord[] = [record("r1
     saveScan: vi.fn<typeof actionsApi.saveScan>((id, found) => {
       board = {
         items: [
-          ...board.items.filter((i) => i.transcription !== id || i.status !== "proposed"),
+          ...board.items,
           ...found.map((f, n) =>
             action({ ...f, id: `${id}-${String(n)}`, status: "proposed", transcription: id }),
           ),
@@ -82,6 +85,7 @@ function server(items: ActionItem[] = [], records: ScannedRecord[] = [record("r1
       };
       return Promise.resolve();
     }),
+    embed: vi.fn<typeof embed>((_model, texts) => Promise.resolve(texts.map(() => [1]))),
     getResult: vi.fn<(id: string) => Promise<Transcription>>(() => Promise.resolve(result())),
     streamChat: vi.fn<typeof streamChat>(async function* () {
       await Promise.resolve();
@@ -99,9 +103,11 @@ function setup(api: Server, props: Partial<Parameters<typeof ActionBoard>[0]> = 
   const user = userEvent.setup();
   render(
     <CloudNames.Provider value={CLOUD}>
-      <ActionsProvider deps={api}>
-        <ActionBoard scope={PROJECT} models={MODELS} {...props} />
-      </ActionsProvider>
+      <ModelList.Provider value={ALL_MODELS}>
+        <ActionsProvider deps={api}>
+          <ActionBoard scope={PROJECT} models={MODELS} {...props} />
+        </ActionsProvider>
+      </ModelList.Provider>
     </CloudNames.Provider>,
   );
   return { user, api };
@@ -174,6 +180,63 @@ test("сбой связи останавливает поиск: на остал
   expect(await screen.findByText("«Встреча r1»: Ollama не отвечает")).toBeInTheDocument();
   expect(api.streamChat).toHaveBeenCalledTimes(1);
   expect(api.saveScan).not.toHaveBeenCalled();
+});
+
+test("удалённая во время поиска запись не останавливает остальные", async () => {
+  const api = server([], [record("r1"), record("r2"), record("r3")]);
+  const gone = new ApiError("Распознавание 'r1' не найдено", 404, "transcription_not_found");
+  api.getResult.mockRejectedValueOnce(gone);
+  api.saveScan.mockRejectedValueOnce(gone);
+  const { user } = setup(api);
+  await user.click(await screen.findByRole("button", { name: "Найти в новых записях (3)" }));
+  expect(await screen.findByText("«Встреча r1»: запись удалена")).toBeInTheDocument();
+  expect(screen.getByText("«Встреча r2»: запись удалена")).toBeInTheDocument();
+  expect(api.saveScan.mock.calls.map(([id]) => id)).toEqual(["r2", "r3"]);
+  expect(within(await list("Предложено")).getAllByRole("listitem")).toHaveLength(1);
+});
+
+test("«Проверить заново» оставляет непринятое и добавляет новое", async () => {
+  const old = action({ id: "old", status: "proposed", text: "Написать отчёт", start: 300 });
+  const { user } = setup(server([old]), { scope: { kind: "transcription", id: "r1" } });
+  await user.click(await screen.findByRole("button", { name: "Проверить заново" }));
+  const proposed = await list("Предложено");
+  expect(await within(proposed).findByText("Прислать макеты")).toBeInTheDocument();
+  expect(within(proposed).getByText("Написать отчёт")).toBeInTheDocument();
+});
+
+test("известное другими словами из того же места не предлагается и помечается повтором", async () => {
+  const known = action({ text: "Отправить дизайн", transcription: "r1", start: 3 });
+  const { user, api } = setup(server([known], [record("r1", true), record("r2")]));
+  await user.click(await screen.findByRole("button", { name: "Найти в новых записях (1)" }));
+  expect(await screen.findByText(/Похоже на «Отправить дизайн»/)).toBeInTheDocument();
+  expect(api.embed.mock.calls[0]?.[0]).toBe("vectors");
+  expect(screen.queryByRole("button", { name: /Принять все/ })).not.toBeInTheDocument();
+});
+
+/** Закроется ли страница без вопроса. */
+function closes(): boolean {
+  const event = new Event("beforeunload", { cancelable: true });
+  window.dispatchEvent(event);
+  return !event.defaultPrevented;
+}
+
+test("пока идёт поиск, закрытие страницы переспрашивает", async () => {
+  const api = server([], [record("r1")]);
+  const answer: { give?: () => void } = {};
+  api.streamChat.mockImplementationOnce(async function* () {
+    await new Promise<void>((resolve) => {
+      answer.give = resolve;
+    });
+    yield { type: "content", text: "[]" };
+  });
+  const { user } = setup(api);
+  await user.click(await screen.findByRole("button", { name: "Найти в новых записях (1)" }));
+  await screen.findByRole("button", { name: "Стоп" });
+  expect(closes()).toBe(false);
+  answer.give?.();
+  await waitFor(() => {
+    expect(closes()).toBe(true);
+  });
 });
 
 test("«Стоп» прерывает поиск", async () => {

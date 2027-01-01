@@ -9,6 +9,7 @@ export type Api = Pick<
   | "getProposal"
   | "acceptProposal"
   | "rejectProposal"
+  | "checkSecrets"
   | "savePage"
   | "deletePage"
   | "setPageProject"

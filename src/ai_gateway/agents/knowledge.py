@@ -108,7 +108,7 @@ class KnowledgeTools:
         author = clean_note(author, "Автор", MAX_AUTHOR, "author")
         proposal = await self._store.propose(NewProposal(None, None, title, content, author, ""))
         logger.info("Агент: save_solution {}, разделов {}", proposal.id, len(content))
-        return _waiting(proposal, content)
+        return _waiting(proposal)
 
     async def update(
         self,
@@ -145,19 +145,21 @@ class KnowledgeTools:
             NewProposal(page.id, page.revision, name, changes, author, note)
         )
         logger.info("Агент: update_solution {} → {}", page.id, proposal.id)
-        return _waiting(proposal, changes)
+        return _waiting(proposal)
 
 
-def _waiting(proposal: Proposal, sections: Sections) -> str:
+def _waiting(proposal: Proposal) -> str:
     text = (
         "Записано и ждёт подтверждения: пользователь примет или отклонит это в ai_gateway, на "
         "вкладке «База знаний». До этого другие модели страницу не видят.\n"
         f"id: proposal:{proposal.id}"
     )
-    if secrets := find_secrets(sections):
-        places = ", ".join(f"«{SECTIONS[name][0]}»" for name in secrets)
+    if secrets := find_secrets(proposal.content.title, proposal.content.sections):
+        places = ", ".join(
+            f"«{'Название' if name == 'title' else SECTIONS[name][0]}»" for name in secrets
+        )
         text += (
-            f"\nВнимание: есть похожее на секрет, раздел {places}. Скажите об этом пользователю: "
+            f"\nВнимание: есть похожее на секрет: {places}. Скажите об этом пользователю: "
             "ключ или пароль надо убрать до подтверждения."
         )
     return text

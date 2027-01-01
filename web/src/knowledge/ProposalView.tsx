@@ -11,6 +11,7 @@ import { isConflict, isGone, type Api, type DraftProps } from "./deps";
 import { Missing } from "./Missing";
 import { PageForm } from "./PageForm";
 import { draftOf, labelOf, problems, textOf } from "./sections";
+import { useWarnings } from "./useWarnings";
 
 interface Props extends DraftProps {
   id: string;
@@ -30,6 +31,8 @@ export function ProposalView({ id, api, draft, onDraft, onAccepted, onRejected, 
   const [busy, setBusy] = useState(false);
   const [project, setProject] = useState<string | null>(null);
   const [now] = useState(() => new Date());
+
+  const warnings = useWarnings(item, draft, api.checkSecrets);
 
   const fail = useCallback(
     (e: unknown) => {
@@ -121,9 +124,9 @@ export function ProposalView({ id, api, draft, onDraft, onAccepted, onRejected, 
         </p>
         {item.reason !== "" && <p>Зачем: {item.reason}</p>}
       </header>
-      {item.warnings.length > 0 && (
+      {warnings.length > 0 && (
         <p className="knowledge-warning" role="alert">
-          Есть похожее на пароль или ключ: {item.warnings.map((s) => `«${labelOf(s)}»`).join(", ")}.
+          Есть похожее на пароль или ключ: {warnings.map((s) => `«${labelOf(s)}»`).join(", ")}.
           Уберите его перед тем, как принять.
         </p>
       )}

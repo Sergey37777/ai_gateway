@@ -1,6 +1,8 @@
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { ActionsProvider } from "../actions/ActionsProvider";
+import type * as actionsApi from "../api/actions";
 import { ApiError } from "../api/errors";
 import type * as api from "../api/transcriptions";
 import type { SpeakerData, Transcription, TranscriptionJob } from "../api/types";
@@ -371,6 +373,40 @@ test("разметка: переименование спикера и снят�
   expect(d.clearSpeakers).toHaveBeenCalledWith("job-1");
   await vi.waitFor(() => {
     expect(screen.queryByRole("region", { name: "Спикеры" })).toBeNull();
+  });
+});
+
+test("переименование спикера перечитывает задачи записи", async () => {
+  const speakers = { model: "m", turns: [{ start: 0, end: 2, speaker: "S1" }], names: {} };
+  const d = deps({
+    getResult: vi.fn<(id: string) => Promise<Transcription>>(() =>
+      Promise.resolve({ ...RESULT, speakers }),
+    ),
+    renameSpeakers: vi.fn<(id: string, names: Record<string, string>) => Promise<SpeakerData>>(
+      (_id, names) => Promise.resolve({ ...speakers, names }),
+    ),
+  });
+  const getBoard = vi.fn<typeof actionsApi.getBoard>(() =>
+    Promise.resolve({ items: [], records: [] }),
+  );
+  const user = userEvent.setup({ advanceTimers: (ms) => vi.advanceTimersByTime(ms) });
+  render(
+    <ActionsProvider deps={{ getBoard }}>
+      <RecordScreen
+        id="job-1"
+        localFile={null}
+        onDeleted={() => undefined}
+        chatModels={[{ id: "gemma", kind: "chat" }]}
+        deps={d}
+      />
+    </ActionsProvider>,
+  );
+  await screen.findByRole("region", { name: "Задачи и решения" });
+  expect(getBoard).toHaveBeenCalledTimes(1);
+  await user.click(screen.getByRole("button", { name: "Спикер 1" }));
+  await user.type(screen.getByRole("textbox", { name: "Имя: Спикер 1" }), "Иван{Enter}");
+  await vi.waitFor(() => {
+    expect(getBoard).toHaveBeenCalledTimes(2);
   });
 });
 

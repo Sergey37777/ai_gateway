@@ -80,6 +80,18 @@ def _header(number: int, message: Message) -> str:
     return f"### {number}. Модель {message.model or ''}".rstrip()
 
 
+def _with_sources(message: Message) -> str:
+    """Ответ по интернету ссылается на страницы номерами: без адресов они ничего не значат."""
+    web = None if isinstance(message, UserMessage) else message.web
+    sources = (web or {}).get("sources")
+    lines = [
+        f"[{number}] {' '.join(str(source.get('title', '')).split())} — {source.get('url', '')}"
+        for number, source in enumerate(sources if isinstance(sources, list) else [], 1)
+        if isinstance(source, dict)
+    ]
+    return "\n".join([message.text, "", "Источники:", *lines]) if lines else message.text
+
+
 def conversation_page(messages: Sequence[Message], number: int, offset: int) -> Page:
     """Сообщения с номера `number` (с 1); `offset` — место внутри длинного сообщения."""
     if messages and not 1 <= number <= len(messages):
@@ -89,9 +101,10 @@ def conversation_page(messages: Sequence[Message], number: int, offset: int) -> 
     for index in range(number, len(messages) + 1):
         message = messages[index - 1]
         skip = offset if index == number else 0
-        if skip and skip >= len(message.text):
+        whole = _with_sources(message)
+        if skip and skip >= len(whole):
             raise beyond_end()
-        text = message.text[skip:]
+        text = whole[skip:]
         if len(text) > left:
             # целиком не помещается: длинное режем, короткое оставляем следующей части
             if taken and len(text) <= PAGE:

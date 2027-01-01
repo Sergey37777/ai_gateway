@@ -10,6 +10,7 @@ from ai_gateway.knowledge import NewProposal, Sections
 from tests.conftest import GatewayClient
 
 URL = "/api/knowledge"
+KEY = "sk-ant-api03-" + "a1B2" * 8
 BASE: Sections = {"problem": "Docker не видит вход", "solution": "Задать DOCKER_CONFIG"}
 
 
@@ -35,6 +36,18 @@ async def addition(client: GatewayClient, page: Any, **sections: str) -> str:
 
 def code(response: Any) -> tuple[int, str]:
     return response.status_code, response.json()["error"]["code"]
+
+
+async def test_check_names_places_but_not_secrets(make_client):
+    client = await make_client()
+    body = {"title": "password=Qwerty123!", "sections": {"cause": "", "solution": KEY}}
+    found = await client.post(f"{URL}/check", json=body)
+    assert (found.status_code, found.json()) == (200, {"warnings": ["title", "solution"]})
+    # черновик ещё не дописан: пустое и длинное — не ошибка
+    draft = {"title": "", "sections": {"solution": "я" * 9000}}
+    assert (await client.post(f"{URL}/check", json=draft)).json() == {"warnings": []}
+    huge = {"title": "", "sections": {"solution": "я" * 100_001}}
+    assert (await client.post(f"{URL}/check", json=huge)).status_code == 400
 
 
 async def test_new_proposal_is_shown_and_accepted_as_corrected(make_client):

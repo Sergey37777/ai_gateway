@@ -8,8 +8,9 @@ import { ErrorBanner } from "../components/ErrorBanner";
 import { CloudNotice } from "../record/CloudNotice";
 import { ActionForm } from "./ActionForm";
 import { ActionRow, type RowActions } from "./ActionRow";
-import { ownersOf, repeats, sections } from "./board";
+import { ownersOf, repeats, sections, unclearItems } from "./board";
 import { useActions, type ActionsValue } from "./context";
+import { unlike, type Alike } from "./meaning";
 
 interface Props {
   scope: ActionScope;
@@ -19,7 +20,7 @@ interface Props {
   preferred?: string | null;
   /** Имена и термины проекта. */
   hint?: string;
-  /** Меняется, когда меняется состав проекта: список перечитывается. */
+  /** Меняется вместе с составом проекта или именами спикеров: список перечитывается. */
   contents?: string;
   onSeek?: ((time: number) => void) | null;
 }
@@ -43,7 +44,7 @@ function Loaded({
   onSeek = null,
   actions,
 }: Props & { actions: ActionsValue }) {
-  const { api, run, outcome, version } = actions;
+  const { api, run, outcome, version, compare } = actions;
   const { kind, id } = scope;
   const [board, setBoard] = useState<Board | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -72,6 +73,19 @@ function Loaded({
     loadedFor.current = wanted;
     load();
   }, [load, wanted]);
+
+  const [alike, setAlike] = useState<Alike>(() => unlike);
+  useEffect(() => {
+    const pairs = unclearItems(board?.items ?? []);
+    if (pairs.length === 0) return undefined;
+    let current = true;
+    void compare(pairs).then((found) => {
+      if (current) setAlike(() => found);
+    });
+    return () => {
+      current = false;
+    };
+  }, [board, compare]);
 
   /** Сохраняет и показывает то, что вернул сервер. */
   const change = (
@@ -114,7 +128,7 @@ function Loaded({
   // выбранный ответственный мог остаться без задач
   const chosen = owner !== null && owners.includes(owner) ? owner : null;
   const shown = sections(items, chosen);
-  const repeated = repeats(items);
+  const repeated = repeats(items, alike);
   const fresh = shown.proposed.filter((item) => !repeated.has(item.id));
   const again = shown.proposed.filter((item) => repeated.has(item.id));
   const titles = new Map(records.map((record) => [record.id, record.title]));

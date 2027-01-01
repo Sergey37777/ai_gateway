@@ -55,7 +55,7 @@ from ai_gateway.conversations import (
 from ai_gateway.conversations import ListItem as ConversationListItem
 from ai_gateway.conversations import ListQuery as ConversationListQuery
 from ai_gateway.conversations import Page as ConversationPage
-from ai_gateway.diarization import DIARIZATION_ACTIVE, Diarization, Speakers
+from ai_gateway.diarization import DIARIZATION_ACTIVE, Diarization, Speakers, renamed
 from ai_gateway.documents import (
     Document,
     DocumentFormat,
@@ -459,6 +459,7 @@ class InMemoryTranscriptionStore:
         self.conversations: InMemoryConversationStore | None = None
         # подключает `InMemoryActionStore`: принятые задачи переживают запись (этап 17)
         self.before_delete: Callable[[uuid.UUID], None] = lambda _tid: None
+        self.after_rename: Callable[[uuid.UUID, dict[str, str]], None] = lambda _tid, _names: None
         self.available = True
         self._tick = 0
 
@@ -726,7 +727,8 @@ class InMemoryTranscriptionStore:
         self._check()
         if tid not in self.speakers:
             return False
-        self.speakers[tid] = speakers
+        before, self.speakers[tid] = self.speakers[tid], speakers
+        self.after_rename(tid, renamed(before, speakers))
         return True
 
     async def clear_speakers(self, tid: uuid.UUID) -> bool:
@@ -1810,6 +1812,12 @@ class InMemoryActionStore:
         self._items: dict[uuid.UUID, tuple[Scope, ActionItem]] = {}
         self._scans: dict[uuid.UUID, datetime] = {}
         records.before_delete = self._leave
+        records.after_rename = self._rename
+
+    def _rename(self, tid: uuid.UUID, names: dict[str, str]) -> None:
+        for aid, (scope, item) in self._items.items():
+            if scope.id == tid:
+                self._items[aid] = scope, replace(item, owner=names.get(item.owner, item.owner))
 
     def _leave(self, tid: uuid.UUID) -> None:
         project = self._projects._owner.get(("transcription", tid))
@@ -1881,12 +1889,9 @@ class InMemoryActionStore:
         scope = Scope("transcription", tid)
         if not self._exists(scope):
             return None
-        self._items = {
-            aid: (owner, item)
-            for aid, (owner, item) in self._items.items()
-            if owner.id != tid or item.status != "proposed"
-        }
-        for action in found:
+        known = {item.original for owner, item in self._items.values() if owner.id == tid}
+        fresh = {action.text: action for action in found if action.text not in known}
+        for action in fresh.values():
             item = await self.create(scope, NewAction(action.kind, action.text, action.owner))
             assert item is not None
             self._items[item.id] = (
@@ -1900,7 +1905,7 @@ class InMemoryActionStore:
                 ),
             )
         self._scans[tid] = datetime.now(UTC)
-        return len(found)
+        return len(fresh)
 
 
 class InMemoryKnowledgeStore:

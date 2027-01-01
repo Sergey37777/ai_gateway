@@ -2,7 +2,7 @@ import { useState, type ReactNode } from "react";
 import { CopyButton } from "../components/CopyButton";
 import { Markdown } from "./Markdown";
 import type { AssistantMessage, ChatMessage, Lookup, UserMessage } from "./state";
-import { quoted } from "./web/text";
+import { quoted, withSources } from "./web/text";
 import { WebMarkdown, WebSources } from "./web/WebSources";
 
 /** Содержимое ответа модели (непустое `content`); по умолчанию — Markdown. */
@@ -155,7 +155,15 @@ function AssistantBubble({
             запрос {message.usage.prompt_tokens} · ответ {message.usage.completion_tokens} токенов
           </span>
         )}
-        {!streaming && message.content !== "" && <CopyButton text={message.content} />}
+        {!streaming && message.content !== "" && (
+          <CopyButton
+            text={
+              message.web === undefined
+                ? message.content
+                : withSources(message.content, message.web)
+            }
+          />
+        )}
         {isLast && (message.status === "done" || message.status === "stopped") && (
           <button type="button" className="button-secondary" disabled={busy} onClick={onRegenerate}>
             Перегенерировать

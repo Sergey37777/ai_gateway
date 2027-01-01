@@ -6,6 +6,7 @@ from dataclasses import replace
 from typing import Any
 
 import pytest
+from sqlalchemy import text
 
 from ai_gateway.db.engine import make_sessions
 from ai_gateway.errors import GatewayError
@@ -100,7 +101,9 @@ def test_limits():
     ],
 )
 def test_secrets_are_noticed(text):
-    assert find_secrets({"problem": "текст", "solution": f"до {text} после"}) == ["solution"]
+    sections: Sections = {"problem": "текст", "solution": f"до {text} после"}
+    assert find_secrets("Название", sections) == ["solution"]
+    assert find_secrets(f"до {text}", {"problem": "текст"}) == ["title"]
 
 
 @pytest.mark.parametrize(
@@ -118,7 +121,8 @@ def test_secrets_are_noticed(text):
     ],
 )
 def test_ordinary_text_is_not_a_secret(text):
-    assert find_secrets({"solution": text}) == []
+    assert find_secrets(text, {"solution": text}) == []
+    assert find_secrets(None, {"solution": text}) == []
 
 
 # --- хранилище ------------------------------------------------------------------------------
@@ -209,6 +213,26 @@ async def test_accept_twice_makes_one_page(stores):
     assert sorted(page is None for page in done) == [False, True]
     assert len(await store.pages()) == 1
     assert await store.accept(uuid.uuid4(), None, "Docker", BASE, None) is None
+
+
+@pytest.mark.postgres
+async def test_accept_while_page_is_being_deleted(pg_engine):
+    """Страницу удаляют во время принятия дополнения: оба ждут друг друга — взаимная блокировка."""
+    store = SqlKnowledgeStore(make_sessions(pg_engine))
+    page = await accepted(store)
+    proposal = await store.propose(change(page, {"cause": "x"}))
+    blocked = text("SELECT count(*) FROM pg_locks WHERE NOT granted")
+    async with pg_engine.connect() as watch, pg_engine.begin() as deleting:
+        await deleting.execute(
+            text("SELECT 1 FROM knowledge_pages WHERE id = :id FOR UPDATE"), {"id": page.id}
+        )
+        accepting = asyncio.create_task(store.accept(proposal.id, 1, page.title, BASE, None))
+        async with asyncio.timeout(10):
+            while not await watch.scalar(blocked):
+                await asyncio.sleep(0.02)
+        await deleting.execute(text("DELETE FROM knowledge_pages WHERE id = :id"), {"id": page.id})
+    assert await accepting is None
+    assert await store.proposals() == []
 
 
 async def test_same_proposal_is_not_duplicated(stores):
