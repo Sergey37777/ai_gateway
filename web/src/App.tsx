@@ -13,12 +13,15 @@ import { CloudNames, GatewayNames } from "./cloud/label";
 import {
   conversationHash,
   documentHash,
+  knowledgeHash,
   parseRoute,
+  proposalHash,
   recordHash,
   searchHash,
   type Tab,
 } from "./route";
 import { ActionsProvider } from "./actions/ActionsProvider";
+import { useKnowledgeList } from "./knowledge/useKnowledgeList";
 import { ProjectsProvider } from "./projects/ProjectsProvider";
 import { SearchScreen } from "./search/SearchScreen";
 import { TranscribeScreen } from "./transcribe/TranscribeScreen";
@@ -44,6 +47,10 @@ const ProjectsScreen = lazy(() =>
   import("./projects/ProjectsScreen").then((module) => ({ default: module.ProjectsScreen })),
 );
 
+const KnowledgeScreen = lazy(() =>
+  import("./knowledge/KnowledgeScreen").then((module) => ({ default: module.KnowledgeScreen })),
+);
+
 const ConnectScreen = lazy(() =>
   import("./connect/ConnectScreen").then((module) => ({ default: module.ConnectScreen })),
 );
@@ -53,6 +60,7 @@ const TABS: { id: Tab; label: string }[] = [
   { id: "history", label: "История" },
   { id: "projects", label: "Проекты" },
   { id: "search", label: "Поиск" },
+  { id: "knowledge", label: "База знаний" },
   { id: "chat", label: "Чат" },
   { id: "documents", label: "Документы" },
   { id: "models", label: "Модели" },
@@ -72,7 +80,12 @@ export function App() {
   const [recentFiles, setRecentFiles] = useState<ReadonlyMap<string, File>>(() => new Map());
   // null — диалог скрыт; строка — показан с этим сообщением ("" — без сообщения)
   const [keyPrompt, setKeyPrompt] = useState<string | null>(null);
-  const [dirty, setDirty] = useState({ transcribe: false, chat: false, documents: false });
+  const [dirty, setDirty] = useState({
+    transcribe: false,
+    chat: false,
+    documents: false,
+    knowledge: false,
+  });
   // диалог чата живёт, пока открыты другие вкладки: их адрес (#history…) его не закрывает
   const [chatId, setChatId] = useState(route.conversationId);
   if (tab === "chat" && route.conversationId !== chatId) setChatId(route.conversationId);
@@ -92,6 +105,20 @@ export function App() {
   if (tab === "search" && route.searchId !== answerId) setAnswerId(route.searchId);
   const [searchMounted, setSearchMounted] = useState(tab === "search");
   if (tab === "search" && !searchMounted) setSearchMounted(true);
+
+  // база знаний живёт дальше, как документы: несохранённая правка не теряется
+  const [knowledgeAt, setKnowledgeAt] = useState({
+    page: route.knowledgeId,
+    proposal: route.proposalId,
+  });
+  if (
+    tab === "knowledge" &&
+    (route.knowledgeId !== knowledgeAt.page || route.proposalId !== knowledgeAt.proposal)
+  ) {
+    setKnowledgeAt({ page: route.knowledgeId, proposal: route.proposalId });
+  }
+  const [knowledgeMounted, setKnowledgeMounted] = useState(tab === "knowledge");
+  if (tab === "knowledge" && !knowledgeMounted) setKnowledgeMounted(true);
 
   const load = useCallback(() => {
     fetchConfig().then(
@@ -137,6 +164,8 @@ export function App() {
   }, []);
 
   const ready = configState.status === "ready";
+  const knowledge = useKnowledgeList(ready);
+  const waiting = knowledge.list?.proposals.length ?? 0;
   useEffect(() => {
     if (!ready) return undefined;
     const onVisible = () => {
@@ -180,7 +209,7 @@ export function App() {
     [configState],
   );
 
-  const anyDirty = dirty.transcribe || dirty.chat || dirty.documents;
+  const anyDirty = dirty.transcribe || dirty.chat || dirty.documents || dirty.knowledge;
   useEffect(() => {
     if (!anyDirty) return undefined;
     // идёт загрузка файла или есть несохранённый диалог: перезагрузка их потеряет
@@ -204,11 +233,17 @@ export function App() {
     setDirty((d) => (d.documents === value ? d : { ...d, documents: value }));
   }, []);
 
+  const onKnowledgeDirty = useCallback((value: boolean) => {
+    setDirty((d) => (d.knowledge === value ? d : { ...d, knowledge: value }));
+  }, []);
+
   const selectTab = (id: Tab) => {
     const conversationId = id === "chat" ? chatId : null;
     const documentId = id === "documents" ? docRoute.id : null;
     const questionId = id === "documents" ? docRoute.question : null;
     const searchId = id === "search" ? answerId : null;
+    const knowledgeId = id === "knowledge" ? knowledgeAt.page : null;
+    const proposalId = id === "knowledge" ? knowledgeAt.proposal : null;
     setRoute({
       tab: id,
       recordId: null,
@@ -217,11 +252,15 @@ export function App() {
       questionId,
       searchId,
       projectId: null,
+      knowledgeId,
+      proposalId,
       at: null,
     });
     if (conversationId !== null) window.location.hash = conversationHash(conversationId);
     else if (documentId !== null) window.location.hash = documentHash(documentId, questionId);
     else if (searchId !== null) window.location.hash = searchHash(searchId);
+    else if (knowledgeId !== null) window.location.hash = knowledgeHash(knowledgeId);
+    else if (proposalId !== null) window.location.hash = proposalHash(proposalId);
     else window.location.hash = id;
   };
 
@@ -253,7 +292,7 @@ export function App() {
                   selectTab(id);
                 }}
               >
-                {label}
+                {id === "knowledge" && waiting > 0 ? `${label} (${String(waiting)})` : label}
               </button>
             ))}
           </nav>
@@ -273,7 +312,9 @@ export function App() {
 
       <main
         className={
-          tab === "documents" || route.projectId !== null ? "app-main app-main-wide" : "app-main"
+          tab === "documents" || tab === "knowledge" || route.projectId !== null
+            ? "app-main app-main-wide"
+            : "app-main"
         }
       >
         {configState.status === "loading" && <p className="muted">Загрузка…</p>}
@@ -353,6 +394,27 @@ export function App() {
                           answerId={answerId}
                           models={configState.config.models.filter((m) => m.kind === "chat")}
                         />
+                      )}
+                    </section>
+                    <section
+                      role="tabpanel"
+                      id="panel-knowledge"
+                      aria-labelledby="tab-knowledge"
+                      hidden={tab !== "knowledge"}
+                    >
+                      {knowledgeMounted && (
+                        <Suspense fallback={<p className="muted">Загрузка…</p>}>
+                          <KnowledgeScreen
+                            list={knowledge.list}
+                            error={knowledge.error}
+                            refresh={knowledge.refresh}
+                            pageId={knowledgeAt.page}
+                            proposalId={knowledgeAt.proposal}
+                            authRequired={configState.config.auth_required}
+                            visible={tab === "knowledge"}
+                            onDirtyChange={onKnowledgeDirty}
+                          />
+                        </Suspense>
                       )}
                     </section>
                     <section

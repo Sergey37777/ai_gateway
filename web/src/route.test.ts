@@ -3,8 +3,10 @@ import {
   conversationHash,
   documentHash,
   hitHash,
+  knowledgeHash,
   parseRoute,
   projectHash,
+  proposalHash,
   recordHash,
 } from "./route";
 
@@ -15,6 +17,8 @@ const none = {
   questionId: null,
   searchId: null,
   projectId: null,
+  knowledgeId: null,
+  proposalId: null,
   at: null,
 };
 
@@ -116,4 +120,17 @@ test("проекты: список и страница", () => {
   expect(parseRoute("#projects")).toMatchObject({ tab: "projects", projectId: null });
   expect(parseRoute("#projects/p%2F1")).toMatchObject({ tab: "projects", projectId: "p/1" });
   expect(projectHash("p/1")).toBe("#projects/p%2F1");
+});
+
+test("база знаний: страница и предложение", () => {
+  expect(parseRoute("#knowledge")).toEqual({ ...none, tab: "knowledge" });
+  expect(parseRoute(knowledgeHash("k 1"))).toEqual({
+    ...none,
+    tab: "knowledge",
+    knowledgeId: "k 1",
+  });
+  expect(parseRoute(proposalHash("n 1"))).toEqual({ ...none, tab: "knowledge", proposalId: "n 1" });
+  expect(parseRoute("#knowledge/proposals/")).toEqual({ ...none, tab: "knowledge" });
+  const place = { start: null, char_start: 40, message: null };
+  expect(hitHash({ kind: "knowledge", id: "k1", ...place })).toBe("#knowledge/k1");
 });

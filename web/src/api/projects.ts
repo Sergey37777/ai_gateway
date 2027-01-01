@@ -3,13 +3,13 @@
 import { ApiError } from "./errors";
 import { jsonInit, request } from "./http";
 import { isRecord } from "./json";
-import type { SearchKind } from "./types";
+import type { MaterialKind } from "./types";
 
 const BASE = "/api/projects";
 const KINDS = ["transcription", "document", "conversation"] as const;
 
 export interface ItemRef {
-  kind: SearchKind;
+  kind: MaterialKind;
   id: string;
 }
 

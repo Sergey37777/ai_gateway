@@ -6,7 +6,7 @@ import { isRecord } from "./json";
 import type { SearchFailure, SearchHit, SearchKind, SearchResult, SearchStatus } from "./types";
 
 const BASE = "/api/search";
-const KINDS = ["transcription", "document", "conversation"] as const;
+const KINDS = ["transcription", "document", "conversation", "knowledge"] as const;
 
 function invalid(): ApiError {
   return new ApiError("Некорректный ответ сервера", null);
@@ -59,7 +59,7 @@ export function parseHit(value: unknown): SearchHit | null {
   };
 }
 
-/** Без `kinds` — по записям, документам и диалогам сразу; с `project` — только его материалы. */
+/** Без `kinds` — по всему архиву и базе знаний; с `project` — только его материалы. */
 export async function searchArchive(
   body: { query: string; kinds?: SearchKind[]; limit?: number; project?: string },
   signal?: AbortSignal,

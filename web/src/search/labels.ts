@@ -7,6 +7,7 @@ export const KIND_LABELS: Record<SearchKind, string> = {
   transcription: "Запись",
   document: "Документ",
   conversation: "Диалог",
+  knowledge: "Решение",
 };
 
 /** `12:34–13:21`; с часом — `1:02:34–1:03:10`. */
@@ -21,7 +22,8 @@ export function section(hit: SearchHit): string | null {
   return hit.caption.startsWith(head) ? hit.caption.slice(head.length) : null;
 }
 
-/** Текст находки; у документа — без решёток заголовков Markdown. */
+/** Текст находки; у документа и страницы — без решёток заголовков Markdown. */
 export function snippet(hit: SearchHit): string {
-  return hit.kind === "document" ? hit.text.replace(/^#{1,6}\s+/gm, "") : hit.text;
+  const markdown = hit.kind === "document" || hit.kind === "knowledge";
+  return markdown ? hit.text.replace(/^#{1,6}\s+/gm, "") : hit.text;
 }

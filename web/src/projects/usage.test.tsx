@@ -8,7 +8,7 @@ import type * as projectsApi from "../api/projects";
 import type { Project } from "../api/projects";
 import type { getSearchStatus, searchArchive } from "../api/search";
 import type { createTranscription } from "../api/transcriptions";
-import type { SearchKind, TranscriptionJob, UiConfig, UiModel } from "../api/types";
+import type { MaterialKind, TranscriptionJob, UiConfig, UiModel } from "../api/types";
 import { ChatScreen } from "../chat/ChatScreen";
 import { readStoredSettings } from "../chat/storedSettings";
 import { DocumentsScreen } from "../documents/DocumentsScreen";
@@ -43,7 +43,7 @@ const SITE = project({
 });
 const HEAD = "Указания пользователя для этого проекта:\nОтвечай как заказчику";
 
-function Aim({ kind }: { kind: SearchKind }) {
+function Aim({ kind }: { kind: MaterialKind }) {
   const { setTarget } = useProjects();
   return (
     <button

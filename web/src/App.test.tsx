@@ -231,3 +231,28 @@ test("из находки «назад» — к тем же находкам", a
   expect(window.location.hash).toBe("#search");
   expect(screen.getByText("Планёрка")).toBeVisible();
 });
+
+test("вкладка «База знаний» показывает, сколько предложений ждёт", async () => {
+  const waiting = { page: null, title: "Docker", author: "Claude", created_at: "2027-01-01" };
+  stubRoutes({
+    "/ui/config": CONFIG,
+    "/api/knowledge": {
+      pages: [],
+      proposals: [
+        { ...waiting, id: "n1" },
+        { ...waiting, id: "n2" },
+      ],
+    },
+  });
+  const user = userEvent.setup();
+  render(<App />);
+  await user.click(await screen.findByRole("tab", { name: "База знаний (2)" }));
+  expect(window.location.hash).toBe("#knowledge");
+  expect(await screen.findByRole("list", { name: "Ждут подтверждения" })).toBeInTheDocument();
+});
+
+test("без предложений числа на вкладке нет", async () => {
+  stubRoutes({ "/ui/config": CONFIG, "/api/knowledge": { pages: [], proposals: [] } });
+  render(<App />);
+  expect(await screen.findByRole("tab", { name: "База знаний" })).toBeInTheDocument();
+});

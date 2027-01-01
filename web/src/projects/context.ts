@@ -2,11 +2,11 @@
 
 import { createContext, useContext } from "react";
 import type { ItemRef, Project } from "../api/projects";
-import type { SearchKind } from "../api/types";
+import type { MaterialKind } from "../api/types";
 import { sameItem } from "./state";
 
 /** Проект для новых материалов каждого вида: выбирается на экране или на странице проекта. */
-export type Targets = Readonly<Record<SearchKind, string | null>>;
+export type Targets = Readonly<Record<MaterialKind, string | null>>;
 
 export interface ProjectsValue {
   projects: readonly Project[];
@@ -21,7 +21,7 @@ export interface ProjectsValue {
   move: (items: readonly ItemRef[], project: string | null) => Promise<boolean>;
   failure: { items: readonly ItemRef[]; message: string } | null;
   targets: Targets;
-  setTarget: (kind: SearchKind, project: string | null) => void;
+  setTarget: (kind: MaterialKind, project: string | null) => void;
 }
 
 export const NO_TARGETS: Targets = { transcription: null, document: null, conversation: null };
@@ -45,7 +45,7 @@ export function useProjects(): ProjectsValue {
 
 export function projectOf(
   projects: readonly Project[],
-  kind: SearchKind,
+  kind: MaterialKind,
   id: string | null,
 ): Project | null {
   if (id === null) return null;

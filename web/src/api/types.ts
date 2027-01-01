@@ -266,7 +266,10 @@ export interface TextWriteResult {
 }
 
 /** Где найдено (этап 11). */
-export type SearchKind = "transcription" | "document" | "conversation";
+export type SearchKind = MaterialKind | "knowledge";
+
+/** Материал архива: лежит в проекте, открывается агентам. */
+export type MaterialKind = "transcription" | "document" | "conversation";
 
 /** Найденный фрагмент; заполнено место того вида, к которому относится источник. */
 export interface SearchHit {
@@ -282,7 +285,7 @@ export interface SearchHit {
   start: number | null;
   end: number | null;
   speakers: string[];
-  /** Смещения в тексте документа. */
+  /** Смещения в тексте документа или страницы базы знаний. */
   char_start: number | null;
   char_end: number | null;
   /** Позиция сообщения в диалоге. */

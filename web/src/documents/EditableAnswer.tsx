@@ -1,6 +1,5 @@
 import { useState } from "react";
 import { Markdown } from "../chat/Markdown";
-import { diffWords } from "./diff";
 import {
   applyEdit,
   editStatus,
@@ -9,6 +8,7 @@ import {
   type Edit,
   type EditStatus,
 } from "./edits";
+import { WordDiff } from "./WordDiff";
 
 interface Props {
   content: string;
@@ -34,16 +34,6 @@ const STATUS_TEXT: { [K in EditStatus]: string } = {
   missing: "Фрагмент не найден в документе — текст изменился или модель неточно его процитировала",
   noop: "Правка ничего не меняет",
 };
-
-/** Ключ части — её положение в тексте: части только дописываются в конец (стрим). */
-function keyed<T extends { kind: string; text: string }>(parts: T[]) {
-  let offset = 0;
-  return parts.map((part) => {
-    const key = `${part.kind}-${String(offset)}`;
-    offset += part.text.length;
-    return { key, part };
-  });
-}
 
 const BLOCKED = "Документ изменён в другой вкладке — сначала загрузите его заново";
 
@@ -91,17 +81,7 @@ function EditCard({
           </button>
         )}
       </div>
-      <pre className="doc-edit-diff">
-        {keyed(diffWords(edit.search, edit.replace)).map(({ key, part }) =>
-          part.kind === "same" ? (
-            <span key={key}>{part.text}</span>
-          ) : part.kind === "del" ? (
-            <del key={key}>{part.text}</del>
-          ) : (
-            <ins key={key}>{part.text}</ins>
-          ),
-        )}
-      </pre>
+      <WordDiff before={edit.search} after={edit.replace} />
     </div>
   );
 }

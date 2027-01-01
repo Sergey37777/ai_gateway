@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { userMessage } from "../api/errors";
 import * as projectsApi from "../api/projects";
 import type { ItemRef, Project } from "../api/projects";
-import type { SearchKind } from "../api/types";
+import type { MaterialKind } from "../api/types";
 import { NO_TARGETS, projectById, ProjectsContext, type ProjectsValue } from "./context";
 import { moved } from "./state";
 
@@ -107,7 +107,7 @@ export function ProjectsProvider({ children, deps }: Props) {
         document: known(targets.document),
         conversation: known(targets.conversation),
       },
-      setTarget: (kind: SearchKind, project) => {
+      setTarget: (kind: MaterialKind, project) => {
         setTargets((current) => ({ ...current, [kind]: project }));
       },
     };

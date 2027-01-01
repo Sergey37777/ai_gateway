@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import * as agentsApi from "../api/agents";
 import type { Material } from "../api/agents";
 import { userMessage } from "../api/errors";
-import type { SearchKind } from "../api/types";
+import type { MaterialKind } from "../api/types";
 import { ErrorBanner } from "../components/ErrorBanner";
 import { formatDate } from "../history/format";
 import { KIND_LABELS } from "../search/labels";
@@ -12,7 +12,7 @@ interface Props {
   deps?: Partial<typeof agentsApi>;
 }
 
-type Filter = SearchKind | "all" | "open";
+type Filter = MaterialKind | "all" | "open";
 
 const FILTERS: { id: Filter; label: string }[] = [
   { id: "all", label: "Всё" },

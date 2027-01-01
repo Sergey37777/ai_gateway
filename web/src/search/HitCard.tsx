@@ -14,7 +14,7 @@ interface Props {
 
 /** Найденный фрагмент: ссылка на минуту записи, раздел документа или сообщение диалога. */
 export function HitCard({ hit, now, number, deleted = false }: Props) {
-  const path = hit.kind === "document" ? section(hit) : null;
+  const path = hit.kind === "document" || hit.kind === "knowledge" ? section(hit) : null;
   const content = (
     <>
       <span className="history-title">

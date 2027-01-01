@@ -43,6 +43,7 @@ const FILTERS: { kind: SearchKind | null; label: string }[] = [
   { kind: "transcription", label: "Записи" },
   { kind: "document", label: "Документы" },
   { kind: "conversation", label: "Диалоги" },
+  { kind: "knowledge", label: "Решения" },
 ];
 const POLL_INTERVAL = 10_000;
 /** Предел запроса на сервере. */
@@ -62,7 +63,7 @@ interface Thread {
 
 const NO_MODELS: UiModel[] = [];
 
-/** Поиск по записям, документам и диалогам: своими словами или точным словом (этап 11). */
+/** Поиск по записям, документам, диалогам и базе знаний: своими словами или точным словом (этап 11). */
 export function SearchScreen({
   visible,
   answerId = null,

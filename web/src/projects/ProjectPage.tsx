@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { ActionBoard } from "../actions/ActionBoard";
 import { userMessage } from "../api/errors";
 import type { Project, ProjectMaterial } from "../api/projects";
-import type { SearchKind, UiConfig } from "../api/types";
+import type { MaterialKind, UiConfig } from "../api/types";
 import { useModelLabel } from "../cloud/label";
 import { ErrorBanner } from "../components/ErrorBanner";
 import { formatDate } from "../history/format";
@@ -20,7 +20,7 @@ interface Props {
   api: ProjectsDeps;
 }
 
-const CREATE: { kind: SearchKind; label: string; hash: string }[] = [
+const CREATE: { kind: MaterialKind; label: string; hash: string }[] = [
   { kind: "transcription", label: "Новая запись", hash: "transcribe" },
   { kind: "document", label: "Новый документ", hash: "documents" },
   { kind: "conversation", label: "Новый диалог", hash: "chat" },

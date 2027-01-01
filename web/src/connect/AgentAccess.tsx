@@ -1,10 +1,10 @@
 import { useEffect, useState } from "react";
 import * as agentsApi from "../api/agents";
 import { userMessage } from "../api/errors";
-import type { SearchKind } from "../api/types";
+import type { MaterialKind } from "../api/types";
 
 interface Props {
-  kind: SearchKind;
+  kind: MaterialKind;
   id: string;
   /** Подмена API в тестах. */
   deps?: Partial<typeof agentsApi>;

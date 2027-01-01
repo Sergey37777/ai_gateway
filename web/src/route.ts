@@ -3,7 +3,15 @@
 import type { SearchHit } from "./api/types";
 
 export type Tab =
-  "transcribe" | "history" | "projects" | "search" | "chat" | "documents" | "models" | "connect";
+  | "transcribe"
+  | "history"
+  | "projects"
+  | "search"
+  | "knowledge"
+  | "chat"
+  | "documents"
+  | "models"
+  | "connect";
 
 export interface Route {
   tab: Tab;
@@ -19,6 +27,10 @@ export interface Route {
   searchId: string | null;
   /** `#projects/<id>` — страница проекта. */
   projectId: string | null;
+  /** `#knowledge/<id>` — страница базы знаний. */
+  knowledgeId: string | null;
+  /** `#knowledge/proposals/<id>` — предложение, которое ждёт подтверждения. */
+  proposalId: string | null;
   /** Место из поиска: секунды записи (`?t=`), смещение (`?at=`) или номер сообщения (`?m=`). */
   at: number | null;
 }
@@ -30,6 +42,8 @@ const EMPTY = {
   questionId: null,
   searchId: null,
   projectId: null,
+  knowledgeId: null,
+  proposalId: null,
   at: null,
 };
 
@@ -65,6 +79,10 @@ export function parseRoute(hash: string): Route {
       return { ...EMPTY, tab: "search", searchId: id };
     case "#projects":
       return { ...EMPTY, tab: "projects", projectId: id };
+    case "#knowledge":
+      return first === "proposals"
+        ? { ...EMPTY, tab: "knowledge", proposalId: part(second) }
+        : { ...EMPTY, tab: "knowledge", knowledgeId: id };
     case "#models":
       return { ...EMPTY, tab: "models" };
     case "#connect":
@@ -95,6 +113,14 @@ export function projectHash(id: string): string {
   return `#projects/${encodeURIComponent(id)}`;
 }
 
+export function knowledgeHash(id: string): string {
+  return `#knowledge/${encodeURIComponent(id)}`;
+}
+
+export function proposalHash(id: string): string {
+  return `#knowledge/proposals/${encodeURIComponent(id)}`;
+}
+
 /** Место находки: минута записи, раздел документа, сообщение диалога. */
 export function hitHash(
   hit: Pick<SearchHit, "kind" | "id" | "start" | "char_start" | "message">,
@@ -103,6 +129,8 @@ export function hitHash(
     transcription: [recordHash(hit.id), "t", hit.start] as const,
     document: [documentHash(hit.id), "at", hit.char_start] as const,
     conversation: [conversationHash(hit.id), "m", hit.message] as const,
+    // страница короткая: открывается целиком
+    knowledge: [knowledgeHash(hit.id), "at", null] as const,
   }[hit.kind];
   return at === null ? base : `${base}?${name}=${String(at)}`;
 }

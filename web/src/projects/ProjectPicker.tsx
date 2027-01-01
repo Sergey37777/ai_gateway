@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { ItemRef, Project, ProjectMaterial } from "../api/projects";
-import type { SearchKind } from "../api/types";
+import type { MaterialKind } from "../api/types";
 import { formatDate } from "../history/format";
 import { projectOf, useProjects } from "./context";
 import { kindLabel } from "./format";
@@ -11,7 +11,7 @@ interface Props {
   onDone: () => void;
 }
 
-type Filter = SearchKind | "free" | "all";
+type Filter = MaterialKind | "free" | "all";
 
 const FILTERS: { id: Filter; label: string }[] = [
   { id: "free", label: "Без проекта" },
