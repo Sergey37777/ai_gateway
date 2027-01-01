@@ -18,6 +18,7 @@ from ai_gateway.agents.knowledge import KnowledgeTools
 from ai_gateway.agents.server import McpEndpoint
 from ai_gateway.agents.store import AgentAccessStore, SqlAgentAccessStore
 from ai_gateway.agents.tools import ArchiveTools
+from ai_gateway.agents.web import WebTools
 from ai_gateway.api import actions as actions_api
 from ai_gateway.api import (
     agents,
@@ -472,7 +473,9 @@ def create_app(
         app.state.web_search = web_search or own_web
         tools = ArchiveTools(access, app.state.search, jobs_store, docs, chats)
         try:
-            async with mcp.serve(tools, KnowledgeTools(knowledge, app.state.search)):
+            web = app.state.web_search
+            web_tools = None if web is None else WebTools(web, switch)
+            async with mcp.serve(tools, KnowledgeTools(knowledge, app.state.search), web_tools):
                 yield
         finally:
             # прерванная задача останется running и при следующем старте вернётся в очередь
