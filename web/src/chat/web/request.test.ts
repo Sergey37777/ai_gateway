@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { WebPage } from "../../api/web";
 import type { ChatMessage } from "../state";
 import { linkCitations } from "../../search/citations";
-import { buildWebRequest, webAnswer, webLinks } from "./request";
+import { buildWebRequest, fitPages, webAnswer, webLinks } from "./request";
 
 const TODAY = new Date(2027, 0, 1);
 const SETTINGS = {
@@ -73,6 +73,27 @@ describe("buildWebRequest", () => {
   });
 });
 
+describe("fitPages", () => {
+  const pages = Array.from({ length: 10 }, (_, n) => page(n + 1, { text: "д".repeat(6000) }));
+  const fit = (window: number, asked = "Вопрос?") =>
+    fitPages({ history: [user(asked)], settings: SETTINGS, pages, window, today: TODAY });
+
+  it("в обычное окно помещаются все", () => {
+    expect(fit(32_768)).toEqual(pages);
+  });
+
+  it("окно меньше — меньше страниц, а не обрывки всех; первые остаются", () => {
+    const some = fit(10_000);
+    expect(some.length).toBeGreaterThan(3);
+    expect(some.length).toBeLessThan(10);
+    expect(some).toEqual(pages.slice(0, some.length));
+  });
+
+  it("не меньше трёх, даже если места почти нет", () => {
+    expect(fit(8192, "и".repeat(9000))).toEqual(pages.slice(0, 3));
+  });
+});
+
 describe("webLinks", () => {
   it("скобки в адресе не ломают ссылку", () => {
     const links = webLinks([page(1, { url: "https://ru.wikipedia.org/wiki/Ada_(язык)" })]);
@@ -83,6 +104,7 @@ describe("webLinks", () => {
 });
 
 it("у ответа хранится только начало текста страницы", () => {
-  const web = webAnswer(["q"], [page(1, { text: `${"а".repeat(499)}🙂 дальше` })]);
+  const web = webAnswer(["q"], [page(1, { text: `${"а".repeat(499)}🙂 дальше` })], 52);
+  expect(web.found).toBe(52);
   expect(web.sources[0]?.text).toBe("а".repeat(499));
 });

@@ -167,6 +167,8 @@ export interface WebSource {
 export interface WebAnswer {
   queries: string[];
   sources: WebSource[];
+  /** Сколько страниц было в выдаче; у ответов до этапа 19.1 не указано. */
+  found?: number;
 }
 
 export interface ApiUsage {

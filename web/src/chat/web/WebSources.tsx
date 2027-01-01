@@ -15,9 +15,14 @@ export function WebMarkdown({ text, web }: { text: string; web: WebAnswer }) {
 
 /** Что искали и какие страницы нашли (этап 19). */
 export function WebSources({ web }: { web: WebAnswer }) {
+  const read = web.sources.filter((source) => source.full).length;
+  const count =
+    web.found === undefined
+      ? ""
+      : ` · найдено страниц: ${String(web.found)}, прочитано: ${String(read)}`;
   return (
     <section className="web-sources" aria-label="Источники">
-      <p className="muted">Искали: {quoted(web.queries)}</p>
+      <p className="muted">Искали: {quoted(web.queries) + count}</p>
       <ol>
         {web.sources.map((source) => (
           <li key={source.url}>

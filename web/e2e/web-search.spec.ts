@@ -98,6 +98,7 @@ test("поиск в интернете: ответ со ссылками, ист
   expect(asked[1]).toContain("Вышла версия 19 из описания");
   expect(homeVisits).toBe(0);
   const sources = chat.getByRole("region", { name: "Источники" });
+  await expect(sources).toContainText("найдено страниц: 1, прочитано: 0");
   await expect(sources).toContainText("только описание");
 
   // источники и переключатель переживают перезагрузку, в новом диалоге поиск выключен

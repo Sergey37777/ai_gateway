@@ -747,7 +747,7 @@ test("поиск не настроен на сервере — переключ�
 });
 
 test("поиск в интернете: запрос, страницы, ответ со ссылками, источники сохраняются", async () => {
-  const waiting: ((pages: (typeof PAGE)[]) => void)[] = [];
+  const waiting: ((answer: Awaited<ReturnType<Api["searchWeb"]>>) => void)[] = [];
   const searchWeb = vi.fn<Api["searchWeb"]>(
     () =>
       new Promise((resolve) => {
@@ -763,7 +763,10 @@ test("поиск в интернете: запрос, страницы, отве
   call(0).push({ end: true });
   expect(await screen.findByText("Ищет: «postgresql 19 новости»…")).toBeVisible();
   expect(searchWeb.mock.calls[0]?.[0]).toEqual(["postgresql 19 новости"]);
-  waiting[0]?.([PAGE, { ...PAGE, url: "https://b.example/", title: "Вторая", full: false }]);
+  waiting[0]?.({
+    pages: [PAGE, { ...PAGE, url: "https://b.example/", title: "Вторая", full: false }],
+    found: 52,
+  });
   await waitFor(() => {
     expect(calls).toHaveLength(2);
   });
@@ -774,7 +777,9 @@ test("поиск в интернете: запрос, страницы, отве
   expect(link).toHaveAttribute("href", PAGE.url);
   expect(link).toHaveAttribute("target", "_blank");
   const sources = screen.getByRole("region", { name: "Источники" });
-  expect(sources).toHaveTextContent("Искали: «postgresql 19 новости»");
+  expect(sources).toHaveTextContent(
+    "Искали: «postgresql 19 новости» · найдено страниц: 52, прочитано: 1",
+  );
   expect(within(sources).getByRole("link", { name: PAGE.title })).toHaveAttribute("href", PAGE.url);
   expect(sources).toHaveTextContent("19 ноября 2026");
   expect(sources).toHaveTextContent("только описание");
@@ -784,6 +789,7 @@ test("поиск в интернете: запрос, страницы, отве
   const saved = store.get("new-1")?.messages[1];
   expect(saved?.role === "assistant" && saved.web?.queries).toEqual(["postgresql 19 новости"]);
   expect(saved?.role === "assistant" && saved.web?.sources[0]?.text.length).toBe(500);
+  expect(saved?.role === "assistant" && saved.web?.found).toBe(52);
   expect(api.createConversation.mock.calls[0]?.[0].settings.web_search).toBe(true);
 });
 
@@ -791,7 +797,7 @@ test("ошибка поиска — ответа нет, «Повторить» 
   const searchWeb = vi
     .fn<Api["searchWeb"]>()
     .mockRejectedValueOnce(new ApiError("В интернете ничего не нашлось.", 404))
-    .mockResolvedValueOnce([PAGE]);
+    .mockResolvedValueOnce({ pages: [PAGE], found: 1 });
   const { user, call, calls } = setup({ config: WEB_CONFIG, searchWeb });
   await user.click(toggle());
   await send(user, "Вопрос");
@@ -810,7 +816,7 @@ test("ошибка поиска — ответа нет, «Повторить» 
 });
 
 test("«Стоп» во время поиска: запоздавшие страницы ничего не меняют", async () => {
-  const waiting: ((pages: (typeof PAGE)[]) => void)[] = [];
+  const waiting: ((answer: Awaited<ReturnType<Api["searchWeb"]>>) => void)[] = [];
   let signal: AbortSignal | undefined;
   const searchWeb: Api["searchWeb"] = (_queries, given) => {
     signal = given;
@@ -825,7 +831,7 @@ test("«Стоп» во время поиска: запоздавшие стра
   await screen.findByText(/^Ищет:/);
   await user.click(screen.getByRole("button", { name: "Стоп" }));
   expect(signal?.aborted).toBe(true);
-  waiting[0]?.([PAGE]);
+  waiting[0]?.({ pages: [PAGE], found: 1 });
   expect(await screen.findByText("остановлено")).toBeVisible();
   await new Promise((resolve) => {
     setTimeout(resolve, 20);

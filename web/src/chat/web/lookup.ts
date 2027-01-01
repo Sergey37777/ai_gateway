@@ -8,7 +8,7 @@ import { DEFAULT_WINDOW } from "../../record/context";
 import type { ChatSettings } from "../request";
 import type { ChatAction, ChatMessage } from "../state";
 import { askQueries } from "./query";
-import { buildWebRequest, webAnswer } from "./request";
+import { buildWebRequest, fitPages, webAnswer } from "./request";
 
 export interface LookupJob {
   /** Ответ, для которого ищут. */
@@ -29,10 +29,11 @@ export function webLookup(stream: typeof streamChat, search: typeof searchWeb) {
     const queries = await askQueries({ history, modelId, model, stream, signal, today });
     signal.throwIfAborted();
     apply({ type: "lookup", id, lookup: { step: "search", queries } });
-    const pages = await search(queries, signal);
+    const answer = await search(queries, signal);
     signal.throwIfAborted();
-    apply({ type: "found", id, web: webAnswer(queries, pages) });
     const window = model?.context_length ?? DEFAULT_WINDOW;
+    const pages = fitPages({ history, settings, pages: answer.pages, window, today });
+    apply({ type: "found", id, web: webAnswer(queries, pages, answer.found) });
     return buildWebRequest({ history, settings, pages, window, today });
   };
 }

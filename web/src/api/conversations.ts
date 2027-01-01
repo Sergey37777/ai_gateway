@@ -108,7 +108,9 @@ function parseWeb(value: unknown): WebAnswer | null {
   const queries = value["queries"].filter((query) => typeof query === "string");
   const sources = value["sources"].map(parseWebSource);
   const known = sources.filter((source) => source !== null);
-  return known.length === 0 || known.length < sources.length ? null : { queries, sources: known };
+  if (known.length === 0 || known.length < sources.length) return null;
+  const { found } = value;
+  return { queries, sources: known, ...(typeof found === "number" && { found }) };
 }
 
 function parseAssistant(value: Record<string, unknown>): ApiAssistantMessage | null {

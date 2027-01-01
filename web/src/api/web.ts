@@ -8,6 +8,12 @@ import type { WebSource } from "./types";
 /** Найденная страница: в отличие от источника ответа — с текстом целиком. */
 export type WebPage = WebSource;
 
+export interface WebFound {
+  pages: WebPage[];
+  /** Сколько разных страниц было в выдаче. */
+  found: number;
+}
+
 const invalid = () => new ApiError("Некорректный ответ сервера", null);
 
 /** Адрес станет ссылкой, поэтому только http(s). */
@@ -28,15 +34,18 @@ export function parseWebSource(value: unknown): WebSource | null {
   return { url, title, site, date, text, full };
 }
 
-/** 1–2 запроса → до пяти страниц с текстом. */
+/** До четырёх запросов → до десяти страниц с текстом. */
 export async function searchWeb(
   queries: readonly string[],
   signal: AbortSignal,
-): Promise<WebPage[]> {
+): Promise<WebFound> {
   const init = { ...jsonInit("POST", { queries }), signal };
   const data: unknown = JSON.parse(await (await request("/api/web/search", init)).text());
-  if (!isRecord(data) || !Array.isArray(data["sources"])) throw invalid();
-  return data["sources"].map(parseWebSource).filter((source) => source !== null);
+  if (!isRecord(data) || !Array.isArray(data["sources"]) || typeof data["found"] !== "number") {
+    throw invalid();
+  }
+  const pages = data["sources"].map(parseWebSource).filter((source) => source !== null);
+  return { pages, found: data["found"] };
 }
 
 async function allowed(init?: RequestInit): Promise<boolean> {
