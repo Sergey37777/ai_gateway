@@ -118,6 +118,6 @@ export const MCP_CLIENTS: readonly McpClient[] = [
         mcpServers: { [SERVER_NAME]: { type: "http", url, ...bearer("${AIGW_API_KEY}", auth) } },
       }),
     check:
-      "Программа должна показать три инструмента: search_archive, read_material, list_materials.",
+      "Программа должна показать семь инструментов, среди них search_archive и search_knowledge.",
   },
 ];

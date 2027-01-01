@@ -131,14 +131,23 @@ export function KnowledgeScreen({
       )}
       {error !== null && <ErrorBanner message={error} onRetry={refresh} />}
       <div
-        className={
-          list !== null && list.pages.length + list.proposals.length > 0
-            ? "knowledge knowledge-with-side"
-            : "knowledge"
-        }
+        className={[
+          "knowledge",
+          ...(list !== null && list.pages.length + list.proposals.length > 0
+            ? ["knowledge-with-side"]
+            : []),
+          ...(openId === null ? [] : ["knowledge-open"]),
+        ].join(" ")}
       >
         {list !== null && <KnowledgeSidebar list={list} activeId={openId} />}
-        <div className="knowledge-main">{content()}</div>
+        <div className="knowledge-main">
+          {openId !== null && (
+            <p className="knowledge-back">
+              <a href="#knowledge">← К списку</a>
+            </p>
+          )}
+          {content()}
+        </div>
       </div>
     </div>
   );

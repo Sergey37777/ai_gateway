@@ -5,6 +5,7 @@ import type * as agentsApi from "../api/agents";
 import type { Material } from "../api/agents";
 import { AgentAccess } from "./AgentAccess";
 import { ArchiveGuide } from "./ArchiveGuide";
+import { AGENT_RULES } from "./KnowledgeStep";
 import { MCP_CLIENTS } from "./mcpClients";
 
 const URL = "http://gw:8000/mcp";
@@ -135,4 +136,31 @@ test("незнакомый материал — переключателя не�
     expect(getMaterials).toHaveBeenCalled();
   });
   expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+});
+
+test("база знаний: текст для агента копируется целиком, обещание о правах уточнено", async () => {
+  const user = userEvent.setup();
+  // без secure context копирование идёт через выделенное поле
+  let copied = "";
+  const exec = () => {
+    copied = document.querySelector<HTMLTextAreaElement>("body > textarea")?.value ?? "";
+    return true;
+  };
+  Object.defineProperty(document, "execCommand", { value: exec, configurable: true });
+  render(<ArchiveGuide authRequired deps={fakeApi()} />);
+  const step = screen
+    .getByRole("heading", { name: /Научите агента пользоваться базой знаний/ })
+    .closest("li");
+  if (step === null) throw new Error("шага нет");
+  expect(within(step).getByText(/search_knowledge/)).toHaveTextContent("save_solution");
+  await user.click(within(step).getByRole("button", { name: "Копировать текст" }));
+  expect(copied).toBe(AGENT_RULES);
+  expect(AGENT_RULES.split("\n")).toHaveLength(6);
+  expect(screen.getByText(/только предлагать страницы для базы знаний/)).toBeInTheDocument();
+  expect(screen.queryByText(/открыт без ключа/)).not.toBeInTheDocument();
+});
+
+test("без ключа шлюза — предупреждение: предложить страницу может любой в сети", () => {
+  render(<ArchiveGuide authRequired={false} deps={fakeApi()} />);
+  expect(screen.getByText(/открыт без ключа/)).toBeInTheDocument();
 });

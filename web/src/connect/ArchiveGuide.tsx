@@ -2,6 +2,7 @@ import { useState } from "react";
 import type * as agentsApi from "../api/agents";
 import { CopyButton } from "../components/CopyButton";
 import { KeyCommands, LocalAddressWarning, Step } from "./Command";
+import { KnowledgeStep } from "./KnowledgeStep";
 import { MaterialsPicker } from "./MaterialsPicker";
 import { MCP_CLIENTS } from "./mcpClients";
 
@@ -23,14 +24,15 @@ export function ArchiveGuide({ authRequired, deps }: Props) {
       <p>
         Агент сам находит и читает в архиве то, что решили на встрече или записали в документе.
         Например: «Сделай авторизацию так, как договорились на последней встрече». Менять и удалять
-        он ничего не может. Подключение работает по стандарту MCP.
+        он ничего не может, только предлагать страницы для базы знаний. Подключение работает по
+        стандарту MCP.
       </p>
       <ol className="connect-steps">
         <Step title="1. Выберите, что видят агенты">
           <p>
-            По умолчанию закрыто всё. Прочитанное агент отправляет своей модели: у Claude Code и
-            Codex это обычно серверы Anthropic и OpenAI, у OpenCode с локальной моделью всё остаётся
-            в вашей сети.
+            По умолчанию записи, документы и диалоги закрыты. Прочитанное агент отправляет своей
+            модели: у Claude Code и Codex это обычно серверы Anthropic и OpenAI, у OpenCode с
+            локальной моделью всё остаётся в вашей сети.
           </p>
           <MaterialsPicker {...(deps !== undefined && { deps })} />
         </Step>
@@ -82,6 +84,8 @@ export function ArchiveGuide({ authRequired, deps }: Props) {
             }
           </p>
         </Step>
+
+        <KnowledgeStep authRequired={authRequired} />
       </ol>
 
       <section className="sheet" aria-labelledby="archive-problems">

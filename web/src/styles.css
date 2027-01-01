@@ -2610,6 +2610,11 @@ a.record-question:hover {
   margin-top: 12px;
 }
 
+.connect-rules {
+  margin-top: 12px;
+  white-space: pre-wrap;
+}
+
 .connect-problems dt {
   margin-top: 14px;
   font-weight: 500;
