@@ -12,11 +12,21 @@ export interface Usage {
   completion_tokens: number;
 }
 
+/**
+ * Другие варианты сообщения (этап 20), каждый — с продолжением разговора до конца.
+ * Показанный вариант — само сообщение; `index` — его место среди всех.
+ */
+export interface Variants {
+  index: number;
+  others: ChatMessage[][];
+}
+
 export interface UserMessage {
   id: number;
   role: "user";
   text: string;
   images: ImageAttachment[];
+  variants?: Variants;
 }
 
 export interface AssistantMessage {
@@ -33,6 +43,7 @@ export interface AssistantMessage {
   web?: WebAnswer;
   /** Идёт поиск; у готового ответа — нет. */
   lookup?: Lookup;
+  variants?: Variants;
 }
 
 /** Шаг поиска до ответа: модель составляет запрос, портал ищет. */
@@ -61,6 +72,8 @@ export type ChatAction =
   | { type: "stop"; id: number; model?: string }
   | { type: "edit"; id: number; text: string }
   | { type: "regenerate" }
+  /** Показать соседний вариант сообщения: `step` — −1 или 1. */
+  | { type: "variant"; id: number; step: number }
   | { type: "clear" }
   /** Открыт сохранённый диалог: сообщения заменяются (id выдаются заново). */
   | { type: "load"; messages: ChatMessage[] };
@@ -72,7 +85,35 @@ export const initialChatState: ChatState = {
   pending: null,
 };
 
-function withNewAnswer(state: ChatState, messages: ChatMessage[]): ChatState {
+/** Сообщение без вариантов: они переходят к тому, кто встаёт на его место. */
+function alone(message: ChatMessage): ChatMessage {
+  const { variants: _variants, ...own } = message;
+  return own;
+}
+
+/** Все варианты по порядку вместе с показанным (`tail` — он и его продолжение). */
+function allVariants(tail: ChatMessage[], variants: Variants | undefined): ChatMessage[][] {
+  const [head, ...rest] = tail;
+  if (head === undefined) return variants?.others ?? [];
+  const shown = [alone(head), ...rest];
+  if (variants === undefined) return [shown];
+  return [
+    ...variants.others.slice(0, variants.index),
+    shown,
+    ...variants.others.slice(variants.index),
+  ];
+}
+
+/** Поле `variants` нового, последнего варианта поверх прежних. */
+function after(others: ChatMessage[][]): { variants?: Variants } {
+  return others.length === 0 ? {} : { variants: { index: others.length, others } };
+}
+
+function withNewAnswer(
+  state: ChatState,
+  messages: ChatMessage[],
+  others: ChatMessage[][] = [],
+): ChatState {
   const id = state.nextId;
   const answer: AssistantMessage = {
     id,
@@ -83,6 +124,7 @@ function withNewAnswer(state: ChatState, messages: ChatMessage[]): ChatState {
     usage: null,
     error: null,
     model: null,
+    ...after(others),
   };
   return { messages: [...messages, answer], nextId: id + 1, streamingId: id, pending: id };
 }
@@ -168,14 +210,41 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
       const index = state.messages.findIndex((m) => m.id === action.id && m.role === "user");
       const original = state.messages[index];
       if (original?.role !== "user") return state;
-      const edited: UserMessage = { ...original, text: action.text };
+      const others = allVariants(state.messages.slice(index), original.variants);
+      const { id, role, images } = original;
+      const edited: UserMessage = { id, role, text: action.text, images, ...after(others) };
       return withNewAnswer(state, [...state.messages.slice(0, index), edited]);
     }
     case "regenerate": {
       if (state.streamingId !== null) return state;
       const lastMessage = state.messages.at(-1);
       if (lastMessage?.role !== "assistant") return state;
-      return withNewAnswer(state, state.messages.slice(0, -1));
+      // пустой ответ (ошибка, остановка до первого слова) хранить незачем
+      const others =
+        lastMessage.content === ""
+          ? (lastMessage.variants?.others ?? [])
+          : allVariants([lastMessage], lastMessage.variants);
+      return withNewAnswer(state, state.messages.slice(0, -1), others);
+    }
+    case "variant": {
+      if (state.streamingId !== null) return state;
+      const index = state.messages.findIndex((m) => m.id === action.id);
+      const variants = state.messages[index]?.variants;
+      if (variants === undefined) return state;
+      const all = allVariants(state.messages.slice(index), variants);
+      const target = variants.index + action.step;
+      const chosen = all[target];
+      if (chosen === undefined) return state;
+      const others = all.filter((_, i) => i !== target);
+      // новые id: скрытая ветка могла прийти с сервера или уже показываться
+      const shown = chosen.map((m, i) => ({ ...m, id: state.nextId + i }));
+      const head = shown[0];
+      if (head !== undefined) head.variants = { index: target, others };
+      return {
+        ...state,
+        messages: [...state.messages.slice(0, index), ...shown],
+        nextId: state.nextId + shown.length,
+      };
     }
     case "clear":
       // nextId сохраняется: id не повторяются, запоздавшие события старого диалога не совпадут

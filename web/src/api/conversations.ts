@@ -13,6 +13,7 @@ import type {
   ApiMessage,
   ApiUsage,
   ApiUserMessage,
+  ApiVariants,
   Conversation,
   ConversationItem,
   ConversationMeta,
@@ -137,11 +138,30 @@ function parseAssistant(value: Record<string, unknown>): ApiAssistantMessage | n
   };
 }
 
+/** `undefined` — вариантов нет, `null` — ответ не разобрать: молча потерять их нельзя. */
+function parseVariants(value: unknown): ApiVariants | null | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (!isRecord(value) || typeof value["index"] !== "number" || !Array.isArray(value["others"])) {
+    return null;
+  }
+  const others: ApiMessage[][] = [];
+  for (const tail of value["others"]) {
+    const messages = Array.isArray(tail) ? tail.map(parseMessage) : [];
+    const known = messages.filter((m) => m !== null);
+    if (known.length === 0 || known.length < messages.length) return null;
+    others.push(known);
+  }
+  return { index: value["index"], others };
+}
+
 export function parseMessage(value: unknown): ApiMessage | null {
   if (!isRecord(value)) return null;
-  if (value["role"] === "user") return parseUser(value);
-  if (value["role"] === "assistant") return parseAssistant(value);
-  return null;
+  const { role } = value;
+  const message =
+    role === "user" ? parseUser(value) : role === "assistant" ? parseAssistant(value) : null;
+  const variants = parseVariants(value["variants"]);
+  if (message === null || variants === null) return null;
+  return variants === undefined ? message : { ...message, variants };
 }
 
 export function parseMeta(value: unknown): ConversationMeta | null {

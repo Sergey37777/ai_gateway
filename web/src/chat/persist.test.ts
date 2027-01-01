@@ -121,6 +121,42 @@ describe("planWrite", () => {
   });
 });
 
+describe("варианты", () => {
+  const old = a("старый");
+  const other = { index: 1, others: [[old]] };
+  const api = { index: 1, others: saved(old).map((m) => [m]) };
+
+  test("переводятся в обе стороны вместе с картинками", () => {
+    const image = { name: "кот.png", dataUrl: "data:image/png;base64,AA==" };
+    const message: ChatMessage = {
+      ...q("новый"),
+      variants: { index: 0, others: [[q("было", [image]), { ...a("ответ"), variants: other }]] },
+    };
+    const sent = toApiMessage(message);
+    expect(sent?.variants?.others[0]?.[1]?.variants).toEqual(api);
+    if (sent === null) throw new Error("не сохраняется");
+    const [back] = fromApiMessages([sent], 0);
+    expect(back === undefined ? null : toApiMessage(back)).toEqual(sent);
+    expect(saved(q("без вариантов"))[0]).not.toHaveProperty("variants");
+  });
+
+  test("новый вариант и переключение — запись с этого места", () => {
+    const question = q("?");
+    const before = saved(question, old);
+    const next: ChatMessage = { ...a("новый"), variants: other };
+    expect(planWrite(before, [question, next])).toEqual({ from: 1, messages: saved(next) });
+    const back: ChatMessage = { ...old, variants: { index: 0, others: [[a("новый")]] } };
+    expect(planWrite(saved(question, next), [question, back])?.from).toBe(1);
+    expect(planWrite(saved(question, next), [question, next])).toBeNull();
+  });
+
+  test("повторный ответ в пути: сохранённый старый не трогается", () => {
+    const question = q("?");
+    const streaming: ChatMessage = { ...a("", "streaming"), variants: other };
+    expect(planWrite(saved(question, old), [question, streaming])).toBeNull();
+  });
+});
+
 test("hasUnsaved: перегенерация во время стрима — есть несохранённое", () => {
   const [question, old] = [q("привет"), a("старый")];
   expect(hasUnsaved(saved(question, old), [question, a("", "streaming")])).toBe(true);

@@ -5,12 +5,24 @@
  * состоянием и отвечает, с какой позиции и что записать (спецификация этапа 5, §7.4).
  */
 
-import type { ApiChatSettings, ApiMessage } from "../api/types";
+import type { ApiChatSettings, ApiMessage, ApiVariants } from "../api/types";
 import type { ChatSettings as RequestSettings } from "./request";
 import type { SettingsDraft } from "./settings";
-import type { ChatMessage } from "./state";
+import type { ChatMessage, Variants } from "./state";
 
 const TITLE_LENGTH = 60;
+
+function toApiVariants(variants: Variants | undefined): { variants?: ApiVariants } {
+  if (variants === undefined) return {};
+  return { variants: { index: variants.index, others: variants.others.map(persistable) } };
+}
+
+/** Id скрытых сообщений не важны: их выдаёт показ варианта. */
+function fromApiVariants(variants: ApiVariants | undefined): { variants?: Variants } {
+  if (variants === undefined) return {};
+  const others = variants.others.map((tail) => fromApiMessages(tail, 0));
+  return { variants: { index: variants.index, others } };
+}
 
 /** Сообщение для API; стримящийся ответ не сохраняется — `null`. */
 export function toApiMessage(message: ChatMessage): ApiMessage | null {
@@ -19,6 +31,7 @@ export function toApiMessage(message: ChatMessage): ApiMessage | null {
       role: "user",
       text: message.text,
       images: message.images.map((image) => ({ name: image.name, data_url: image.dataUrl })),
+      ...toApiVariants(message.variants),
     };
   }
   if (message.status === "streaming") return null;
@@ -31,6 +44,7 @@ export function toApiMessage(message: ChatMessage): ApiMessage | null {
     usage: message.usage,
     model: message.model,
     ...(message.web !== undefined && { web: message.web }),
+    ...toApiVariants(message.variants),
   };
 }
 
@@ -44,6 +58,7 @@ export function fromApiMessages(list: ApiMessage[], firstId: number): ChatMessag
         role: "user",
         text: message.text,
         images: message.images.map((image) => ({ name: image.name, dataUrl: image.data_url })),
+        ...fromApiVariants(message.variants),
       };
     }
     return {
@@ -56,6 +71,7 @@ export function fromApiMessages(list: ApiMessage[], firstId: number): ChatMessag
       error: message.error,
       model: message.model,
       ...(message.web !== undefined && { web: message.web }),
+      ...fromApiVariants(message.variants),
     };
   });
 }
@@ -65,8 +81,21 @@ export function persistable(messages: ChatMessage[]): ApiMessage[] {
   return messages.map(toApiMessage).filter((m): m is ApiMessage => m !== null);
 }
 
+function sameVariants(a: ApiVariants | undefined, b: ApiVariants | undefined): boolean {
+  if (a === undefined || b === undefined) return a === b;
+  return (
+    a.index === b.index &&
+    a.others.length === b.others.length &&
+    a.others.every((tail, i) => {
+      const other = b.others[i] ?? [];
+      return tail.length === other.length && firstDifference(tail, other) === tail.length;
+    })
+  );
+}
+
 /** Поле за полем, без сериализации: data URL картинок — мегабайты, сравнение строк дешевле. */
 function same(a: ApiMessage, b: ApiMessage): boolean {
+  if (!sameVariants(a.variants, b.variants)) return false;
   if (a.role === "user" || b.role === "user") {
     return (
       a.role === "user" &&

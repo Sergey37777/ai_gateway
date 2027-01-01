@@ -151,3 +151,85 @@ test("finish / stop / fail записывают модель ответа", () =
   s = chatReducer(s, { type: "fail", id: last(s).id, message: "x", model: "m3" });
   expect(last(s)).toMatchObject({ status: "error", model: "m3" });
 });
+
+/** Тексты показанной ветки. */
+function texts(state: ChatState): string[] {
+  return state.messages.map((m) => (m.role === "user" ? m.text : m.content));
+}
+
+function answered(state: ChatState, content: string): ChatState {
+  const id = last(state).id;
+  return chatReducer(chatReducer(state, { type: "delta", id, content }), { type: "finish", id });
+}
+
+function at(state: ChatState, index: number) {
+  const message = state.messages[index];
+  if (message === undefined) throw new Error(`нет сообщения ${String(index)}`);
+  return message;
+}
+
+function step(state: ChatState, index: number, by: number): ChatState {
+  return chatReducer(state, { type: "variant", id: at(state, index).id, step: by });
+}
+
+test("правка вопроса ничего не стирает: прежнее продолжение — другой вариант", () => {
+  let s = twoTurns();
+  s = answered(chatReducer(s, { type: "edit", id: at(s, 0).id, text: "раз-2" }), "ответ 1-2");
+  expect(texts(s)).toEqual(["раз-2", "ответ 1-2"]);
+  expect(at(s, 0).variants).toMatchObject({ index: 1 });
+
+  s = step(s, 0, -1);
+  expect(texts(s)).toEqual(["раз", "ответ 1", "два", "ответ 2"]);
+  expect(at(s, 0).variants).toMatchObject({ index: 0 });
+  expect(texts(step(s, 0, 1))).toEqual(["раз-2", "ответ 1-2"]);
+});
+
+test("варианты идут по порядку появления, за край не выйти", () => {
+  let s = twoTurns();
+  s = answered(chatReducer(s, { type: "regenerate" }), "ответ 2-2");
+  s = step(s, 3, -1);
+  // новый вариант — последний, даже если показан был первый
+  s = answered(chatReducer(s, { type: "regenerate" }), "ответ 2-3");
+  expect(at(s, 3).variants).toMatchObject({ index: 2 });
+  const seen = [last(s).content];
+  for (let i = 0; i < 2; i += 1) {
+    s = step(s, 3, -1);
+    seen.push(last(s).content);
+  }
+  expect(seen).toEqual(["ответ 2-3", "ответ 2-2", "ответ 2"]);
+  expect(step(s, 3, -1)).toBe(s);
+});
+
+test("варианты внутри скрытой ветки сохраняются", () => {
+  let s = twoTurns();
+  s = answered(chatReducer(s, { type: "regenerate" }), "ответ 2-2");
+  s = answered(chatReducer(s, { type: "edit", id: at(s, 0).id, text: "иначе" }), "иной ответ");
+  s = step(s, 0, -1);
+  expect(texts(s)).toEqual(["раз", "ответ 1", "два", "ответ 2-2"]);
+  expect(texts(step(s, 3, -1))).toEqual(["раз", "ответ 1", "два", "ответ 2"]);
+});
+
+test("пустой ответ с ошибкой при повторе вариантом не становится", () => {
+  let s = run({ type: "send", text: "?", images: [] });
+  s = chatReducer(s, { type: "fail", id: last(s).id, message: "нет связи" });
+  s = answered(chatReducer(s, { type: "regenerate" }), "ответ");
+  expect(at(s, 1).variants).toBeUndefined();
+
+  // готовый ответ пережил неудачный повтор, а сама неудача — нет
+  s = chatReducer(s, { type: "regenerate" });
+  s = chatReducer(s, { type: "fail", id: last(s).id, message: "нет связи" });
+  expect(at(s, 1).variants).toMatchObject({ index: 1 });
+  s = answered(chatReducer(s, { type: "regenerate" }), "ответ 2");
+  expect(at(s, 1).variants?.others).toHaveLength(1);
+  expect(last(step(s, 1, -1)).content).toBe("ответ");
+});
+
+test("во время ответа варианты не переключаются; id после переключения — новые", () => {
+  let s = twoTurns();
+  s = chatReducer(s, { type: "regenerate" });
+  expect(step(s, 3, -1)).toBe(s);
+  s = answered(s, "ответ 2-2");
+  const ids = new Set(s.messages.map((m) => m.id));
+  const shown = step(s, 3, -1);
+  expect(ids.has(last(shown).id)).toBe(false);
+});

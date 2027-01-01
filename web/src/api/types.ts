@@ -174,10 +174,17 @@ export interface ApiUsage {
   completion_tokens: number;
 }
 
+/** Другие варианты сообщения (этап 20): `index` — место показанного среди всех. */
+export interface ApiVariants {
+  index: number;
+  others: ApiMessage[][];
+}
+
 export interface ApiUserMessage {
   role: "user";
   text: string;
   images: { name: string; data_url: string }[];
+  variants?: ApiVariants;
 }
 
 export interface ApiAssistantMessage {
@@ -189,6 +196,7 @@ export interface ApiAssistantMessage {
   usage: ApiUsage | null;
   model: string | null;
   web?: WebAnswer;
+  variants?: ApiVariants;
 }
 
 export type ApiMessage = ApiUserMessage | ApiAssistantMessage;

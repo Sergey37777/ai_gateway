@@ -6,6 +6,7 @@ import {
   getConversation,
   listConversations,
   parseConversation,
+  parseMessage,
   patchConversation,
   replaceTail,
 } from "./conversations";
@@ -217,4 +218,15 @@ test("вопросы к записи: фильтр списка и привяз�
   const transcription = { id: "t1", context: "[00:00] Привет" };
   await createConversation({ title: "Конспект", settings: SETTINGS, messages: [], transcription });
   expect(bodyOf(lastCall().init)).toMatchObject({ transcription });
+});
+
+test("варианты сообщения разбираются; битые — ошибка, а не потеря", () => {
+  const user = { role: "user", text: "Было", images: [] };
+  const message = { ...user, text: "Стало", variants: { index: 1, others: [[user]] } };
+  expect(parseMessage(message)).toEqual(message);
+  expect(parseMessage({ ...user, variants: null })).toEqual(user);
+  expect(
+    parseMessage({ ...message, variants: { index: 1, others: [[{ role: "?" }]] } }),
+  ).toBeNull();
+  expect(parseMessage({ ...message, variants: { index: 1, others: [[]] } })).toBeNull();
 });
