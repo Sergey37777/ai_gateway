@@ -4,6 +4,7 @@ import * as modelsApi from "../api/models";
 import type { CatalogItem, GpuInfo, ModelList } from "../api/models";
 import type { UiConfig } from "../api/types";
 import { ErrorBanner } from "../components/ErrorBanner";
+import { Parts, type Part } from "../components/Parts";
 import { usePolling } from "../history/poll";
 import { CatalogCard } from "./CatalogCard";
 import { formatGb, formatTokens, isGoodFit, looksLikeSource, memoryOf, recommend } from "./fit";
@@ -23,6 +24,8 @@ interface Props {
   /** Подмена API в тестах. */
   deps?: Deps;
 }
+
+type PartId = "installed" | "catalog" | "cloud";
 
 const SEARCH_DELAY = 400;
 const POLL_INTERVAL = 1500;
@@ -55,6 +58,7 @@ export function ModelsScreen({ config, onModelsChange, cloud, deps }: Props) {
   const query = search.q;
   const [everyone, setEveryone] = useState(false);
   const [onlyFit, setOnlyFit] = useState(true);
+  const [part, setPart] = useState<PartId>("installed");
   const [limit, setLimit] = useState(PAGE);
   const [found, setFound] = useState<CatalogItem[] | null>(null);
   const [searchError, setSearchError] = useState<string | null>(null);
@@ -166,6 +170,167 @@ export function ModelsScreen({ config, onModelsChange, cloud, deps }: Props) {
         });
   const pending = shown.some((item) => !item.gated && !details.has(item.source));
 
+  const parts: Part<PartId>[] = [
+    {
+      id: "installed",
+      label: "Установленные",
+      column: "main",
+      content: (
+        <>
+          {" "}
+          {list !== null && (
+            <section aria-labelledby="models-installed" className="stack">
+              <h3 id="models-installed">Чат-модели</h3>
+              <InstalledList
+                list={list}
+                fixed={config.models.filter(
+                  (m) => m.kind === "chat" && m.cloud !== true && !installedNames.has(m.id),
+                )}
+                onContext={(name, tokens) => {
+                  act(api.setModelContext(name, tokens));
+                }}
+                onCheck={(name) => {
+                  act(api.checkModel(name));
+                }}
+                onDelete={(name) => {
+                  const model = list.data.find((m) => m.name === name);
+                  if (
+                    model !== undefined &&
+                    !window.confirm(`Удалить модель ${name} с диска (${formatGb(model.size)})?`)
+                  ) {
+                    return;
+                  }
+                  act(api.deleteModel(name));
+                }}
+                onAdopt={(source) => {
+                  setInput(source);
+                  setSearch({ q: source });
+                  setPart("catalog");
+                }}
+              />
+            </section>
+          )}
+          <p className="muted">
+            {"Эти модели можно подключить к ИИ-агенту: "}
+            <a href="#connect">инструкция для OpenCode</a>.
+          </p>
+        </>
+      ),
+    },
+    {
+      id: "catalog",
+      label: "Каталог",
+      column: "main",
+      content: (
+        <section aria-labelledby="models-catalog" className="stack">
+          <h3 id="models-catalog">Каталог локальных моделей</h3>
+          <div className="history-search">
+            <input
+              type="search"
+              aria-label="Поиск моделей"
+              placeholder="Название, ссылка Hugging Face или имя в Ollama (gemma4:12b)"
+              value={input}
+              onChange={(event) => {
+                setInput(event.target.value);
+              }}
+            />
+          </div>
+          <div className="models-options">
+            <label>
+              {"Нужное окно "}
+              <select
+                value={settings.tokens}
+                onChange={(event) => {
+                  change({ tokens: Number(event.target.value) });
+                }}
+              >
+                {TARGETS.map((count) => (
+                  <option key={count} value={count}>
+                    {formatTokens(count)}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="checkbox">
+              <input
+                type="checkbox"
+                checked={onlyFit}
+                onChange={(event) => {
+                  setOnlyFit(event.target.checked);
+                }}
+              />
+              {" Только те, что поместятся"}
+            </label>
+            <label className="checkbox">
+              <input
+                type="checkbox"
+                checked={everyone}
+                onChange={(event) => {
+                  setEveryone(event.target.checked);
+                }}
+              />
+              {" Все авторы, включая любительские сборки"}
+            </label>
+          </div>
+          {searchError !== null && !exact && (
+            <ErrorBanner
+              message={searchError}
+              onRetry={() => {
+                setSearch({ q: query });
+              }}
+            />
+          )}
+          {found === null && searchError === null && !exact && <p className="muted">Загрузка…</p>}
+          {memory !== null && visible.length > 0 && (
+            <ul className="model-list">
+              {visible.map((item) => (
+                <CatalogCard
+                  key={item.source}
+                  item={item}
+                  details={details.get(item.source)}
+                  memory={memory}
+                  tokens={settings.tokens}
+                  taken={taken}
+                  initiallyOpen={exact}
+                  onInstall={async (body) => {
+                    await api.installModel(body);
+                    await reload();
+                    // ход установки виден среди установленных
+                    setPart("installed");
+                  }}
+                />
+              ))}
+            </ul>
+          )}
+          {(found !== null || exact) &&
+            !pending &&
+            visible.length === 0 &&
+            searchError === null && (
+              <p className="muted">
+                {shown.length === 0
+                  ? "Ничего не нашлось."
+                  : "Среди показанных ни одна не помещается целиком — уменьшите окно или снимите фильтр."}
+              </p>
+            )}
+          {items.length > limit && (
+            <button
+              type="button"
+              className="button-secondary history-more"
+              onClick={() => {
+                setLimit((n) => n + PAGE);
+              }}
+            >
+              Показать ещё
+            </button>
+          )}
+        </section>
+      ),
+    },
+  ];
+  if (cloud !== undefined) {
+    parts.push({ id: "cloud", label: "Облако и шлюзы", column: "main", content: cloud });
+  }
+
   return (
     <div className="models">
       {error !== null && (
@@ -223,142 +388,7 @@ export function ModelsScreen({ config, onModelsChange, cloud, deps }: Props) {
         </section>
       )}
 
-      {list !== null && (
-        <section aria-labelledby="models-installed" className="stack">
-          <h3 id="models-installed">Чат-модели</h3>
-          <InstalledList
-            list={list}
-            fixed={config.models.filter(
-              (m) => m.kind === "chat" && m.cloud !== true && !installedNames.has(m.id),
-            )}
-            onContext={(name, tokens) => {
-              act(api.setModelContext(name, tokens));
-            }}
-            onCheck={(name) => {
-              act(api.checkModel(name));
-            }}
-            onDelete={(name) => {
-              const model = list.data.find((m) => m.name === name);
-              if (
-                model !== undefined &&
-                !window.confirm(`Удалить модель ${name} с диска (${formatGb(model.size)})?`)
-              ) {
-                return;
-              }
-              act(api.deleteModel(name));
-            }}
-            onAdopt={(source) => {
-              setInput(source);
-              setSearch({ q: source });
-            }}
-          />
-        </section>
-      )}
-
-      <p className="muted">
-        {"Эти модели можно подключить к ИИ-агенту: "}
-        <a href="#connect">инструкция для OpenCode</a>.
-      </p>
-
-      {cloud}
-
-      <section aria-labelledby="models-catalog" className="stack">
-        <h3 id="models-catalog">Каталог локальных моделей</h3>
-        <div className="history-search">
-          <input
-            type="search"
-            aria-label="Поиск моделей"
-            placeholder="Название, ссылка Hugging Face или имя в Ollama (gemma4:12b)"
-            value={input}
-            onChange={(event) => {
-              setInput(event.target.value);
-            }}
-          />
-        </div>
-        <div className="models-options">
-          <label>
-            {"Нужное окно "}
-            <select
-              value={settings.tokens}
-              onChange={(event) => {
-                change({ tokens: Number(event.target.value) });
-              }}
-            >
-              {TARGETS.map((count) => (
-                <option key={count} value={count}>
-                  {formatTokens(count)}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="checkbox">
-            <input
-              type="checkbox"
-              checked={onlyFit}
-              onChange={(event) => {
-                setOnlyFit(event.target.checked);
-              }}
-            />
-            {" Только те, что поместятся"}
-          </label>
-          <label className="checkbox">
-            <input
-              type="checkbox"
-              checked={everyone}
-              onChange={(event) => {
-                setEveryone(event.target.checked);
-              }}
-            />
-            {" Все авторы, включая любительские сборки"}
-          </label>
-        </div>
-        {searchError !== null && !exact && (
-          <ErrorBanner
-            message={searchError}
-            onRetry={() => {
-              setSearch({ q: query });
-            }}
-          />
-        )}
-        {found === null && searchError === null && !exact && <p className="muted">Загрузка…</p>}
-        {memory !== null && visible.length > 0 && (
-          <ul className="model-list">
-            {visible.map((item) => (
-              <CatalogCard
-                key={item.source}
-                item={item}
-                details={details.get(item.source)}
-                memory={memory}
-                tokens={settings.tokens}
-                taken={taken}
-                initiallyOpen={exact}
-                onInstall={async (body) => {
-                  await api.installModel(body);
-                  await reload();
-                }}
-              />
-            ))}
-          </ul>
-        )}
-        {(found !== null || exact) && !pending && visible.length === 0 && searchError === null && (
-          <p className="muted">
-            {shown.length === 0
-              ? "Ничего не нашлось."
-              : "Среди показанных ни одна не помещается целиком — уменьшите окно или снимите фильтр."}
-          </p>
-        )}
-        {items.length > limit && (
-          <button
-            type="button"
-            className="button-secondary history-more"
-            onClick={() => {
-              setLimit((n) => n + PAGE);
-            }}
-          >
-            Показать ещё
-          </button>
-        )}
-      </section>
+      <Parts<PartId> label="Разделы моделей" parts={parts} selected={part} onSelect={setPart} />
     </div>
   );
 }

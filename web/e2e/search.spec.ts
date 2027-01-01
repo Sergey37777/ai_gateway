@@ -24,7 +24,9 @@ async function expectNoOverflow(page: Page) {
 test("запись находится поиском и открывается на найденном месте", async ({ page }) => {
   await page.goto("/");
   await page.getByLabel("Аудио или видео файл").setInputFiles(HELLO_WAV);
-  await expect(page.locator(".transcript-text")).toContainText(/hello/i, { timeout: 120_000 });
+  await expect(page.locator(".transcript-sheet .segments")).toContainText(/hello/i, {
+    timeout: 120_000,
+  });
   const id = page.url().split("#history/")[1] ?? "";
 
   // индексация идёт в фоне раз в полминуты

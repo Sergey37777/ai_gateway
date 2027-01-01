@@ -43,6 +43,7 @@ export const UtteranceRow = memo(function UtteranceRow({
         <button
           type="button"
           className="segment-time"
+          title="Перемотать сюда; можно нажать и на слово"
           onClick={() => {
             onSeek(utterance.start);
           }}

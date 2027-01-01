@@ -43,12 +43,34 @@
   gap: 10px;
 }
 
-.knowledge-head {
-  justify-content: space-between;
+/* название решения бывает длинным: оно важнее одной строки */
+.knowledge-main .page-bar {
+  flex-wrap: nowrap;
   align-items: flex-start;
 }
 
-.knowledge-head p,
+.knowledge-main .page-bar h2,
+.knowledge-main .page-bar-meta {
+  white-space: normal;
+}
+
+.knowledge-open-note {
+  margin: 0;
+}
+
+/* пока пусто — по центру колонки */
+.knowledge:not(.knowledge-with-side) {
+  width: 100%;
+  max-width: 640px;
+  margin: 12vh auto 0;
+}
+
+.knowledge:not(.knowledge-with-side) + .knowledge-open-note {
+  width: 100%;
+  max-width: 640px;
+  margin: 0 auto;
+}
+
 .knowledge-main header p {
   margin: 6px 0 0;
 }

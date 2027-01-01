@@ -128,12 +128,6 @@ export function KnowledgeScreen({
 
   return (
     <div className="stack">
-      {!authRequired && (
-        <p className="knowledge-note">
-          Портал открыт без ключа: предложить страницу может любой в вашей сети. Ключ задаётся в
-          AIGW_API_KEY на сервере.
-        </p>
-      )}
       {error !== null && <ErrorBanner message={error} onRetry={refresh} />}
       <div
         className={[
@@ -154,6 +148,12 @@ export function KnowledgeScreen({
           {content()}
         </div>
       </div>
+      {!authRequired && (
+        <p className="muted small knowledge-open-note">
+          Портал открыт без ключа: предложить страницу может любой в вашей сети. Ключ задаётся в
+          AIGW_API_KEY на сервере.
+        </p>
+      )}
     </div>
   );
 }

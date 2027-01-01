@@ -13,7 +13,9 @@ test("разметка спикеров: реплики, переименова�
   await expect(page).toHaveURL(/#history\/[0-9a-f-]+$/);
 
   // сначала текст, потом разметка (первый запуск скачивает модели разметки)
-  await expect(page.locator(".transcript-text")).toContainText(/morning/i, { timeout: 120_000 });
+  await expect(page.locator(".transcript-sheet .segments")).toContainText(/morning/i, {
+    timeout: 120_000,
+  });
   const legend = page.getByRole("region", { name: "Спикеры" });
   await expect(legend).toBeVisible({ timeout: 180_000 });
   await expect(legend.locator(".speaker")).toHaveCount(2);
@@ -27,6 +29,7 @@ test("разметка спикеров: реплики, переименова�
   await expect(page.locator(".utterance").first()).toContainText("Анна");
 
   const downloadPromise = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Действия с записью" }).click();
   await page.getByRole("button", { name: "txt" }).click();
   const content = await readFile(await (await downloadPromise).path(), "utf8");
   expect(content).toMatch(/^Анна: Good morning/);

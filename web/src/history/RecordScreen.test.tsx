@@ -83,10 +83,14 @@ function setup(d: ReturnType<typeof deps>, localFile: File | null = null) {
   return { user, onDeleted };
 }
 
+/** Редкие действия записи — в «⋯». */
+const openMenu = (user: { click: (element: Element) => Promise<void> }) =>
+  user.click(screen.getByRole("button", { name: "Действия с записью" }));
+
 test("готовая запись: текст, слова и плеер по аудио с сервера", async () => {
   const d = deps();
   setup(d);
-  expect(await screen.findByText("Привет мир")).toBeInTheDocument();
+  expect(await screen.findByText("мир")).toBeInTheDocument();
   expect(screen.getByRole("heading", { name: "Совещание" })).toBeInTheDocument();
   expect(document.querySelectorAll(".word")).toHaveLength(2);
   expect(d.getAudio).toHaveBeenCalledWith("job-1");
@@ -96,7 +100,7 @@ test("готовая запись: текст, слова и плеер по а�
 test("свежая загрузка играет локальный файл (видео)", async () => {
   const d = deps();
   setup(d, new File(["v"], "clip.mp4", { type: "video/mp4" }));
-  await screen.findByText("Привет мир");
+  await screen.findByText("мир");
   expect(d.getAudio).not.toHaveBeenCalled();
   expect(document.querySelector("video")).not.toBeNull();
 });
@@ -118,7 +122,7 @@ test("идёт распознавание: ход, отмена, опрос до
   await user.click(screen.getByRole("button", { name: "Отмена" }));
   expect(d.cancelTranscription).toHaveBeenCalledWith("job-1");
   await vi.advanceTimersByTimeAsync(2000);
-  expect(await screen.findByText("Привет мир")).toBeInTheDocument();
+  expect(await screen.findByText("мир")).toBeInTheDocument();
 });
 
 const tick = (ms: number) =>
@@ -160,7 +164,7 @@ test("текст появляется по ходу распознавания �
   await tick(1500);
   expect(screen.getByText("Три")).toBeInTheDocument();
   audio.send?.(new Blob(["opus"]));
-  expect(await screen.findByText("Привет мир")).toBeInTheDocument();
+  expect(await screen.findByText("мир")).toBeInTheDocument();
   expect(screen.queryByText("Три")).not.toBeInTheDocument();
 });
 
@@ -222,13 +226,15 @@ test("ошибка без возможности повтора — кнопки
 test("переименование: Enter сохраняет, Escape отменяет", async () => {
   const d = deps();
   const { user } = setup(d);
-  await screen.findByText("Привет мир");
+  await screen.findByText("мир");
+  await openMenu(user);
   await user.click(screen.getByRole("button", { name: "Переименовать" }));
   const input = screen.getByRole("textbox", { name: "Название" });
   await user.clear(input);
   await user.type(input, "Планёрка{Enter}");
   expect(d.renameTranscription).toHaveBeenCalledWith("job-1", "Планёрка");
   expect(await screen.findByRole("heading", { name: "Планёрка" })).toBeInTheDocument();
+  await openMenu(user);
   await user.click(screen.getByRole("button", { name: "Переименовать" }));
   await user.type(screen.getByRole("textbox", { name: "Название" }), "x{Escape}");
   expect(d.renameTranscription).toHaveBeenCalledTimes(1);
@@ -239,7 +245,8 @@ test("удаление с подтверждением", async () => {
   const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
   const d = deps();
   const { user, onDeleted } = setup(d);
-  await screen.findByText("Привет мир");
+  await screen.findByText("мир");
+  await openMenu(user);
   await user.click(screen.getByRole("button", { name: "Удалить" }));
   expect(confirm).toHaveBeenCalled();
   expect(d.deleteTranscription).toHaveBeenCalledWith("job-1");
@@ -281,10 +288,12 @@ function setupDiarization(d: ReturnType<typeof deps>) {
   return user;
 }
 
-test("разметка не настроена — панели нет", async () => {
-  setup(deps());
-  await screen.findByText("Привет мир");
-  expect(screen.queryByRole("region", { name: "Разметка спикеров" })).toBeNull();
+test("разметка не настроена — в меню её нет", async () => {
+  const { user } = setup(deps());
+  await screen.findByText("мир");
+  await openMenu(user);
+  expect(screen.getByRole("button", { name: "Переименовать" })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Разметить спикеров" })).toBeNull();
 });
 
 test("разметка: запуск с числом спикеров, ход, готовый результат", async () => {
@@ -305,7 +314,8 @@ test("разметка: запуск с числом спикеров, ход, �
     ),
   });
   const user = setupDiarization(d);
-  await screen.findByText("Привет мир");
+  await screen.findByText("мир");
+  await openMenu(user);
   await user.selectOptions(screen.getByLabelText("Спикеров"), "3");
   await user.click(screen.getByRole("button", { name: "Разметить спикеров" }));
   expect(d.requestDiarization).toHaveBeenCalledWith("job-1", 3);
@@ -315,6 +325,7 @@ test("разметка: запуск с числом спикеров, ход, �
   expect(await screen.findByRole("region", { name: "Спикеры" })).toBeInTheDocument();
   expect(d.getResult).toHaveBeenCalledTimes(2);
   expect(d.getAudio).toHaveBeenCalledTimes(1);
+  await openMenu(user);
   expect(screen.getByRole("button", { name: "Разметить заново" })).toBeInTheDocument();
 });
 
@@ -369,6 +380,7 @@ test("разметка: переименование спикера и снят�
   expect(d.renameSpeakers).toHaveBeenCalledWith("job-1", { S1: "Иван" });
   expect(await screen.findByRole("button", { name: "Иван" })).toBeInTheDocument();
 
+  await openMenu(user);
   await user.click(screen.getByRole("button", { name: "Убрать разметку" }));
   expect(d.clearSpeakers).toHaveBeenCalledWith("job-1");
   await vi.waitFor(() => {
@@ -401,7 +413,8 @@ test("переименование спикера перечитывает за�
       />
     </ActionsProvider>,
   );
-  await screen.findByRole("region", { name: "Задачи и решения" });
+  await user.click(await screen.findByRole("radio", { name: "Задачи" }));
+  expect(screen.getByRole("region", { name: "Задачи и решения" })).toBeVisible();
   expect(getBoard).toHaveBeenCalledTimes(1);
   await user.click(screen.getByRole("button", { name: "Спикер 1" }));
   await user.type(screen.getByRole("textbox", { name: "Имя: Спикер 1" }), "Иван{Enter}");
@@ -414,22 +427,26 @@ test("правка строки и возврат исходного текст�
   const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValue(true);
   const d = deps();
   const { user } = setup(d);
-  await screen.findByText("Привет мир");
+  await screen.findByText("мир");
   await user.click(screen.getByRole("button", { name: "Править строку 00:00:00" }));
   const field = screen.getByRole("textbox", { name: "Текст строки 00:00:00" });
   await user.clear(field);
   await user.type(field, "Привет Мир{Enter}");
   expect(d.editResult).toHaveBeenCalledWith("job-1", { words: [0, 2] }, "Привет Мир", 0);
-  expect(await screen.findByText("Привет Мир")).toBeInTheDocument();
+  expect(await screen.findByText("Мир")).toBeInTheDocument();
   expect(d.getAudio).toHaveBeenCalledTimes(1);
 
-  const reset = screen.getByRole("button", { name: "Вернуть исходный текст" });
-  await user.click(reset);
+  const reset = async () => {
+    await openMenu(user);
+    await user.click(screen.getByRole("button", { name: "Вернуть исходный текст" }));
+  };
+  await reset();
   expect(d.resetResult).not.toHaveBeenCalled();
-  await user.click(reset);
+  await reset();
   expect(d.resetResult).toHaveBeenCalledWith("job-1", 1);
-  expect(await screen.findByText("Привет мир")).toBeInTheDocument();
-  expect(screen.queryByText("Текст исправлен")).toBeNull();
+  expect(await screen.findByText("мир")).toBeInTheDocument();
+  await openMenu(user);
+  expect(screen.queryByRole("button", { name: "Вернуть исходный текст" })).toBeNull();
   confirm.mockRestore();
 });
 
@@ -439,13 +456,20 @@ test("откат при чужой правке: сообщение и свеж�
     getResult: vi
       .fn<(id: string) => Promise<Transcription>>()
       .mockResolvedValueOnce(EDITED)
-      .mockResolvedValue({ ...EDITED, text: "Из другой вкладки", revision: 7 }),
+      .mockResolvedValue({
+        ...EDITED,
+        segments: [{ id: 0, start: 0, end: 2, text: " Из другой вкладки" }],
+        words: [],
+        revision: 7,
+      }),
     resetResult: vi.fn<typeof api.resetResult>(() =>
       Promise.reject(new ApiError("Запись изменена", 409, "transcription_conflict")),
     ),
   });
   const { user } = setup(d);
-  await user.click(await screen.findByRole("button", { name: "Вернуть исходный текст" }));
+  await screen.findByText("Мир");
+  await openMenu(user);
+  await user.click(screen.getByRole("button", { name: "Вернуть исходный текст" }));
   expect(await screen.findByRole("alert")).toHaveTextContent("Запись изменена");
   expect(await screen.findByText("Из другой вкладки")).toBeInTheDocument();
 });
@@ -462,7 +486,7 @@ test("вопросы к записи: карточка — только при �
     questionDeps: { ...questions, streamChat: stream.streamChat },
   };
   const view = render(<RecordScreen {...props} />);
-  await screen.findByText("Привет мир");
+  await screen.findByText("мир");
   expect(screen.queryByRole("region", { name: "Спросить о записи" })).toBeNull();
   view.rerender(<RecordScreen {...props} chatModels={[{ id: "gemma", kind: "chat" }]} />);
   const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
@@ -494,7 +518,7 @@ test("запись открыта во время первой разметки 
       deps={deps({ getTranscription, getResult })}
     />,
   );
-  await screen.findByText("Привет мир");
+  await screen.findByText("мир");
   await vi.advanceTimersByTimeAsync(2000);
   expect(getResult).toHaveBeenCalledTimes(1);
   getResult.mockResolvedValue({ ...RESULT, speakers });
@@ -545,4 +569,76 @@ test.each([
   expect(scroll.mock.contexts).toEqual([active]);
   expect(document.querySelector("audio")?.currentTime).toBe(audio ? at : undefined);
   expect(play).not.toHaveBeenCalled();
+});
+
+test("пока правят строку, исходный текст не вернуть", async () => {
+  const d = deps({
+    getResult: vi.fn<(id: string) => Promise<Transcription>>(() => Promise.resolve(EDITED)),
+  });
+  const { user } = setup(d);
+  await screen.findByText("Мир");
+  await user.click(screen.getByRole("button", { name: "Править строку 00:00:00" }));
+  await openMenu(user);
+  expect(screen.getByRole("button", { name: "Вернуть исходный текст" })).toBeDisabled();
+});
+
+test("скачивание — в меню; пока запись распознаётся, меню нет", async () => {
+  const d = deps({
+    getTranscription: vi
+      .fn<JobFn>()
+      .mockResolvedValueOnce(job({ status: "running", progress: 0.1 }))
+      .mockResolvedValue(job()),
+  });
+  const { user } = setup(d);
+  await screen.findByText(/^Распознаётся/);
+  expect(screen.queryByRole("button", { name: "Действия с записью" })).toBeNull();
+  await vi.advanceTimersByTimeAsync(2000);
+  await screen.findByText("мир");
+  await openMenu(user);
+  for (const format of ["txt", "srt", "vtt", "json"]) {
+    expect(screen.getByRole("button", { name: format })).toBeInTheDocument();
+  }
+});
+
+test("узкий экран: таймкод из ответа открывает текст на нужной строке, вопрос не теряется", async () => {
+  vi.stubGlobal("matchMedia", () => ({
+    matches: true,
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+  }));
+  const scroll = vi.fn<(this: Element) => void>();
+  Element.prototype.scrollIntoView = scroll;
+  vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue();
+  const stream = fakeStream();
+  const { api: questions } = fakeApi();
+  const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+  render(
+    <RecordScreen
+      id="job-1"
+      localFile={null}
+      onDeleted={() => undefined}
+      deps={deps({
+        getResult: vi.fn<(id: string) => Promise<Transcription>>(() => Promise.resolve(TWO_LINES)),
+      })}
+      questionDeps={{ ...questions, streamChat: stream.streamChat }}
+      chatModels={[{ id: "gemma", kind: "chat" }]}
+    />,
+  );
+  const line = await screen.findByText("Выкатываемся");
+  expect(line).toBeVisible();
+  await user.click(screen.getByRole("radio", { name: "Вопросы" }));
+  expect(line).not.toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Конспект" }));
+  await vi.waitFor(() => {
+    expect(stream.calls).toHaveLength(1);
+  });
+  stream.call(0).push({ event: { type: "content", text: "Решили [00:13]" } });
+  stream.call(0).push({ end: true });
+  const link = await screen.findByRole("link", { name: "00:13" });
+  scroll.mockClear();
+  await user.click(link);
+  expect(line).toBeVisible();
+  expect(scroll.mock.contexts).toEqual([line.closest(".segment-active")]);
+  await user.click(screen.getByRole("radio", { name: "Вопросы" }));
+  expect(screen.getByRole("link", { name: "00:13" })).toBeVisible();
 });

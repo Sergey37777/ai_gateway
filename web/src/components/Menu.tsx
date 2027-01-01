@@ -3,18 +3,30 @@ import { Icon } from "./Icon";
 
 interface Props {
   label: string;
+  /** Подпись на самой кнопке: меню частого действия, а не «⋯». */
+  text?: string;
   /** Содержимое; `close` закрывает меню и возвращает фокус на кнопку. */
   children: (close: () => void) => ReactNode;
 }
 
 /** Меню «⋯»: под кнопкой, на узком экране — лист снизу. Внутри могут быть и поля. */
-export function Menu({ label, children }: Props) {
+export function Menu({ label, text, children }: Props) {
   const [open, setOpen] = useState(false);
   const id = useId();
+  const rootRef = useRef<HTMLDivElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (open) panelRef.current?.focus();
+    if (!open) return undefined;
+    panelRef.current?.focus();
+    // нажатие мимо закрывает меню и срабатывает само: вкладка открывается сразу
+    const onPress = (event: PointerEvent) => {
+      if (event.target instanceof Node && !rootRef.current?.contains(event.target)) setOpen(false);
+    };
+    document.addEventListener("pointerdown", onPress);
+    return () => {
+      document.removeEventListener("pointerdown", onPress);
+    };
   }, [open]);
 
   const close = () => {
@@ -24,6 +36,7 @@ export function Menu({ label, children }: Props) {
 
   return (
     <div
+      ref={rootRef}
       className="menu"
       onKeyDown={(event) => {
         if (event.key !== "Escape" || !open) return;
@@ -39,7 +52,7 @@ export function Menu({ label, children }: Props) {
       <button
         id={`${id}-button`}
         type="button"
-        className="button-icon"
+        className={text === undefined ? "button-icon" : "button-secondary menu-button"}
         aria-label={label}
         title={label}
         aria-expanded={open}
@@ -48,7 +61,14 @@ export function Menu({ label, children }: Props) {
           setOpen((value) => !value);
         }}
       >
-        <Icon name="more" />
+        {text === undefined ? (
+          <Icon name="more" />
+        ) : (
+          <>
+            <Icon name="plus" />
+            {text}
+          </>
+        )}
       </button>
       {open && (
         <>

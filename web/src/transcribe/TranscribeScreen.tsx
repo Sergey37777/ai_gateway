@@ -140,6 +140,20 @@ export function TranscribeScreen({ config, onDirtyChange, onCreated, deps }: Pro
 
   return (
     <div className="stack transcribe">
+      <FilePicker
+        disabled={busy}
+        onFile={onFile}
+        progress={progressValue(state.phase)}
+        status={busy ? <Progress phase={state.phase} onCancel={cancel} /> : undefined}
+        footnote={
+          <>
+            Файлы до {config.max_upload_mb} МБ. Из видео больше лимита браузер сам извлечёт
+            аудиодорожку и отправит только её.
+          </>
+        }
+      >
+        <MicRecorder disabled={busy} onRecorded={onFile} />
+      </FilePicker>
       <div className="toolbar">
         <div className="row">
           <div className="field">
@@ -236,20 +250,6 @@ export function TranscribeScreen({ config, onDirtyChange, onCreated, deps }: Pro
           </p>
         )}
       </div>
-      <FilePicker
-        disabled={busy}
-        onFile={onFile}
-        progress={progressValue(state.phase)}
-        status={busy ? <Progress phase={state.phase} onCancel={cancel} /> : undefined}
-        footnote={
-          <>
-            Файлы до {config.max_upload_mb} МБ. Из видео больше лимита браузер сам извлечёт
-            аудиодорожку и отправит только её.
-          </>
-        }
-      >
-        <MicRecorder disabled={busy} onRecorded={onFile} />
-      </FilePicker>
       {rejection !== null && <ErrorBanner message={rejection} />}
       {state.phase.name === "error" && <ErrorBanner message={state.phase.message} />}
     </div>

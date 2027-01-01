@@ -6,11 +6,14 @@ const HELLO_WAV = fileURLToPath(new URL("../../tests/fixtures/hello.wav", import
 test("история: поиск, переименование, удаление", async ({ page }) => {
   await page.goto("/");
   await page.getByLabel("Аудио или видео файл").setInputFiles(HELLO_WAV);
-  await expect(page.locator(".transcript-text")).toContainText(/hello/i, { timeout: 120_000 });
+  await expect(page.locator(".transcript-sheet .segments")).toContainText(/hello/i, {
+    timeout: 120_000,
+  });
   // аудио из истории (Opus с сервера) после перезагрузки страницы
   await page.reload();
   await expect(page.locator("audio")).toBeAttached();
 
+  await page.getByRole("button", { name: "Действия с записью" }).click();
   await page.getByRole("button", { name: "Переименовать" }).click();
   const title = page.getByRole("textbox", { name: "Название" });
   await title.fill("Проверка истории");
@@ -24,6 +27,7 @@ test("история: поиск, переименование, удаление
   await expect(item).toContainText("«Hello»");
 
   await item.click();
+  await page.getByRole("button", { name: "Действия с записью" }).click();
   page.once("dialog", (dialog) => {
     void dialog.accept();
   });

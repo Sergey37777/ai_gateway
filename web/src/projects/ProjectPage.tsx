@@ -5,10 +5,14 @@ import type { Project, ProjectMaterial } from "../api/projects";
 import type { MaterialKind, UiConfig } from "../api/types";
 import { useModelLabel } from "../cloud/label";
 import { ErrorBanner } from "../components/ErrorBanner";
+import { Icon } from "../components/Icon";
+import { Menu } from "../components/Menu";
+import { PageBar } from "../components/PageBar";
+import { Parts } from "../components/Parts";
 import { formatDate } from "../history/format";
 import { SearchScreen } from "../search/SearchScreen";
 import { useProjects } from "./context";
-import { kindLabel, materialHash, materialsLabel } from "./format";
+import { kindLabel, materialHash } from "./format";
 import { ProjectForm } from "./ProjectForm";
 import { ProjectPicker } from "./ProjectPicker";
 import type { ProjectsDeps } from "./ProjectsScreen";
@@ -26,7 +30,9 @@ const CREATE: { kind: MaterialKind; label: string; hash: string }[] = [
   { kind: "conversation", label: "Новый диалог", hash: "chat" },
 ];
 
-/** Страница проекта: поиск и вопросы по нему, его материалы и настройки. */
+type PartId = "search" | "materials" | "tasks";
+
+/** Страница проекта: поиск и вопросы по нему, материалы и задачи — частями; настройки — в «⋯». */
 export function ProjectPage({ project, config, api }: Props) {
   const { put, forget, move, setTarget, failure } = useProjects();
   const modelLabel = useModelLabel();
@@ -35,6 +41,8 @@ export function ProjectPage({ project, config, api }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
   const [picking, setPicking] = useState(false);
+  // в пустом проекте искать нечего — сначала материалы
+  const [part, setPart] = useState<PartId>(project.items.length === 0 ? "materials" : "search");
   const [now] = useState(() => new Date());
   const requestRef = useRef(0);
 
@@ -82,12 +90,63 @@ export function ProjectPage({ project, config, api }: Props) {
     );
   };
 
+  const about = project.hint !== "" || project.instructions !== "" || project.model !== null;
+
   return (
     <div className="stack project">
-      <a className="record-back" href="#projects">
-        Все проекты
-      </a>
-      {editing ? (
+      <PageBar
+        back={{ href: "#projects", label: "Все проекты" }}
+        title={project.name}
+        menu={{
+          label: "Действия с проектом",
+          renderItems: (close) => (
+            <button
+              type="button"
+              className="menu-item"
+              onClick={() => {
+                close();
+                setEditing(true);
+              }}
+            >
+              Настроить
+            </button>
+          ),
+          remove: { label: "Удалить проект", onClick: remove },
+        }}
+      >
+        <Menu label="Добавить в проект" text="Добавить">
+          {(close) => (
+            <>
+              {CREATE.map(({ kind, label, hash }) => (
+                <button
+                  key={kind}
+                  type="button"
+                  className="menu-item"
+                  onClick={() => {
+                    close();
+                    setTarget(kind, project.id);
+                    window.location.hash = hash;
+                  }}
+                >
+                  {label}
+                </button>
+              ))}
+              <button
+                type="button"
+                className="menu-item"
+                onClick={() => {
+                  close();
+                  setPart("materials");
+                  setPicking(true);
+                }}
+              >
+                Из архива
+              </button>
+            </>
+          )}
+        </Menu>
+      </PageBar>
+      {editing && (
         <ProjectForm
           project={project}
           models={models.map((m) => m.id)}
@@ -99,24 +158,11 @@ export function ProjectPage({ project, config, api }: Props) {
             setEditing(false);
           }}
         />
-      ) : (
-        <header className="project-head">
-          <h2 className="chat-title">{project.name}</h2>
-          <div className="record-actions">
-            <button
-              type="button"
-              className="button-secondary"
-              onClick={() => {
-                setEditing(true);
-              }}
-            >
-              Настроить
-            </button>
-            <button type="button" className="button-secondary button-quiet-danger" onClick={remove}>
-              Удалить проект
-            </button>
-          </div>
-          <dl className="project-about">
+      )}
+      {!editing && about && (
+        <details className="project-about">
+          <summary>Термины, указания и модель</summary>
+          <dl>
             {project.hint !== "" && (
               <>
                 <dt>Имена и термины</dt>
@@ -136,106 +182,103 @@ export function ProjectPage({ project, config, api }: Props) {
               </>
             )}
           </dl>
-        </header>
+        </details>
       )}
       {error !== null && <ErrorBanner message={error} />}
 
-      <ActionBoard
-        scope={{ kind: "project", id: project.id }}
-        models={models}
-        preferred={project.model}
-        hint={project.hint}
-        contents={items.map((item) => item.id).join()}
+      <Parts<PartId>
+        label="Части проекта"
+        selected={part}
+        onSelect={setPart}
+        parts={[
+          {
+            id: "search",
+            label: "Поиск",
+            column: "main",
+            content: (
+              <section aria-label="Поиск по проекту">
+                <SearchScreen
+                  visible
+                  project={project}
+                  models={models}
+                  {...(api.search !== undefined && { deps: api.search })}
+                />
+              </section>
+            ),
+          },
+          {
+            id: "materials",
+            label: `Материалы (${String(items.length)})`,
+            column: "main",
+            content: (
+              <section className="stack" aria-label="Материалы">
+                {picking && materials !== null && (
+                  <ProjectPicker
+                    project={project}
+                    materials={materials}
+                    onDone={() => {
+                      setPicking(false);
+                    }}
+                  />
+                )}
+                {failed && (
+                  <p className="small install-bad" role="alert">
+                    {failure.message}
+                  </p>
+                )}
+                {own === null && error === null && <p className="muted">Загрузка…</p>}
+                {own !== null && own.length === 0 && (
+                  <p className="muted">
+                    В проекте пока пусто. Добавьте то, что уже есть в архиве, или создайте новое —
+                    оно сразу попадёт сюда.
+                  </p>
+                )}
+                {own !== null && own.length > 0 && (
+                  <>
+                    <ul className="history-list" aria-label="Материалы проекта">
+                      {own.map((material) => (
+                        <li key={`${material.kind}:${material.id}`} className="project-item">
+                          <a href={materialHash(material)}>
+                            <span className="history-title">{material.title}</span>
+                            <span className="history-meta">
+                              {kindLabel(material)} · {formatDate(material.created_at, now)}
+                            </span>
+                          </a>
+                          <button
+                            type="button"
+                            className="button-icon"
+                            aria-label={`Убрать «${material.title}» из проекта`}
+                            title="Убрать из проекта: сам материал останется в архиве"
+                            onClick={() => {
+                              void move([{ kind: material.kind, id: material.id }], null);
+                            }}
+                          >
+                            <Icon name="close" />
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  </>
+                )}
+              </section>
+            ),
+          },
+          {
+            id: "tasks",
+            label: "Задачи",
+            column: "main",
+            content: (
+              <ActionBoard
+                scope={{ kind: "project", id: project.id }}
+                models={models}
+                preferred={project.model}
+                hint={project.hint}
+                contents={items.map((item) => item.id).join()}
+              />
+            ),
+          },
+        ]}
       />
-
-      <div className="project-body">
-        <section aria-label="Поиск по проекту">
-          <SearchScreen
-            visible
-            project={project}
-            models={models}
-            {...(api.search !== undefined && { deps: api.search })}
-          />
-        </section>
-
-        <section className="stack" aria-label="Материалы">
-          <div className="project-actions">
-            <h3>Материалы</h3>
-            {CREATE.map(({ kind, label, hash }) => (
-              <button
-                key={kind}
-                type="button"
-                className="button-secondary"
-                onClick={() => {
-                  setTarget(kind, project.id);
-                  window.location.hash = hash;
-                }}
-              >
-                {label}
-              </button>
-            ))}
-            <button
-              type="button"
-              className="button-secondary"
-              aria-expanded={picking}
-              onClick={() => {
-                setPicking((value) => !value);
-              }}
-            >
-              Добавить из архива
-            </button>
-          </div>
-          {picking && materials !== null && (
-            <ProjectPicker
-              project={project}
-              materials={materials}
-              onDone={() => {
-                setPicking(false);
-              }}
-            />
-          )}
-          {failed && (
-            <p className="small install-bad" role="alert">
-              {failure.message}
-            </p>
-          )}
-          {own === null && error === null && <p className="muted">Загрузка…</p>}
-          {own !== null && own.length === 0 && (
-            <p className="muted">
-              В проекте пока пусто. Добавьте то, что уже есть в архиве, или создайте новое — оно
-              сразу попадёт сюда.
-            </p>
-          )}
-          {own !== null && own.length > 0 && (
-            <>
-              <p className="muted small">{materialsLabel(own.length)}</p>
-              <ul className="history-list" aria-label="Материалы проекта">
-                {own.map((material) => (
-                  <li key={`${material.kind}:${material.id}`} className="project-item">
-                    <a href={materialHash(material)}>
-                      <span className="history-title">{material.title}</span>
-                      <span className="history-meta">
-                        {kindLabel(material)} · {formatDate(material.created_at, now)}
-                      </span>
-                    </a>
-                    <button
-                      type="button"
-                      className="button-secondary"
-                      aria-label={`Убрать «${material.title}» из проекта`}
-                      title="Убрать из проекта: сам материал останется в архиве"
-                      onClick={() => {
-                        void move([{ kind: material.kind, id: material.id }], null);
-                      }}
-                    >
-                      Убрать
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </>
-          )}
-        </section>
-      </div>
     </div>
   );
 }

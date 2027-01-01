@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { userMessage } from "../api/errors";
 import type { KnowledgePage } from "../api/knowledge";
 import { ErrorBanner } from "../components/ErrorBanner";
+import { PageBar } from "../components/PageBar";
 import { DocumentView } from "../documents/DocumentView";
 import { formatDate } from "../history/format";
 import { ProjectSelect } from "../projects/ProjectSelect";
@@ -126,6 +127,7 @@ export function PageView({
   };
 
   const remove = () => {
+    if (busy) return;
     if (!window.confirm(`Удалить страницу «${page.title}» со всеми версиями?`)) return;
     setBusy(true);
     setError(null);
@@ -155,32 +157,34 @@ export function PageView({
 
   return (
     <article className="stack">
-      <header className="row knowledge-head">
-        <div>
-          <h2 className="chat-title">{page.title}</h2>
-          <p className="muted small">
+      <PageBar
+        title={page.title}
+        meta={
+          <span>
             Версия {page.revision} · {formatDate(page.updated_at, now)}
             {!page.searchable && " · ещё не в поиске: обычно это до минуты"}
-          </p>
-        </div>
+          </span>
+        }
+        {...(draft === null && {
+          menu: {
+            label: "Действия со страницей",
+            remove: { label: "Удалить", onClick: remove },
+          },
+        })}
+      >
         {draft === null && (
-          <div className="row">
-            <button
-              type="button"
-              className="button-secondary"
-              disabled={busy}
-              onClick={() => {
-                onDraft({ ...draftOf(page), revision: page.revision }, false);
-              }}
-            >
-              Изменить
-            </button>
-            <button type="button" className="button-secondary" disabled={busy} onClick={remove}>
-              Удалить
-            </button>
-          </div>
+          <button
+            type="button"
+            className="button-secondary"
+            disabled={busy}
+            onClick={() => {
+              onDraft({ ...draftOf(page), revision: page.revision }, false);
+            }}
+          >
+            Изменить
+          </button>
         )}
-      </header>
+      </PageBar>
       {error !== null && <ErrorBanner message={error} />}
       {(conflict || stale) && (
         <p className="knowledge-note">

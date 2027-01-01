@@ -9,7 +9,7 @@ test("подсказка, правка строки, перезагрузка и
   await page.getByLabel("Подсказка").fill("Postgres, Kubernetes");
   await page.getByLabel("Аудио или видео файл").setInputFiles(HELLO_WAV);
   await expect(page).toHaveURL(/#history\/[0-9a-f-]+$/);
-  const text = page.locator(".transcript-text");
+  const text = page.locator(".transcript-sheet .segments");
   await expect(text).toContainText(/hello/i, { timeout: 120_000 });
   const recognized = (await text.textContent()) ?? "";
 
@@ -24,6 +24,7 @@ test("подсказка, правка строки, перезагрузка и
   await page.reload();
   await expect(text).toContainText("Привет от Ляпина");
   const downloadPromise = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Действия с записью" }).click();
   await page.getByRole("button", { name: "srt" }).click();
   expect(await readFile(await (await downloadPromise).path(), "utf8")).toContain(
     "Привет от Ляпина",
@@ -33,6 +34,7 @@ test("подсказка, правка строки, перезагрузка и
   expect(await found.text()).toContain(id);
 
   page.once("dialog", (dialog) => void dialog.accept());
+  await page.getByRole("button", { name: "Действия с записью" }).click();
   await page.getByRole("button", { name: "Вернуть исходный текст" }).click();
   await expect(text).toHaveText(recognized);
   await expect(page.getByText("Текст исправлен")).toBeHidden();

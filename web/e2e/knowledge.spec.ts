@@ -83,6 +83,7 @@ test("решение агента: предложение, принятие, п�
   await expect(page.getByText("Версия 3")).toBeVisible();
   await expect(page.getByText("хранилище wincred")).toBeHidden();
 
+  await page.getByRole("button", { name: "Действия со страницей" }).click();
   await page.getByRole("button", { name: "Удалить" }).click();
   await expect(page).toHaveURL(/#knowledge$/);
   expect(await callTool(page.request, "read_solution", { id: `solution:${id}` })).toContain(

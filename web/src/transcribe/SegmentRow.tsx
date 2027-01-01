@@ -67,6 +67,7 @@ export const SegmentRow = memo(function SegmentRow({
         <button
           type="button"
           className="segment-time"
+          title="Перемотать сюда; можно нажать и на слово"
           onClick={() => {
             onSeek(segment.start);
           }}

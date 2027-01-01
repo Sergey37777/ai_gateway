@@ -157,6 +157,7 @@ export function DocumentList({
         <button
           type="button"
           className="button-secondary"
+          title="Файлы .md, .txt, .pdf, .docx или архив .zip, .tar.gz — можно перетащить сюда"
           disabled={uploading !== null}
           onClick={() => {
             fileRef.current?.click();
@@ -182,9 +183,6 @@ export function DocumentList({
           }}
         />
       </div>
-      <p className="muted small doc-list-hint">
-        .md, .txt, .pdf, .docx или архив .zip, .tar.gz — можно перетащить сюда
-      </p>
       {project}
       {uploadNotes.length > 0 && (
         <ul className="doc-upload-notes" role="status">
@@ -213,7 +211,9 @@ export function DocumentList({
       {error !== null && <ErrorBanner message={error} onRetry={load} />}
       {items !== null && items.length === 0 && error === null && (
         <p className="muted small chat-list-empty">
-          {query === "" ? "Документов пока нет" : `Ничего не нашлось по запросу «${query}»`}
+          {query === ""
+            ? "Документов пока нет. Загрузите .md, .txt, .pdf, .docx или архив .zip, .tar.gz"
+            : `Ничего не нашлось по запросу «${query}»`}
         </p>
       )}
       {items !== null && items.length > 0 && (

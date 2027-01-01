@@ -398,6 +398,7 @@ test("проект и удаление страницы", async () => {
   const { api, user } = setup({ page: "k1" });
   await user.selectOptions(await screen.findByRole("combobox", { name: "Проект" }), "p1");
   expect(api.setPageProject).toHaveBeenCalledWith("k1", "p1");
+  await user.click(await button("Действия со страницей"));
   await user.click(await button("Удалить"));
   expect(api.deletePage).toHaveBeenCalledWith("k1");
   await waitFor(() => {

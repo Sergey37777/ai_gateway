@@ -9,7 +9,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 (3.1), **этап 4** — фоновые задачи и история распознаваний в PostgreSQL, **этап 5** — диалоги
 чата в истории — и **этап 6** — документы (чтение, правка, вопросы к модели); **6.1** — правка
 документа моделью и загрузка архивов; **6.2** — загрузка PDF и DOCX (конвертация в Markdown); **6.3** — импорт диалогов из экспорта ChatGPT
-и Claude; **этап 7** — разметка спикеров; **этап 8** — подсказка для Whisper и правка расшифровки; **этап 9** — конспект и вопросы по записи; **этап 12** — браузер моделей под свою видеокарту (сделан раньше 10 и 11); **этап 10** — подключение OpenCode к локальным моделям; **этап 13** — облачные модели через OpenRouter; **этап 11** — поиск по смыслу и вопросы ко всему архиву; **этап 14** — сторонние OpenAI-совместимые шлюзы; **этап 15** — архив для ИИ-агентов по MCP; **этап 16** — проекты; **этап 17** — задачи и решения из встреч; **этап 18** — база знаний; **этап 19** — поиск в интернете; **этап 20** — новая страница чата. Спецификации —
+и Claude; **этап 7** — разметка спикеров; **этап 8** — подсказка для Whisper и правка расшифровки; **этап 9** — конспект и вопросы по записи; **этап 12** — браузер моделей под свою видеокарту (сделан раньше 10 и 11); **этап 10** — подключение OpenCode к локальным моделям; **этап 13** — облачные модели через OpenRouter; **этап 11** — поиск по смыслу и вопросы ко всему архиву; **этап 14** — сторонние OpenAI-совместимые шлюзы; **этап 15** — архив для ИИ-агентов по MCP; **этап 16** — проекты; **этап 17** — задачи и решения из встреч; **этап 18** — база знаний; **этап 19** — поиск в интернете; **этап 20** — новая страница чата; **этап 21** — все страницы по её образцу. Спецификации —
 `docs/superpowers/specs/2026-11-04-ai-gateway-stage{1,2,3,4}-design.md`, `…-word-timestamps-design.md`,
 `2026-11-08-ai-gateway-stage5-design.md`, `2026-11-15-ai-gateway-stage6-documents-design.md`,
 `2026-11-17-ai-gateway-stage6.1-edits-archives-design.md`, `2026-11-17-ai-gateway-stage6.2-pdf-docx-design.md` и
@@ -17,7 +17,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 (и прототип выбора движка `…-stage7-diarization-prototype-design.md`),
 `2026-12-26-ai-gateway-stage8-hint-edit-design.md`,
 `2026-12-26-ai-gateway-stage9-record-questions-design.md`,
-`2026-12-26-ai-gateway-stage12-model-browser-design.md`, `2026-12-27-ai-gateway-stage13-cloud-design.md`, `2026-12-27-ai-gateway-stage11-semantic-search-design.md`, `2026-12-27-ai-gateway-stage14-custom-gateways-design.md`, `2026-12-27-ai-gateway-stage15-mcp-server-design.md`, `2026-12-31-ai-gateway-stage16-projects-design.md`, `2026-12-31-ai-gateway-stage17-actions-design.md`, `2027-01-01-ai-gateway-stage18-knowledge-design.md`, `2027-01-01-ai-gateway-stage19-web-search-design.md`, `2027-01-01-ai-gateway-stage20-chat-page-design.md`; они источник истины по API, форматам ответов, кодам ошибок и тестам.
+`2026-12-26-ai-gateway-stage12-model-browser-design.md`, `2026-12-27-ai-gateway-stage13-cloud-design.md`, `2026-12-27-ai-gateway-stage11-semantic-search-design.md`, `2026-12-27-ai-gateway-stage14-custom-gateways-design.md`, `2026-12-27-ai-gateway-stage15-mcp-server-design.md`, `2026-12-31-ai-gateway-stage16-projects-design.md`, `2026-12-31-ai-gateway-stage17-actions-design.md`, `2027-01-01-ai-gateway-stage18-knowledge-design.md`, `2027-01-01-ai-gateway-stage19-web-search-design.md`, `2027-01-01-ai-gateway-stage20-chat-page-design.md`, `2027-01-02-ai-gateway-stage21-pages-design.md`; они источник истины по API, форматам ответов, кодам ошибок и тестам.
 Если код расходится со спецификацией — сначала уточнить у пользователя, а не молча менять одно
 под другое.
 
@@ -105,7 +105,7 @@ npm run test:e2e             # Playwright: сборка + реальный шл�
   `replace_tail` (замена сообщений с позиции `from` в одной транзакции, `SELECT … FOR UPDATE`,
   проверка `revision` → 409). Общее для хранилищ (сессия → 503, курсор) — `db/session.py`.
   В UI: `chat/persist.ts` (`planWrite` — что записать от снимка сохранённого),
-  `chat/useConversationSaver.ts` (очередь записей по одной), `ConversationList`/`ConversationHeader`.
+  `chat/useConversationSaver.ts` (очередь записей по одной), `ConversationList`/`ChatBar`.
   Стрим ответа поверх reducer'а — `chat/useChatSession.ts` (общий для чата и вопросов к документу).
 - **Этап 6 — документы:** `documents.py` — `DocumentStore` + SQLAlchemy (текст целиком в колонке
   `text`, запись `write_text` с `revision` → 409 `document_conflict`; в тестах —
@@ -150,7 +150,7 @@ npm run test:e2e             # Playwright: сборка + реальный шл�
   читает сохранённый Opus, поэтому текст сохраняется до неё и старые записи тоже размечаются.
   Метки `S1…Sn` и имена — `diarization.py`, хранятся в `transcription_results.speakers`. В UI
   слова совмещаются с репликами разметки на клиенте (`transcribe/speakers.ts`), реплики —
-  `UtteranceRow`, легенда с переименованием — `SpeakerLegend`, управление — `DiarizationPanel`.
+  `UtteranceRow`, легенда с переименованием — `SpeakerLegend`, управление — `history/Diarization.tsx`.
   Прототип выбора движка — отдельный uv-проект `prototypes/diarization/` (не часть шлюза).
 - **Этап 8 — подсказка и правка расшифровки:** `hotwords` (форма `POST /api/transcriptions`, до 400
   знаков) → `TranscriptionOptions.hotwords`; с подсказкой `backends/whisper.py` выключает
@@ -265,6 +265,13 @@ npm run test:e2e             # Playwright: сборка + реальный шл�
   `key` у `Composer` меняется только при открытии диалога, не при его создании. Меню и окно — `components/Menu.tsx`,
   `components/Dialog.tsx`, значки — `components/Icon.tsx`. `Message`, `MessageList` и `Composer` общие с вопросами к записи,
   документу и архиву — менять, проверяя все четыре экрана.
+- **Этап 21 — страницы (только UI):** общие части — `components/`: `Nav` (вкладки; уже 1000 px — список под кнопкой),
+  `PageBar` (назад, название, частые действия, «⋯» с редкими; удаление — последним), `Parts` (части страницы: в одной
+  колонке — по одной, в двух — рядом, уже 1100 px — по одной; смонтированы все, поэтому набранное и плеер переживают
+  переключение), `Segments` (выбор одного из нескольких). Новую страницу собирать из них, а не из своих кнопок. Высота шапки —
+  `--header`, от неё всё закреплённое; размытие шапки — на `::before`: `backdrop-filter` на ней самой привязал бы к ней
+  `fixed`-лист меню. Запись: `TranscriptView` — одна расшифровка (реплики, сегменты, сплошной текст), переход к месту из
+  ответа — `seekRef` (открывает часть «Текст», прокручивает и перематывает). `.chat-sidebar`/`.chat-list` общие у чата и документов.
 - **`errors.py`** — все ошибки отдаются в формате OpenAI `{"error": {message, type, param, code}}`
   через `GatewayError`; OOM/ошибка загрузки модели → 503 `model_unavailable` + `Retry-After`.
 - Конфигурация: env с префиксом `AIGW_` (`config.py`, pydantic-settings) + реестр моделей

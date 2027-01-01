@@ -28,7 +28,9 @@ test("конспект записи: ответ с таймкодом, пере�
   });
   await page.goto("/");
   await page.getByLabel("Аудио или видео файл").setInputFiles(HELLO_WAV);
-  await expect(page.locator(".transcript-text")).toContainText(/hello/i, { timeout: 120_000 });
+  await expect(page.locator(".transcript-sheet .segments")).toContainText(/hello/i, {
+    timeout: 120_000,
+  });
   const card = page.getByRole("region", { name: "Спросить о записи" });
   await card.getByRole("button", { name: "Конспект" }).click();
   await card.getByRole("link", { name: "00:01" }).click();

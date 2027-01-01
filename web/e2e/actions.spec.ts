@@ -51,6 +51,8 @@ test("задачи из встречи: поиск, подтверждение, 
 
   await page.goto(`/#projects/${project}`);
   const board = page.getByRole("region", { name: "Задачи и решения" });
+  const tasks = page.getByRole("radio", { name: "Задачи" });
+  await tasks.check();
   await board.getByRole("button", { name: "Найти в новых записях (1)" }).click();
   const proposed = board.getByRole("list", { name: "Предложено" });
   await expect(proposed.getByRole("listitem")).toHaveCount(2);
@@ -77,6 +79,9 @@ test("задачи из встречи: поиск, подтверждение, 
   // со страницы проекта — на минуту записи; там та же задача
   await open.getByRole("link", { name: /, 00:01$/ }).click();
   await expect(page).toHaveURL(new RegExp(`#history/${record}\\?t=1$`));
+  // запись открылась: до этого «Задачи» — ещё переключатель проекта
+  await expect(page.getByRole("button", { name: "Действия с записью" })).toBeVisible();
+  await tasks.check();
   await expect(board.getByRole("list", { name: "Решения" })).toContainText("Пишем на React");
   await board.getByRole("button", { name: "00:01", exact: true }).click();
   await expect
@@ -88,6 +93,7 @@ test("задачи из встречи: поиск, подтверждение, 
   // записи больше нет — принятое осталось в проекте
   await api.delete(`/api/transcriptions/${record}`);
   await page.goto(`/#projects/${project}`);
+  await tasks.check();
   await board.getByText("Выполнено: 1").click();
   await expect(board.getByRole("list", { name: "Выполнено" })).toContainText(/Запись «.+» удалена/);
   await api.delete(`/api/projects/${project}`);

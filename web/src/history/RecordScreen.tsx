@@ -13,13 +13,16 @@ import { ErrorBanner } from "../components/ErrorBanner";
 import { AgentAccess } from "../connect/AgentAccess";
 import { projectOf, useProjects } from "../projects/context";
 import { ProjectField } from "../projects/ProjectField";
-import { TitleEditor } from "../components/TitleEditor";
+import { PageBar } from "../components/PageBar";
+import { Parts, type Part } from "../components/Parts";
 import { Waveform } from "../components/Waveform";
 import { RecordQuestions } from "../record/RecordQuestions";
 import type { RecordDeps } from "../record/RecordThread";
+import { Downloads } from "../transcribe/Downloads";
+import { formatClock } from "../transcribe/exports";
 import { baseName, isVideo } from "../transcribe/media";
 import { TranscriptView } from "../transcribe/TranscriptView";
-import { DiarizationPanel } from "./DiarizationPanel";
+import { DiarizationMenu, DiarizationStatus } from "./Diarization";
 import { formatDate, statusLabel } from "./format";
 import { LiveTranscript } from "./LiveTranscript";
 import { isActive, usePolling } from "./poll";
@@ -62,13 +65,15 @@ const NO_MODELS: UiModel[] = [];
 
 type Loaded = { result: Transcription; media: Blob | null };
 
-/** Запись истории: ход задачи с отменой, ошибка с повтором, готовый результат с действиями. */
+type PartId = "text" | "questions" | "tasks";
+
 /** Разметка ждёт или идёт — запись надо опрашивать, хотя распознавание готово. */
 function diarizing(job: TranscriptionJob): boolean {
   const status = job.diarization?.status;
   return job.status === "done" && (status === "queued" || status === "running");
 }
 
+/** Запись истории: ход задачи с отменой, ошибка с повтором, готовая расшифровка и вопросы к ней. */
 export function RecordScreen({
   id,
   startAt = null,
@@ -79,15 +84,17 @@ export function RecordScreen({
   deps,
   questionDeps,
 }: Props) {
-  const client: Api = { ...api, ...deps };
+  const [client] = useState<Api>(() => ({ ...api, ...deps }));
   const [job, setJob] = useState<TranscriptionJob | null>(null);
   const [missing, setMissing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loaded, setLoaded] = useState<Loaded | null>(null);
-  const [renaming, setRenaming] = useState(false);
+  const [part, setPart] = useState<PartId>("text");
+  const [editing, setEditing] = useState(false);
   const [now] = useState(() => new Date());
   const seekRef = useRef<((time: number) => void) | null>(null);
   const seekTo = useCallback((time: number) => {
+    setPart("text");
     seekRef.current?.(time);
   }, []);
   const { getTranscription, getResult, getAudio } = client;
@@ -190,21 +197,6 @@ export function RecordScreen({
     });
   };
 
-  const title = renaming ? (
-    <TitleEditor
-      title={job.title}
-      onSave={(value) => {
-        setRenaming(false);
-        act(() => client.renameTranscription(id, value));
-      }}
-      onCancel={() => {
-        setRenaming(false);
-      }}
-    />
-  ) : (
-    <h2 className="record-title">{job.title}</h2>
-  );
-
   const setSpeakers = (speakers: SpeakerData) => {
     setLoaded((prev) => (prev === null ? prev : { ...prev, result: { ...prev.result, speakers } }));
   };
@@ -235,93 +227,74 @@ export function RecordScreen({
     });
   };
 
-  const diarizationPanel = diarization && done && job.has_audio && (
-    <DiarizationPanel
-      diarization={job.diarization}
-      hasSpeakers={(loaded?.result.speakers ?? null) !== null}
-      onStart={(count) => {
-        act(() => client.requestDiarization(id, count));
-      }}
-      onCancel={() => {
-        act(() => client.cancelTranscription(id));
-      }}
-      onClear={() => {
-        if (!window.confirm("Убрать разметку спикеров? Имена спикеров тоже пропадут.")) return;
-        client.clearSpeakers(id).then(
-          () => void fetchJob(),
-          (e: unknown) => {
-            setError(userMessage(e));
-          },
-        );
-      }}
-    />
-  );
+  const startDiarization = (count: number | null) => {
+    act(() => client.requestDiarization(id, count));
+  };
+  const clearSpeakers = () => {
+    if (!window.confirm("Убрать разметку спикеров? Имена спикеров тоже пропадут.")) return;
+    client.clearSpeakers(id).then(
+      () => void fetchJob(),
+      (e: unknown) => {
+        setError(userMessage(e));
+      },
+    );
+  };
 
-  const actions = (
-    <div className="record-actions">
+  const result = loaded?.result ?? null;
+  const menu = (close: () => void) => (
+    <>
       <ProjectField kind="transcription" id={id} />
       {done && <AgentAccess kind="transcription" id={id} />}
-      <button
-        type="button"
-        className="button-secondary"
-        onClick={() => {
-          setRenaming(true);
-        }}
-      >
-        Переименовать
-      </button>
-      <button type="button" className="button-secondary button-quiet-danger" onClick={remove}>
-        Удалить
-      </button>
-    </div>
+      {result !== null && <Downloads result={result} name={baseName(job.title)} onDone={close} />}
+      {diarization && done && job.has_audio && (
+        <DiarizationMenu
+          diarization={job.diarization}
+          hasSpeakers={(result?.speakers ?? null) !== null}
+          onStart={(count) => {
+            close();
+            startDiarization(count);
+          }}
+          onClear={() => {
+            close();
+            clearSpeakers();
+          }}
+        />
+      )}
+      {result?.edited === true && (
+        <button
+          type="button"
+          className="menu-item"
+          disabled={editing}
+          onClick={() => {
+            close();
+            resetText();
+          }}
+        >
+          Вернуть исходный текст
+        </button>
+      )}
+      <p className="menu-note">
+        Распознала {job.model}
+        {result !== null && result.language !== "" && `, язык: ${result.language}`}
+      </p>
+    </>
   );
 
-  return (
-    <div className="record stack">
-      <a className="record-back" href="#history">
-        Вся история
-      </a>
-      {error !== null && <ErrorBanner message={error} />}
-      {done && loaded !== null ? (
+  const parts = ({ result: shown, media }: Loaded): Part<PartId>[] => {
+    const onSeek = media === null ? null : seekTo;
+    const text: Part<PartId> = {
+      id: "text",
+      label: "Текст",
+      column: "main",
+      content: (
         <TranscriptView
-          result={loaded.result}
+          result={shown}
           startAt={startAt}
-          title={renaming ? "" : job.title}
-          titleSlot={renaming ? title : undefined}
-          media={loaded.media}
+          media={media}
           video={localFile !== null && isVideo(localFile)}
-          downloadName={baseName(job.title)}
-          actions={
-            <>
-              {diarizationPanel}
-              {actions}
-            </>
-          }
           seekRef={seekRef}
-          above={
-            chatModels.length > 0 &&
-            loaded.result.text.trim() !== "" && (
-              <>
-                <RecordQuestions
-                  record={{ id, title: job.title }}
-                  result={loaded.result}
-                  models={chatModels}
-                  onSeek={loaded.media === null ? null : seekTo}
-                  {...(questionDeps !== undefined && { deps: questionDeps })}
-                />
-                <ActionBoard
-                  scope={{ kind: "transcription", id }}
-                  models={chatModels}
-                  preferred={project?.model ?? null}
-                  hint={project?.hint ?? ""}
-                  contents={JSON.stringify(loaded.result.speakers?.names ?? {})}
-                  onSeek={loaded.media === null ? null : seekTo}
-                />
-              </>
-            )
-          }
           onEditLine={editLine}
-          onReset={resetText}
+          onEditing={setEditing}
           onReload={reload}
           onRenameSpeaker={(label, name) => {
             client.renameSpeakers(id, { [label]: name }).then(setSpeakers, (e: unknown) => {
@@ -329,13 +302,80 @@ export function RecordScreen({
             });
           }}
         />
+      ),
+    };
+    if (chatModels.length === 0 || shown.text.trim() === "") return [text];
+    return [
+      text,
+      {
+        id: "questions",
+        label: "Вопросы",
+        column: "side",
+        content: (
+          <RecordQuestions
+            record={{ id, title: job.title }}
+            result={shown}
+            models={chatModels}
+            onSeek={onSeek}
+            {...(questionDeps !== undefined && { deps: questionDeps })}
+          />
+        ),
+      },
+      {
+        id: "tasks",
+        label: "Задачи",
+        column: "side",
+        content: (
+          <ActionBoard
+            scope={{ kind: "transcription", id }}
+            models={chatModels}
+            preferred={project?.model ?? null}
+            hint={project?.hint ?? ""}
+            contents={JSON.stringify(shown.speakers?.names ?? {})}
+            onSeek={onSeek}
+          />
+        ),
+      },
+    ];
+  };
+
+  return (
+    <div className="record">
+      <PageBar
+        back={{ href: "#history", label: "Вся история" }}
+        title={job.title}
+        meta={
+          <>
+            <span>{formatDate(job.created_at, now)}</span>
+            {result !== null && <span className="tabular">{formatClock(result.duration)}</span>}
+            {result === null && <span>{job.model}</span>}
+          </>
+        }
+        {...(!isActive(job.status) && {
+          onRename: (title: string) => {
+            act(() => client.renameTranscription(id, title));
+          },
+          menu: {
+            label: "Действия с записью",
+            renderItems: menu,
+            remove: { label: "Удалить", onClick: remove },
+          },
+        })}
+      />
+      {error !== null && <ErrorBanner message={error} />}
+      {diarization && done && job.has_audio && (
+        <DiarizationStatus
+          diarization={job.diarization}
+          onStart={startDiarization}
+          onCancel={() => {
+            act(() => client.cancelTranscription(id));
+          }}
+        />
+      )}
+      {done && loaded !== null ? (
+        <Parts label="Части записи" parts={parts(loaded)} selected={part} onSelect={setPart} />
       ) : (
         <section className="record-pending sheet">
-          {title}
-          <p className="record-meta muted small">
-            <span>{formatDate(job.created_at, now)}</span>
-            <span>{job.model}</span>
-          </p>
           {isActive(job.status) && (
             <>
               <Waveform progress={job.status === "running" ? job.progress : null} />
@@ -392,7 +432,6 @@ export function RecordScreen({
             />
           )}
           {done && loaded === null && error === null && <p className="muted">Загрузка…</p>}
-          {!isActive(job.status) && actions}
         </section>
       )}
     </div>

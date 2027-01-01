@@ -5,7 +5,8 @@ import type { TranscriptionJob } from "../api/types";
 import { ErrorBanner } from "../components/ErrorBanner";
 import { Waveform } from "../components/Waveform";
 import { formatClock } from "../transcribe/exports";
-import { formatDate, statusLabel } from "./format";
+import { projectOf, useProjects } from "../projects/context";
+import { dayLabel, formatTime, statusLabel } from "./format";
 import { isActive, usePolling } from "./poll";
 
 interface Deps {
@@ -20,23 +21,42 @@ interface Props {
 const SEARCH_DELAY = 300;
 const POLL_INTERVAL = 3000;
 
-function Item({ job, now }: { job: TranscriptionJob; now: Date }) {
+/** Записи подряд — по дням; порядок списка не меняется. */
+function byDay(
+  items: readonly TranscriptionJob[],
+  now: Date,
+): { day: string; jobs: TranscriptionJob[] }[] {
+  const groups: { day: string; jobs: TranscriptionJob[] }[] = [];
+  for (const job of items) {
+    const day = dayLabel(job.created_at, now);
+    const last = groups.at(-1);
+    if (last?.day === day) last.jobs.push(job);
+    else groups.push({ day, jobs: [job] });
+  }
+  return groups;
+}
+
+function Item({ job, project }: { job: TranscriptionJob; project: string | null }) {
   const active = isActive(job.status);
   return (
     <li>
-      <a className={`history-item history-${job.status}`} href={`#history/${job.id}`}>
+      <a
+        className={`history-item history-${job.status}`}
+        href={`#history/${job.id}`}
+        title={`Модель: ${job.model}`}
+      >
         <span className="history-title">{job.title}</span>
         <span className="history-meta">
-          <span>{formatDate(job.created_at, now)}</span>
+          <span className="tabular">{formatTime(job.created_at)}</span>
           {job.duration !== null && <span className="tabular">{formatClock(job.duration)}</span>}
-          <span>{job.model}</span>
+          {project !== null && <span>{project}</span>}
           {job.source === "api" && (
             <span className="badge" title="Распознано через API">
               API
             </span>
           )}
         </span>
-        <span className="history-status">{statusLabel(job)}</span>
+        {job.status !== "done" && <span className="history-status">{statusLabel(job)}</span>}
         {active && (
           <span className="history-wave">
             <Waveform progress={job.status === "running" ? job.progress : null} />
@@ -51,6 +71,7 @@ function Item({ job, now }: { job: TranscriptionJob; now: Date }) {
 /** История распознаваний: поиск, список, подгрузка; активные записи опрашиваются. */
 export function HistoryScreen({ deps }: Props) {
   const list = deps?.listTranscriptions ?? defaultList;
+  const { projects } = useProjects();
   const [input, setInput] = useState("");
   const [query, setQuery] = useState("");
   const [items, setItems] = useState<TranscriptionJob[] | null>(null);
@@ -133,12 +154,15 @@ export function HistoryScreen({ deps }: Props) {
         <input
           type="search"
           aria-label="Поиск по истории"
-          placeholder="Поиск по тексту и названию"
+          placeholder="Поиск по записям"
           value={input}
           onChange={(event) => {
             setInput(event.target.value);
           }}
         />
+        <a className="button" href="#transcribe">
+          Новая запись
+        </a>
       </div>
       {error !== null && <ErrorBanner message={error} onRetry={load} />}
       {items !== null && items.length === 0 && error === null && (
@@ -155,13 +179,22 @@ export function HistoryScreen({ deps }: Props) {
           )}
         </div>
       )}
-      {items !== null && items.length > 0 && (
-        <ul className="history-list">
-          {items.map((job) => (
-            <Item key={job.id} job={job} now={now} />
-          ))}
-        </ul>
-      )}
+      {items !== null &&
+        items.length > 0 &&
+        byDay(items, now).map(({ day, jobs }) => (
+          <section key={day} className="history-day" aria-label={day}>
+            <h2>{day}</h2>
+            <ul className="history-list">
+              {jobs.map((job) => (
+                <Item
+                  key={job.id}
+                  job={job}
+                  project={projectOf(projects, "transcription", job.id)?.name ?? null}
+                />
+              ))}
+            </ul>
+          </section>
+        ))}
       {next !== null && (
         <button
           type="button"

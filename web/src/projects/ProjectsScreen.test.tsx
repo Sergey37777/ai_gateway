@@ -86,6 +86,14 @@ function setup(id: string | null = null, api = server()) {
   };
 }
 
+type User = ReturnType<typeof userEvent.setup>;
+const openPart = async (user: User, name: RegExp) => {
+  await user.click(await screen.findByRole("radio", { name }));
+};
+const openMenu = async (user: User, name: string) => {
+  await user.click(await screen.findByRole("button", { name }));
+};
+
 beforeEach(() => {
   window.location.hash = "projects";
   window.confirm = () => true;
@@ -110,7 +118,8 @@ test("проектов нет — сказано, зачем они", async () =
 });
 
 test("страница проекта показывает только его материалы", async () => {
-  const { show } = setup("p1");
+  const { user, show } = setup("p1");
+  await openPart(user, /^Материалы/);
   const list = await screen.findByRole("list", { name: "Материалы проекта" });
   expect(await within(list).findByRole("link", { name: /План/ })).toHaveAttribute(
     "href",
@@ -123,7 +132,8 @@ test("страница проекта показывает только его �
 
 test("старые материалы добавляются сразу несколькими отметками", async () => {
   const { api, user } = setup("p2");
-  await user.click(await screen.findByRole("button", { name: "Добавить из архива" }));
+  await openMenu(user, "Добавить в проект");
+  await user.click(screen.getByRole("button", { name: "Из архива" }));
   // по умолчанию — то, что ещё не разложено
   expect(await screen.findByRole("checkbox", { name: /Встреча/ })).toBeVisible();
   expect(screen.queryByRole("checkbox", { name: /План/ })).not.toBeInTheDocument();
@@ -144,6 +154,7 @@ test("старые материалы добавляются сразу неск
 
 test("материал убирают из проекта", async () => {
   const { api, user } = setup("p1");
+  await openPart(user, /^Материалы \(1\)/);
   await user.click(await screen.findByRole("button", { name: "Убрать «План» из проекта" }));
   expect(api.moveItems).toHaveBeenCalledWith([PLAN], null);
   expect(await screen.findByText(/В проекте пока пусто/)).toBeVisible();
@@ -151,7 +162,8 @@ test("материал убирают из проекта", async () => {
 
 test("настройки проекта сохраняются", async () => {
   const { api, user } = setup("p1");
-  await user.click(await screen.findByRole("button", { name: "Настроить" }));
+  await openMenu(user, "Действия с проектом");
+  await user.click(screen.getByRole("button", { name: "Настроить" }));
   await user.type(screen.getByLabelText("Имена и термины"), "Анна, Фигма");
   await user.type(screen.getByLabelText("Указания для модели"), "Кратко");
   await user.selectOptions(screen.getByLabelText("Модель для вопросов"), "claude");
@@ -166,6 +178,7 @@ test("настройки проекта сохраняются", async () => {
   await waitFor(() => {
     expect(screen.queryByLabelText("Имена и термины")).not.toBeInTheDocument();
   });
+  await user.click(screen.getByText("Термины, указания и модель"));
   expect(screen.getByText("Анна, Фигма")).toBeVisible();
 });
 
@@ -173,7 +186,8 @@ test("удаление: материалы остаются", async () => {
   const { api, user } = setup("p1");
   const confirm = vi.fn<(message?: string) => boolean>(() => true);
   window.confirm = confirm;
-  await user.click(await screen.findByRole("button", { name: "Удалить проект" }));
+  await openMenu(user, "Действия с проектом");
+  await user.click(screen.getByRole("button", { name: "Удалить проект" }));
   expect(confirm.mock.calls[0]?.[0]).toContain("останутся в архиве");
   expect(api.deleteProject).toHaveBeenCalledWith("p1");
   await waitFor(() => {
@@ -202,7 +216,8 @@ test("новая запись со страницы проекта попадё�
       <ProjectsScreen config={CONFIG} projectId="p1" deps={{ ...api, search: SEARCH }} />
     </ProjectsProvider>,
   );
-  await user.click(await screen.findByRole("button", { name: "Новая запись" }));
+  await openMenu(user, "Добавить в проект");
+  await user.click(screen.getByRole("button", { name: "Новая запись" }));
   expect(screen.getByRole("status")).toHaveTextContent("запись: p1, диалог: null");
   expect(window.location.hash).toBe("#transcribe");
 });
@@ -266,4 +281,16 @@ test("список, запрошенный до переноса, его не о
     await Promise.resolve();
   });
   expect(select).toHaveDisplayValue("Дом");
+});
+
+test("части проекта: поиск сразу, остальное — переключателем, набранное не теряется", async () => {
+  const { user } = setup("p1");
+  const field = await screen.findByRole("searchbox", { name: "Что найти" });
+  expect(field).toBeVisible();
+  await user.type(field, "сроки");
+  await openPart(user, /^Материалы/);
+  expect(field).not.toBeVisible();
+  expect(screen.getByRole("list", { name: "Материалы проекта" })).toBeVisible();
+  await openPart(user, /^Поиск/);
+  expect(field).toHaveValue("сроки");
 });

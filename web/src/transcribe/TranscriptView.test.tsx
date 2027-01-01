@@ -53,15 +53,7 @@ afterEach(() => {
 
 function show(result: Transcription = RESULT, media: Blob | null = new Blob(["a"])) {
   const user = userEvent.setup();
-  render(
-    <TranscriptView
-      result={result}
-      title="Совещание"
-      media={media}
-      video={false}
-      downloadName="meeting"
-    />,
-  );
+  render(<TranscriptView result={result} media={media} video={false} />);
   return { user, media: document.querySelector("audio") };
 }
 
@@ -70,15 +62,16 @@ function player(element: HTMLMediaElement | null): HTMLMediaElement {
   return element;
 }
 
-test("заголовок, текст и перемотка по таймкоду", async () => {
+test("перемотка по таймкоду, сплошной текст — отдельным видом", async () => {
   const { user, media } = show();
-  expect(screen.getByRole("heading", { name: "Совещание" })).toBeInTheDocument();
-  expect(screen.getByText("Привет. Мир вокруг.")).toBeInTheDocument();
+  // текст на странице один: слова строк, а не ещё и абзац над ними
+  expect(screen.queryByText("Привет. Мир вокруг.")).toBeNull();
   await user.click(screen.getByRole("button", { name: "[00:00:01]" }));
   expect(player(media).currentTime).toBe(1.5);
-  for (const format of ["txt", "srt", "vtt", "json"]) {
-    expect(screen.getByRole("button", { name: format })).toBeInTheDocument();
-  }
+  await user.click(screen.getByRole("radio", { name: "Сплошной текст" }));
+  expect(screen.getByText("Привет. Мир вокруг.")).toBeInTheDocument();
+  expect(document.querySelectorAll(".segment")).toHaveLength(0);
+  expect(screen.getByRole("button", { name: "Копировать" })).toBeInTheDocument();
 });
 
 test("клик по слову перематывает к его началу", async () => {
@@ -131,10 +124,8 @@ test("видео — плеер video", () => {
   render(
     <TranscriptView
       result={RESULT}
-      title="Ролик"
       media={new File(["v"], "a.mp4", { type: "video/mp4" })}
       video
-      downloadName="a"
     />,
   );
   expect(document.querySelector("video")).not.toBeNull();
@@ -143,7 +134,6 @@ test("видео — плеер video", () => {
 test("пустой результат", () => {
   show({ ...RESULT, text: "", segments: [], words: [] });
   expect(screen.getByText("Речь не распознана")).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "srt" })).toBeInTheDocument();
 });
 
 const DIARIZED: Transcription = {
@@ -158,17 +148,18 @@ const DIARIZED: Transcription = {
   },
 };
 
-test("разметка: реплики по спикерам, легенда, текст с именами", () => {
-  show(DIARIZED);
+test("разметка: реплики по спикерам, легенда, текст с именами", async () => {
+  const { user } = show(DIARIZED);
   const legend = screen.getByRole("region", { name: "Спикеры" });
   expect(legend).toHaveTextContent("Спикер 1");
   expect(legend).toHaveTextContent("50%");
-  expect(screen.getByText("Спикер 1: Привет.", { exact: false })).toBeInTheDocument();
   const rows = document.querySelectorAll(".utterance");
   expect(rows).toHaveLength(2);
   expect(rows[1]).toHaveTextContent("Мария");
   expect(rows[1]).toHaveClass("speaker-c1");
-  expect(screen.getByRole("button", { name: "Реплики" })).toHaveAttribute("aria-pressed", "true");
+  expect(screen.getByRole("radio", { name: "Реплики" })).toBeChecked();
+  await user.click(screen.getByRole("radio", { name: "Сплошной текст" }));
+  expect(screen.getByText("Спикер 1: Привет.", { exact: false })).toBeInTheDocument();
 });
 
 test("разметка: переключение на сегменты и подсветка слова в реплике", async () => {
@@ -177,7 +168,7 @@ test("разметка: переключение на сегменты и под
   fireEvent.timeUpdate(player(media));
   expect(screen.getByText("вокруг.")).toHaveClass("word-active");
   expect(document.querySelectorAll(".utterance")[1]).toHaveClass("segment-active");
-  await user.click(screen.getByRole("button", { name: "Сегменты" }));
+  await user.click(screen.getByRole("radio", { name: "Сегменты" }));
   expect(document.querySelector(".utterance")).toBeNull();
   expect(document.querySelectorAll(".segment")).toHaveLength(2);
 });
@@ -186,14 +177,7 @@ test("разметка: переименование спикера в леге�
   const onRename = vi.fn<(label: string, name: string) => void>();
   const user = userEvent.setup();
   render(
-    <TranscriptView
-      result={DIARIZED}
-      title="Совещание"
-      media={null}
-      video={false}
-      downloadName="m"
-      onRenameSpeaker={onRename}
-    />,
+    <TranscriptView result={DIARIZED} media={null} video={false} onRenameSpeaker={onRename} />,
   );
   await user.click(screen.getByRole("button", { name: "Спикер 1" }));
   await user.type(screen.getByRole("textbox", { name: "Имя: Спикер 1" }), "Иван{Enter}");

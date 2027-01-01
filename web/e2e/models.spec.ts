@@ -36,6 +36,7 @@ test("модели: каталог под объём видеопамяти, ф�
     });
   });
   await page.goto("/#models");
+  await page.getByRole("radio", { name: "Каталог" }).check();
   await expect(page.getByText("Поместится")).toBeVisible();
   await expect(page.getByText("Huge")).toHaveCount(0);
   await page.getByRole("button", { name: "Выбрать Small-GGUF" }).click();

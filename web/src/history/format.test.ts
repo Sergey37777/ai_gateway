@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import type { TranscriptionJob } from "../api/types";
-import { formatDate, statusLabel } from "./format";
+import { dayLabel, formatDate, formatTime, statusLabel } from "./format";
 
 const JOB: TranscriptionJob = {
   id: "1",
@@ -41,4 +41,15 @@ test("statusLabel по статусам", () => {
   expect(statusLabel(JOB)).toBe("Готово");
   expect(statusLabel({ ...JOB, status: "failed" })).toBe("Ошибка");
   expect(statusLabel({ ...JOB, status: "cancelled" })).toBe("Отменено");
+});
+
+test("dayLabel: сегодня, вчера, дата; год — только чужой", () => {
+  const now = new Date(2027, 0, 1, 0, 30);
+  const label = (...at: [number, number, number, number]) =>
+    dayLabel(new Date(...at).toISOString(), now);
+  expect(label(2027, 0, 1, 0)).toBe("Сегодня");
+  expect(label(2026, 11, 31, 23)).toBe("Вчера");
+  expect(label(2026, 11, 30, 12)).toBe("30 декабря 2026 г.");
+  expect(dayLabel(new Date(2026, 10, 4).toISOString(), new Date(2026, 11, 1))).toBe("4 ноября");
+  expect(formatTime(new Date(2026, 10, 4, 9, 5).toISOString())).toBe("09:05");
 });

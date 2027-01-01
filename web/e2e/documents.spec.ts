@@ -71,6 +71,15 @@ test("документы: превью, правка с автосохранен
   await expect(panel.getByRole("link", { name: /Спецификация e2e|sample/ })).toContainText(
     "1 вопрос",
   );
+  // вопрос в списке под указателем читается: без синей заливки обычной кнопки
+  await questions.getByRole("button", { name: "← Вопросы" }).click();
+  const item = questions.locator(".doc-question-item").first();
+  await item.hover();
+  await page.waitForTimeout(250);
+  // --sheet-2 светлой темы
+  expect(await item.evaluate((e) => getComputedStyle(e).backgroundColor)).toBe(
+    "rgb(244, 245, 249)",
+  );
 });
 
 test("документы: правка из двух вкладок → конфликт, удаление вместе с вопросами", async ({
@@ -103,6 +112,7 @@ test("документы: правка из двух вкладок → конф
   });
   await panel.getByRole("button", { name: "Загрузить заново" }).click();
   await expect(panel.getByText("Документ изменён в другой вкладке")).toHaveCount(0);
+  await panel.getByRole("button", { name: "Действия с документом" }).click();
   await panel.getByRole("button", { name: "Удалить" }).click();
   await expect(page).toHaveURL(/#documents$/);
 });

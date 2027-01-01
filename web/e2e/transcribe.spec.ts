@@ -11,7 +11,9 @@ test("аудио ≤ лимита: текст и скачивание srt", asyn
   await page.getByLabel("Аудио или видео файл").setInputFiles(HELLO_WAV);
   // задача фоновая: UI сразу открывает запись истории
   await expect(page).toHaveURL(/#history\/[0-9a-f-]+$/);
-  await expect(page.locator(".transcript-text")).toContainText(/hello/i, { timeout: 120_000 });
+  await expect(page.locator(".transcript-sheet .segments")).toContainText(/hello/i, {
+    timeout: 120_000,
+  });
   // пословные таймкоды: слова видны и кликабельны
   const firstWord = page.locator(".word").first();
   await expect(firstWord).toBeVisible();
@@ -19,6 +21,7 @@ test("аудио ≤ лимита: текст и скачивание srt", asyn
   await expect(page.getByRole("alert")).toHaveCount(0);
 
   const downloadPromise = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Действия с записью" }).click();
   await page.getByRole("button", { name: "srt" }).click();
   const download = await downloadPromise;
   expect(download.suggestedFilename()).toBe("hello.srt");
@@ -44,14 +47,16 @@ test("видео больше лимита: извлечение аудио в �
   });
   await page.goto("/");
   await page.getByLabel("Аудио или видео файл").setInputFiles(HELLO_MP4);
-  await expect(page.locator(".transcript-text")).toContainText(/hello/i, { timeout: 120_000 });
+  await expect(page.locator(".transcript-sheet .segments")).toContainText(/hello/i, {
+    timeout: 120_000,
+  });
   // на сервер ушла извлечённая дорожка, а не исходное видео
   const uploaded = await page.evaluate(() => JSON.stringify(Reflect.get(window, "__uploaded")));
   expect(uploaded).toContain('"name":"hello.mka"');
   expect(uploaded).not.toContain("hello.mp4");
   // свежая запись играет исходное видео, а название — по нему, а не по дорожке
   await expect(page.locator("video")).toBeAttached();
-  await expect(page.locator(".result-title")).toHaveText("hello.mp4");
+  await expect(page.locator(".page-bar h2")).toHaveText("hello.mp4");
 });
 
 test("запись с микрофона", async ({ page }) => {
@@ -61,7 +66,7 @@ test("запись с микрофона", async ({ page }) => {
   await expect(stop).toBeVisible();
   await page.waitForTimeout(3000);
   await stop.click();
-  await expect(page.locator(".transcript-text")).toBeVisible({ timeout: 120_000 });
+  await expect(page.locator(".transcript-sheet .segments")).toBeVisible({ timeout: 120_000 });
   await expect(page.getByRole("alert")).toHaveCount(0);
-  await expect(page.locator(".result-title")).toHaveText(/^recording-\d{6}\.(webm|ogg|m4a)$/);
+  await expect(page.locator(".page-bar h2")).toHaveText(/^recording-\d{6}\.(webm|ogg|m4a)$/);
 });

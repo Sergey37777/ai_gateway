@@ -46,6 +46,7 @@ test("сторонний шлюз: подключение, модель, про�
   page.on("dialog", (dialog) => void dialog.accept());
   await page.route("**/api/catalog?**", (route) => route.fulfill({ json: { data: [] } }));
   await page.goto("/#models");
+  await page.getByRole("radio", { name: "Облако и шлюзы" }).check();
   await page.getByRole("button", { name: "Добавить шлюз" }).click();
   await page.getByLabel("Название").fill("Пробный");
   await page.getByLabel("Ссылка").fill(gateway.url);
@@ -88,6 +89,7 @@ test("сторонний шлюз: подключение, модель, про�
   const state = await (await page.request.get("/api/gateways")).text();
   expect(state).not.toContain(KEY);
   await page.getByRole("tab", { name: "Модели" }).click();
+  await page.getByRole("radio", { name: "Облако и шлюзы" }).check();
   await card.getByRole("button", { name: "Убрать шлюз Пробный" }).click();
   await expect(card).toHaveCount(0);
   const config = await (await page.request.get("/ui/config")).text();

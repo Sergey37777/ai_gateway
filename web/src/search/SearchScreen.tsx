@@ -10,6 +10,7 @@ import { EffortField } from "../chat/EffortField";
 import { useQuestionSettings } from "../chat/questionSettings";
 import { useIsCloud, useModelLabel } from "../cloud/label";
 import { ErrorBanner } from "../components/ErrorBanner";
+import { Segments } from "../components/Segments";
 import { usePolling } from "../history/poll";
 import { projectById, projectOf, useProjects } from "../projects/context";
 import { ProjectField } from "../projects/ProjectField";
@@ -38,12 +39,12 @@ interface Props {
   deps?: Partial<Deps>;
 }
 
-const FILTERS: { kind: SearchKind | null; label: string }[] = [
-  { kind: null, label: "Всё" },
-  { kind: "transcription", label: "Записи" },
-  { kind: "document", label: "Документы" },
-  { kind: "conversation", label: "Диалоги" },
-  { kind: "knowledge", label: "Решения" },
+const FILTERS: readonly { id: SearchKind | "all"; label: string }[] = [
+  { id: "all", label: "Всё" },
+  { id: "transcription", label: "Записи" },
+  { id: "document", label: "Документы" },
+  { id: "conversation", label: "Диалоги" },
+  { id: "knowledge", label: "Решения" },
 ];
 const POLL_INTERVAL = 10_000;
 /** Предел запроса на сервере. */
@@ -260,23 +261,16 @@ export function SearchScreen({
         )}
       </form>
       <div className="search-bar">
-        <fieldset className="search-filter">
-          <legend className="visually-hidden">Где искать</legend>
-          {FILTERS.map((option) => (
-            <label key={option.label}>
-              <input
-                type="radio"
-                name="search-kind"
-                checked={kind === option.kind}
-                onChange={() => {
-                  setKind(option.kind);
-                  if (asked !== null) search(asked, option.kind);
-                }}
-              />
-              {option.label}
-            </label>
-          ))}
-        </fieldset>
+        <Segments
+          label="Где искать"
+          options={FILTERS}
+          value={kind ?? "all"}
+          onChange={(id) => {
+            const next = id === "all" ? null : id;
+            setKind(next);
+            if (asked !== null) search(asked, next);
+          }}
+        />
         {fixed === undefined && (
           <ProjectSelect
             value={project?.id ?? null}
@@ -287,7 +281,10 @@ export function SearchScreen({
             }}
           />
         )}
-        {names.length > 0 && (
+      </div>
+      {names.length > 0 && (
+        <details className="search-model">
+          <summary>Ответ модели: {modelLabel(settings.model)}</summary>
           <div className="question-controls">
             {names.length > 1 && (
               <select
@@ -310,8 +307,8 @@ export function SearchScreen({
               onChange={setEffort}
             />
           </div>
-        )}
-      </div>
+        </details>
+      )}
       {isCloud(settings.model) && (
         <CloudNotice model={settings.model} what="при вопросе модели найденные фрагменты" />
       )}

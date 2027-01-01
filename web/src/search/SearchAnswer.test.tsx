@@ -283,6 +283,7 @@ test("рассуждения: сначала — как в чате, свой в
     reasoning_effort: "high",
   });
   const { user, stream, fake } = setup({ models: [...MODELS, CLAUDE] });
+  await user.click(screen.getByText(/^Ответ модели/));
   expect(effort()).toHaveValue("high");
   await user.selectOptions(screen.getByLabelText("Модель для ответа"), "claude");
   expect(within(effort()).getByRole("option", { name: "по умолчанию (medium)" })).toBeVisible();

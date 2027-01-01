@@ -15,6 +15,11 @@ async function expectNoOverflow(page: Page) {
 /** Выбор проекта на открытой вкладке: скрытые вкладки тоже в DOM. */
 const ownProject = (page: Page) => page.getByRole("combobox", { name: "Проект", exact: true });
 
+const projectMenu = (page: Page) =>
+  page.getByRole("button", { name: "Действия с проектом" }).click();
+const addMenu = (page: Page) => page.getByRole("button", { name: "Добавить в проект" }).click();
+const part = (page: Page, name: RegExp) => page.getByRole("radio", { name }).check();
+
 async function idOf(response: APIResponse) {
   return /"id":\s*"([^"]+)"/.exec(await response.text())?.[1] ?? "";
 }
@@ -45,16 +50,19 @@ test("материалы проекта: запись, документ, пои�
   await page.getByLabel("Название нового проекта").fill(name);
   await page.getByRole("button", { name: "Создать" }).click();
   await expect(page.getByRole("heading", { name })).toBeVisible();
+  await projectMenu(page);
   await page.getByRole("button", { name: "Настроить" }).click();
   await page.getByLabel("Имена и термины").fill("Анна Ким, Фигма");
   await page.getByLabel("Указания для модели").fill("Отвечай как заказчику.");
   await page.getByRole("button", { name: "Сохранить" }).click();
   // форма закрылась — сохранено; сам текст виден и в её поле
-  await expect(page.getByRole("button", { name: "Настроить" })).toBeVisible();
+  await expect(page.getByLabel("Имена и термины")).toHaveCount(0);
+  await page.getByText("Термины, указания и модель").click();
   await expect(page.getByText("Анна Ким, Фигма")).toBeVisible();
 
   // старый документ — отметкой из архива
-  await page.getByRole("button", { name: "Добавить из архива" }).click();
+  await addMenu(page);
+  await page.getByRole("button", { name: "Из архива" }).click();
   await page.getByLabel("Название", { exact: true }).fill(`План ${stamp}`);
   await page.getByRole("checkbox", { name: `План ${stamp}` }).check();
   await page.getByRole("button", { name: "Добавить выбранные (1)" }).click();
@@ -62,6 +70,7 @@ test("материалы проекта: запись, документ, пои�
   await expect(list.getByRole("link", { name: `План ${stamp}` })).toBeVisible();
 
   // новая запись — сразу в проект, его термины — в подсказке
+  await addMenu(page);
   await page.getByRole("button", { name: "Новая запись" }).click();
   await expect(ownProject(page)).toHaveValue(/.+/);
   await expect(page.getByText("Из проекта добавится: Анна Ким, Фигма")).toBeVisible();
@@ -70,14 +79,17 @@ test("материалы проекта: запись, документ, пои�
   );
   await page.getByLabel("Аудио или видео файл").setInputFiles(HELLO_WAV);
   await sent;
-  await expect(page.locator(".transcript-text")).toBeVisible({ timeout: 120_000 });
+  await expect(page.locator(".transcript-sheet .segments")).toBeVisible({ timeout: 120_000 });
   const recorded = page.url().split("#history/")[1] ?? "";
+  await page.getByRole("button", { name: "Действия с записью" }).click();
   await expect(ownProject(page)).toHaveValue(/.+/);
 
   // поиск на странице проекта не видит чужого
   await page.getByRole("tab", { name: "Проекты" }).click();
   await page.getByRole("link", { name }).click();
+  await part(page, /^Материалы/);
   await expect(list.getByRole("listitem")).toHaveCount(2);
+  await part(page, /^Поиск/);
   const search = page.getByRole("region", { name: "Поиск по проекту" });
   await search.getByRole("searchbox", { name: "Что найти" }).fill("hello");
   await expect(async () => {
@@ -88,6 +100,7 @@ test("материалы проекта: запись, документ, пои�
 
   await page.setViewportSize({ width: 390, height: 800 });
   await expectNoOverflow(page);
+  await projectMenu(page);
   await page.getByRole("button", { name: "Настроить" }).click();
   await expectNoOverflow(page);
   await page.getByRole("button", { name: "Отмена" }).click();
@@ -107,6 +120,7 @@ test("материалы проекта: запись, документ, пои�
   page.on("dialog", (dialog) => void dialog.accept());
   await page.getByRole("tab", { name: "Проекты" }).click();
   await page.getByRole("link", { name }).click();
+  await projectMenu(page);
   await page.getByRole("button", { name: "Удалить проект" }).click();
   await expect(page.getByLabel("Название нового проекта")).toBeVisible();
   await expect(page.getByRole("link", { name })).toHaveCount(0);

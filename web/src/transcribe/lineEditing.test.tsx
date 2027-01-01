@@ -63,16 +63,13 @@ function setup(onSave: SaveLine, initial: Transcription = RESULT) {
     return (
       <TranscriptView
         result={result}
-        title="Совещание"
         media={null}
         video={false}
-        downloadName="x"
         onEditLine={async (...args) => {
           const saved = await onSave(...args);
           setResult(saved);
           return saved;
         }}
-        onReset={() => undefined}
         onReload={onReload}
       />
     );
@@ -92,7 +89,7 @@ const second = () => screen.getByRole("button", { name: "Править стро
 const field = () => screen.getByRole("textbox", { name: /Текст строки/ });
 
 test("без onEditLine править нельзя", () => {
-  render(<TranscriptView result={RESULT} title="x" media={null} video={false} downloadName="x" />);
+  render(<TranscriptView result={RESULT} media={null} video={false} />);
   expect(screen.queryByRole("button", { name: /Править/ })).toBeNull();
 });
 
@@ -180,7 +177,7 @@ test("реплики и сегменты правят одни и те же сл
   const { user } = setup(save, { ...RESULT, speakers: SPEAKERS });
   await user.click(second());
   expect(document.querySelector(".segment-editing")).toHaveTextContent("Спикер 2");
-  await user.click(screen.getByRole("button", { name: "Сегменты" }));
+  await user.click(screen.getByRole("radio", { name: "Сегменты" }));
   expect(field()).toHaveValue("Мир вокруг.");
   await user.type(field(), "!{Enter}");
   expect(save).toHaveBeenCalledWith({ words: [2, 4] }, "Мир вокруг.!", 4);

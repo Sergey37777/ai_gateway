@@ -5,14 +5,14 @@ import {
   useRef,
   useState,
   type MouseEvent,
-  type ReactNode,
   type RefObject,
 } from "react";
 import type { Transcription } from "../api/types";
 import { CopyButton } from "../components/CopyButton";
+import { Segments } from "../components/Segments";
 import { LineEditor } from "./LineEditor";
 import { targetKey, wordOffsets } from "./lines";
-import { EXPORT_FORMATS, EXPORTERS, formatClock, speakerText, type ExportFormat } from "./exports";
+import { speakerText } from "./exports";
 import { SegmentRow } from "./SegmentRow";
 import { SpeakerLegend } from "./SpeakerLegend";
 import { buildUtterances, speakerColor, speakerName } from "./speakers";
@@ -24,65 +24,38 @@ interface Props {
   result: Transcription;
   /** Открыть на этой секунде: строка подсвечена, плеер стоит на ней и молчит. */
   startAt?: number | null;
-  title: string;
-  /** Вместо заголовка (например, поле переименования). */
-  titleSlot?: ReactNode;
   /** Что играть: исходный файл (свежая загрузка) или Opus из истории; `null` — аудио нет. */
   media: Blob | null;
   video: boolean;
-  /** Имя скачиваемых файлов без расширения. */
-  downloadName: string;
-  /** Действия записи под скачиванием (переименование, удаление, разметка спикеров). */
-  actions?: ReactNode;
   /** Переименование спикера; без него имена в легенде не редактируются. */
   onRenameSpeaker?: (label: string, name: string) => void;
   /** Сохранение исправленной строки; без него текст только для чтения. */
   onEditLine?: SaveLine;
-  /** Возврат к распознанному тексту. */
-  onReset?: () => void;
+  /** Открыта ли сейчас правка строки: пока открыта, исходный текст не возвращают. */
+  onEditing?: (editing: boolean) => void;
   /** Перечитать запись после конфликта правок. */
   onReload?: () => void;
-  /** Блок над текстом: вопросы к записи. */
-  above?: ReactNode;
-  /** Сюда кладётся перемотка плеера — для таймкодов в ответах модели. */
+  /** Сюда кладётся переход к месту записи — для таймкодов в ответах модели и задачах. */
   seekRef?: RefObject<((time: number) => void) | null>;
 }
 
-type View = "utterances" | "segments";
+type View = "utterances" | "segments" | "plain";
 
-const MIME: Record<ExportFormat, string> = {
-  txt: "text/plain;charset=utf-8",
-  srt: "application/x-subrip;charset=utf-8",
-  vtt: "text/vtt;charset=utf-8",
-  json: "application/json",
-};
+const SEGMENTS = { id: "segments", label: "Сегменты" } as const;
+const PLAIN = { id: "plain", label: "Сплошной текст" } as const;
+const VIEWS = [SEGMENTS, PLAIN] as const;
+const SPEAKER_VIEWS = [{ id: "utterances", label: "Реплики" }, SEGMENTS, PLAIN] as const;
 
-function download(content: string, name: string, type: string): void {
-  const url = URL.createObjectURL(new Blob([content], { type }));
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = name;
-  document.body.append(link);
-  link.click();
-  link.remove();
-  URL.revokeObjectURL(url);
-}
-
-/** Результат: плеер, текст, сегменты с перемоткой, скачивание. */
+/** Расшифровка: плеер, спикеры и текст — по репликам, сегментам или сплошной. */
 export function TranscriptView({
   result,
   startAt = null,
-  title,
-  titleSlot,
   media,
   video,
-  downloadName,
-  actions,
   onRenameSpeaker,
   onEditLine,
-  onReset,
+  onEditing,
   onReload,
-  above,
   seekRef,
 }: Props) {
   const mediaRef = useRef<HTMLVideoElement & HTMLAudioElement>(null);
@@ -91,14 +64,17 @@ export function TranscriptView({
   const groups = useMemo(() => groupWords(result.segments, result.words), [result]);
   const utterances = useMemo(() => buildUtterances(result), [result]);
   const diarized = result.speakers !== null && utterances.length > 0;
-  const [view, setView] = useState<View>("utterances");
-  const showUtterances = diarized && view === "utterances";
+  const [chosen, setView] = useState<View>("utterances");
+  const view = chosen === "utterances" && !diarized ? "segments" : chosen;
+  const showUtterances = view === "utterances";
   const [active, setActive] = useState<{ segment: number; word: number | null } | null>(() => {
     if (startAt === null) return null;
     // место может прийтись на паузу — тогда следующая строка
     const segment = (diarized ? utterances : result.segments).findIndex((r) => r.end > startAt);
     return segment < 0 ? null : { segment, word: null };
   });
+  // переход к месту из ответа модели: строка показывается, даже если её вид был сплошным
+  const [jump, setJump] = useState<{ time: number } | null>(null);
   const names = result.speakers?.names ?? {};
   const offsets = useMemo(() => wordOffsets(groups), [groups]);
   const editor = useLineEditor(result, onEditLine);
@@ -106,6 +82,10 @@ export function TranscriptView({
   const editKey = edit === null ? null : targetKey(edit.target);
   const onEdit = onEditLine === undefined ? undefined : editor.open;
   const listRef = useRef<HTMLOListElement>(null);
+  const editing = edit !== null;
+  useEffect(() => {
+    onEditing?.(editing);
+  }, [editing, onEditing]);
   // правка закрыта — фокус возвращается на её строку, а не теряется вместе с полем
   useEffect(() => {
     if (editKey !== null || closedKey === null) return;
@@ -128,11 +108,11 @@ export function TranscriptView({
   }, [media, startAt]);
 
   useEffect(() => {
-    if (startAt === null) return;
+    if (startAt === null && jump === null) return;
     const row = listRef.current?.querySelector(".segment-active");
     // в jsdom scrollIntoView нет
     if (typeof row?.scrollIntoView === "function") row.scrollIntoView({ block: "center" });
-  }, [startAt]);
+  }, [startAt, jump]);
 
   // стабильная ссылка: строки сегментов мемоизированы
   const seek = useCallback(
@@ -149,11 +129,18 @@ export function TranscriptView({
 
   useEffect(() => {
     if (seekRef === undefined) return undefined;
-    seekRef.current = seek;
+    seekRef.current = (time) => {
+      const rows = diarized ? utterances : result.segments;
+      const segment = rows.findIndex((row) => row.end > time);
+      setView("utterances");
+      setActive(segment < 0 ? null : { segment, word: null });
+      setJump({ time });
+      seek(time);
+    };
     return () => {
       seekRef.current = null;
     };
-  }, [seekRef, seek]);
+  }, [seekRef, seek, diarized, utterances, result]);
 
   const onTimeUpdate = () => {
     const time = mediaRef.current?.currentTime ?? 0;
@@ -200,32 +187,18 @@ export function TranscriptView({
         {...(onReload !== undefined && { onReload })}
       />
     );
+  const rows = view === "plain" ? [] : result.segments;
   const rowKeys = showUtterances
     ? utterances.map((u) => targetKey({ words: [u.from, u.from + u.words.length] }))
-    : result.segments.map((segment, index) => {
+    : rows.map((segment, index) => {
         const from = offsets[index] ?? 0;
         const count = groups[index]?.length ?? 0;
         return targetKey(count === 0 ? { segment: segment.id } : { words: [from, from + count] });
       });
 
   return (
-    <div className="result">
-      <aside className="result-side">
-        <div className="result-head">
-          {titleSlot ?? <h2 className="result-title">{title}</h2>}
-          <dl className="result-meta">
-            {result.language !== "" && (
-              <div>
-                <dt>Язык</dt>
-                <dd>{result.language}</dd>
-              </div>
-            )}
-            <div>
-              <dt>Длительность</dt>
-              <dd className="tabular">{formatClock(result.duration)}</dd>
-            </div>
-          </dl>
-        </div>
+    <div className="transcript">
+      <div className="transcript-player">
         {media !== null &&
           !playerFailed &&
           (video ? (
@@ -234,86 +207,32 @@ export function TranscriptView({
             <audio className="player" {...mediaProps} />
           ))}
         {media === null && <p className="muted small">Аудио для этой записи не сохранилось</p>}
-        {playerFailed && <p className="muted">Браузер не может воспроизвести этот файл</p>}
-        <div className="downloads">
-          <span className="muted small">Скачать</span>
-          <div className="downloads-list">
-            {EXPORT_FORMATS.map((format) => (
-              <button
-                key={format}
-                type="button"
-                className="button-chip"
-                onClick={() => {
-                  download(EXPORTERS[format](result), `${downloadName}.${format}`, MIME[format]);
-                }}
-              >
-                {format}
-              </button>
-            ))}
-          </div>
-        </div>
-        {result.speakers !== null && diarized && (
-          <SpeakerLegend
-            speakers={result.speakers}
-            {...(onRenameSpeaker !== undefined && { onRename: onRenameSpeaker })}
-          />
-        )}
-        {result.edited && (
-          <div className="edited-note">
-            <span className="muted small">Текст исправлен</span>
-            {onReset !== undefined && (
-              <button
-                type="button"
-                className="button-secondary"
-                disabled={edit !== null}
-                onClick={onReset}
-              >
-                Вернуть исходный текст
-              </button>
-            )}
-          </div>
-        )}
-        {actions}
-      </aside>
-
+        {playerFailed && <p className="muted small">Браузер не может воспроизвести этот файл</p>}
+      </div>
       {empty ? (
-        <p className="sheet muted result-main">Речь не распознана</p>
+        <p className="sheet muted">Речь не распознана</p>
       ) : (
-        <div className="result-main">
-          {above}
-          <section className="sheet">
-            <div className="sheet-head">
-              <h3>Текст</h3>
-              <CopyButton text={text} />
-            </div>
-            <p className="transcript-text">{text}</p>
-          </section>
-          <section className="sheet">
-            <div className="sheet-head">
-              {diarized ? (
-                <div className="view-switch" role="group" aria-label="Вид">
-                  {(["utterances", "segments"] as const).map((option) => (
-                    <button
-                      key={option}
-                      type="button"
-                      className="button-chip"
-                      aria-pressed={view === option}
-                      onClick={() => {
-                        setView(option);
-                        setActive(null);
-                      }}
-                    >
-                      {option === "utterances" ? "Реплики" : "Сегменты"}
-                    </button>
-                  ))}
-                </div>
-              ) : (
-                <h3>Сегменты</h3>
-              )}
-              {seekable && (
-                <span className="muted small">Нажмите на слово или таймкод, чтобы перемотать</span>
-              )}
-            </div>
+        <section className="sheet transcript-sheet" aria-label="Расшифровка">
+          {result.speakers !== null && diarized && (
+            <SpeakerLegend
+              speakers={result.speakers}
+              {...(onRenameSpeaker !== undefined && { onRename: onRenameSpeaker })}
+            />
+          )}
+          <div className="transcript-bar">
+            <Segments<View>
+              label="Вид расшифровки"
+              options={diarized ? SPEAKER_VIEWS : VIEWS}
+              value={view}
+              onChange={(next) => {
+                setView(next);
+                setActive(null);
+              }}
+            />
+            {result.edited && <span className="muted small">Текст исправлен</span>}
+            <CopyButton text={text} icon />
+          </div>
+          {(view !== "plain" || editing) && (
             <ol className="segments" ref={listRef} onClick={onWordClick}>
               {/* строки перестроились (другой вид, пришла разметка) — черновик не пропадает */}
               {editKey !== null && !rowKeys.includes(editKey) && lineEditor()}
@@ -337,7 +256,7 @@ export function TranscriptView({
                       />
                     ),
                   )
-                : result.segments.map((segment, index) =>
+                : rows.map((segment, index) =>
                     rowKeys[index] === editKey ? (
                       lineEditor()
                     ) : (
@@ -360,8 +279,9 @@ export function TranscriptView({
                     ),
                   )}
             </ol>
-          </section>
-        </div>
+          )}
+          {view === "plain" && <p className="transcript-text">{text}</p>}
+        </section>
       )}
     </div>
   );

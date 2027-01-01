@@ -1,10 +1,11 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { getApiKey, onUnauthorized, setApiKey } from "./api/apiKey";
 import { fetchConfig } from "./api/config";
 import { userMessage } from "./api/errors";
 import type { TranscriptionJob, UiConfig } from "./api/types";
 import { ApiKeyDialog } from "./components/ApiKeyDialog";
 import { ErrorBanner } from "./components/ErrorBanner";
+import { Nav } from "./components/Nav";
 import { ChatScreen } from "./chat/ChatScreen";
 import { ModelList } from "./chat/effort";
 import { HistoryScreen } from "./history/HistoryScreen";
@@ -55,7 +56,8 @@ const ConnectScreen = lazy(() =>
   import("./connect/ConnectScreen").then((module) => ({ default: module.ConnectScreen })),
 );
 
-const TABS: { id: Tab; label: string }[] = [
+/** Сначала работа, в конце — настройка. */
+const TABS: { id: Tab; label: string; setup?: boolean }[] = [
   { id: "transcribe", label: "Распознавание" },
   { id: "history", label: "История" },
   { id: "projects", label: "Проекты" },
@@ -63,8 +65,8 @@ const TABS: { id: Tab; label: string }[] = [
   { id: "knowledge", label: "База знаний" },
   { id: "chat", label: "Чат" },
   { id: "documents", label: "Документы" },
-  { id: "models", label: "Модели" },
-  { id: "connect", label: "Подключение" },
+  { id: "models", label: "Модели", setup: true },
+  { id: "connect", label: "Подключение", setup: true },
 ];
 
 type ConfigState =
@@ -237,16 +239,6 @@ export function App() {
     setDirty((d) => (d.knowledge === value ? d : { ...d, knowledge: value }));
   }, []);
 
-  // на узком экране вкладки прокручиваются: выбранная — в видимой части
-  const tabsRef = useRef<HTMLElement>(null);
-  useEffect(() => {
-    const tabs = tabsRef.current;
-    const selected = tabs?.querySelector<HTMLElement>(`#tab-${tab}`);
-    if (!ready || tabs === null || selected === null || selected === undefined) return;
-    const middle = selected.offsetLeft - tabs.offsetLeft + selected.offsetWidth / 2;
-    tabs.scrollLeft = middle - tabs.clientWidth / 2;
-  }, [tab, ready]);
-
   const selectTab = (id: Tab) => {
     const conversationId = id === "chat" ? chatId : null;
     const documentId = id === "documents" ? docRoute.id : null;
@@ -289,23 +281,7 @@ export function App() {
           <span className="brand-name">ai_gateway</span>
         </h1>
         {configState.status === "ready" && (
-          <nav role="tablist" className="tabs" ref={tabsRef}>
-            {TABS.map(({ id, label }) => (
-              <button
-                key={id}
-                type="button"
-                role="tab"
-                id={`tab-${id}`}
-                aria-selected={tab === id}
-                aria-controls={`panel-${id}`}
-                onClick={() => {
-                  selectTab(id);
-                }}
-              >
-                {id === "knowledge" && waiting > 0 ? `${label} (${String(waiting)})` : label}
-              </button>
-            ))}
-          </nav>
+          <Nav items={TABS} counts={{ knowledge: waiting }} selected={tab} onSelect={selectTab} />
         )}
         {configState.status === "ready" && configState.config.auth_required && (
           <button
@@ -322,9 +298,11 @@ export function App() {
 
       <main
         className={
-          tab === "documents" || tab === "knowledge" || route.projectId !== null
-            ? "app-main app-main-wide"
-            : "app-main"
+          tab === "documents"
+            ? "app-main app-main-docs"
+            : tab === "knowledge" || route.recordId !== null
+              ? "app-main app-main-wide"
+              : "app-main"
         }
       >
         {configState.status === "loading" && <p className="muted">Загрузка…</p>}

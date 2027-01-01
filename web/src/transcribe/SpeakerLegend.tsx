@@ -27,7 +27,6 @@ export function SpeakerLegend({ speakers, onRename }: Props) {
 
   return (
     <section className="speakers" aria-label="Спикеры">
-      <span className="muted small">Спикеры</span>
       <ul className="speakers-list">
         {stats.map(({ label, share }) => {
           const name = speakerName(label, speakers.names);

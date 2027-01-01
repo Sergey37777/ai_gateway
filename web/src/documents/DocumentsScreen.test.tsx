@@ -192,12 +192,18 @@ test("правка → автосохранение через 1,5 с; конф�
 test("переименование и удаление с вопросами", async () => {
   vi.spyOn(window, "confirm").mockReturnValue(true);
   const { fake, user } = setup("#documents/d1");
-  await user.click(await screen.findByRole("button", { name: "Переименовать" }));
+  const menu = async () => {
+    await user.click(await screen.findByRole("button", { name: "Действия с документом" }));
+  };
+  await menu();
+  await user.click(screen.getByRole("button", { name: "Переименовать" }));
   const input = screen.getByRole("textbox", { name: "Название" });
   await user.clear(input);
   await user.type(input, "Итоги{Enter}");
   expect(fake.api.renameDocument).toHaveBeenCalledWith("d1", "Итоги");
   expect(await screen.findByRole("heading", { level: 2, name: "Итоги" })).toBeInTheDocument();
+  await menu();
+  expect(screen.getByRole("button", { name: "Скачать" })).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Удалить" }));
   expect(window.confirm).toHaveBeenCalledWith(
     "Удалить документ «Итоги» и 1 вопрос? Цитаты из него в сохранённых ответах поиска останутся.",
@@ -329,4 +335,25 @@ test("переход из поиска в простой текст выделя
   await waitFor(() => {
     expect(window.getSelection()?.toString()).toBe("вторая строка");
   });
+});
+
+test("узкий экран: оглавление — в меню, список документов — под значком", async () => {
+  vi.stubGlobal("matchMedia", () => ({
+    matches: true,
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+  }));
+  const { user } = setup("#documents/d1");
+  await screen.findByTestId("doc-preview");
+  expect(screen.queryByRole("navigation", { name: "Оглавление" })).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Действия с документом" }));
+  await user.click(screen.getByRole("button", { name: "Оглавление" }));
+  expect(screen.getByRole("navigation", { name: "Оглавление" })).toBeInTheDocument();
+  const toggle = screen.getByRole("button", { name: "Список документов" });
+  expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await user.click(toggle);
+  expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await user.click(screen.getByRole("button", { name: "Закрыть список" }));
+  expect(toggle).toHaveAttribute("aria-expanded", "false");
+  vi.unstubAllGlobals();
 });

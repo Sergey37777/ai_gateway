@@ -310,21 +310,65 @@
 
 /* --- экран «Документы» --------------------------------------------------------------- */
 
+/* страница занимает окно: список прижат к краю и прокручивается сам */
+.app-main-docs {
+  max-width: none;
+  padding: 0;
+}
+
 .docs-layout {
   display: grid;
-  grid-template-columns: 260px minmax(0, 1fr);
-  gap: 28px;
+  grid-template-columns: 300px minmax(0, 1fr);
   align-items: start;
+}
+
+.docs-sidebar {
+  position: sticky;
+  top: var(--header);
+  height: calc(100vh - var(--header));
+  height: calc(100dvh - var(--header));
+  padding: 16px 12px 0 20px;
+  border-right: 1px solid var(--line);
+}
+
+.docs-sidebar .chat-sidebar-inner {
+  height: 100%;
+  min-height: 0;
+  gap: 10px;
+}
+
+.docs-sidebar .chat-list {
+  flex: 1;
+  min-height: 0;
+  max-height: none;
+  padding: 2px 0 16px;
 }
 
 .docs-main {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 12px;
   min-width: 0;
+  padding: 0 24px 40px;
 }
 
-.docs-sidebar-toggle {
+/* название и вид документа видны всегда */
+.docs-main > .page-bar {
+  position: sticky;
+  top: var(--header);
+  z-index: 6;
+  min-height: var(--docs-bar);
+  margin: 0 -24px;
+  padding: 8px 24px;
+  background: var(--ground);
+}
+
+.docs-layout {
+  --docs-bar: 60px;
+}
+
+.docs-sidebar-toggle,
+.docs-sidebar-head {
   display: none;
 }
 
@@ -341,10 +385,6 @@
 .doc-list-actions .chat-new-button {
   flex: 1;
   width: auto;
-}
-
-.doc-list-hint {
-  margin: -4px 4px 0;
 }
 
 .doc-list-drop {
@@ -371,7 +411,10 @@
 }
 
 .docs-empty {
-  padding: 56px 0 32px;
+  align-self: center;
+  width: 100%;
+  max-width: 640px;
+  padding: 18vh 0 32px;
 }
 
 .docs-empty p {
@@ -386,86 +429,10 @@
   font-weight: 500;
 }
 
-/* шапка документа */
-
-.doc-header {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.doc-header-title {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 4px 14px;
-}
-
-.doc-header-title .title-input {
-  flex: 1;
-  min-width: 0;
-}
-
-.doc-save {
-  white-space: nowrap;
-}
-
-.doc-header-bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-
-.doc-header-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-left: auto;
-}
-
-.doc-modes {
-  display: inline-flex;
-  padding: 3px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  background: var(--sheet);
-}
-
-.doc-mode {
-  position: relative;
-  padding: 5px 14px;
-  border-radius: 999px;
-  font-size: 14px;
-  cursor: pointer;
-  user-select: none;
-}
-
-.doc-mode input {
-  position: absolute;
-  opacity: 0;
-  pointer-events: none;
-}
-
-.doc-mode-active {
-  background: var(--signal);
-  color: var(--signal-ink);
-}
-
-.doc-mode:has(input:focus-visible) {
-  outline: 2px solid var(--signal);
-  outline-offset: 2px;
-}
-
-.doc-questions-toggle-on {
-  background: var(--signal-soft);
-  border-color: var(--signal-quiet);
-}
-
 /* рабочая область: колонки зависят от режима и открытой панели вопросов */
 
 .docs-workspace {
-  --docs-pane-height: calc(100vh - 230px);
+  --docs-pane-height: calc(100dvh - var(--header) - var(--docs-bar) - 40px);
   display: grid;
   gap: 20px;
   align-items: start;
@@ -537,8 +504,8 @@
 
 .docs-outline-column {
   position: sticky;
-  top: 16px;
-  max-height: calc(100vh - 32px);
+  top: calc(var(--header) + var(--docs-bar) + 8px);
+  max-height: calc(100dvh - var(--header) - var(--docs-bar) - 24px);
   overflow-y: auto;
 }
 
@@ -612,11 +579,11 @@
 
 .doc-questions {
   position: sticky;
-  top: 16px;
+  top: calc(var(--header) + var(--docs-bar) + 8px);
   display: flex;
   flex-direction: column;
   gap: 14px;
-  max-height: calc(100vh - 32px);
+  max-height: calc(100dvh - var(--header) - var(--docs-bar) - 24px);
   overflow-y: auto;
   padding: 16px;
   background: var(--sheet);
@@ -858,24 +825,76 @@
   }
 
   .docs-sidebar {
-    display: none;
-  }
-
-  .docs-sidebar.docs-sidebar-open {
-    display: block;
     position: fixed;
     inset: 0 auto 0 0;
     z-index: 20;
-    width: min(320px, 88vw);
-    padding: 20px 16px;
-    overflow-y: auto;
-    background: var(--sheet);
+    width: min(340px, 88vw);
+    height: auto;
+    display: flex;
+    flex-direction: column;
+    padding: 12px 12px 0;
+    border-right: none;
+    background: var(--ground);
+    visibility: hidden;
+    translate: -100% 0;
+    transition:
+      translate 200ms,
+      visibility 200ms;
+  }
+
+  .docs-sidebar .chat-sidebar-inner {
+    flex: 1;
+    height: auto;
+  }
+
+  .docs-sidebar.docs-sidebar-open {
+    visibility: visible;
+    translate: none;
     box-shadow: var(--shadow-float);
   }
 
+  .docs-sidebar-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 0 8px 6px;
+    font-family: var(--font-display);
+    font-size: 16px;
+    font-weight: 500;
+  }
+
+  .docs-shade {
+    position: fixed;
+    inset: 0;
+    z-index: 19;
+    background: rgb(10 12 22 / 42%);
+  }
+
   .docs-sidebar-toggle {
-    display: inline-flex;
-    align-self: flex-start;
+    display: grid;
+  }
+
+  /* документ не открыт — список на месте страницы, а не в выезжающей панели */
+  .docs-layout-empty .docs-sidebar {
+    position: static;
+    width: auto;
+    padding: 16px 16px 0;
+    visibility: visible;
+    translate: none;
+  }
+
+  .docs-layout-empty .docs-sidebar-head,
+  .docs-layout-empty .docs-empty {
+    display: none;
+  }
+
+  .docs-main {
+    padding: 0 16px 32px;
+  }
+
+  .docs-main > .page-bar {
+    margin: 0 -16px;
+    padding: 8px 16px;
   }
 
   .docs-workspace,
@@ -885,9 +904,5 @@
 
   .docs-preview {
     padding: 22px 18px 36px;
-  }
-
-  .doc-header-actions {
-    margin-left: 0;
   }
 }

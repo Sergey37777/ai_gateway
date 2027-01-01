@@ -5,6 +5,8 @@ import * as documentsApi from "../api/documents";
 import { ApiError, userMessage } from "../api/errors";
 import type { ApiDocument, DocumentItem } from "../api/types";
 import { ErrorBanner } from "../components/ErrorBanner";
+import { Icon } from "../components/Icon";
+import { useNarrow } from "../components/useNarrow";
 import { reveal } from "../components/reveal";
 import { documentHash } from "../route";
 import type { ScreenProps } from "../screen";
@@ -81,22 +83,6 @@ function storeMode(id: string, mode: ViewMode): void {
   } catch {
     // приватный режим — режим просто не запомнится
   }
-}
-
-function useNarrow(query: string): boolean {
-  const media = typeof window.matchMedia === "function" ? window.matchMedia(query) : null;
-  const [matches, setMatches] = useState(media?.matches ?? false);
-  useEffect(() => {
-    if (media === null) return undefined;
-    const onChange = () => {
-      setMatches(media.matches);
-    };
-    media.addEventListener("change", onChange);
-    return () => {
-      media.removeEventListener("change", onChange);
-    };
-  }, [media]);
-  return matches;
 }
 
 /** Блок превью, в котором лежит смещение исходника (самый глубокий); между блоками — следующий. */
@@ -556,13 +542,44 @@ export function DocumentsScreen({
         ? "Сохранено"
         : null;
 
+  const closeSidebar = () => {
+    setSidebarOpen(false);
+  };
+  // на узком экране без открытого документа список и есть страница
+  const empty = loading.kind === "ready" && current === null;
+  const listToggle = (
+    <button
+      type="button"
+      className="button-icon docs-sidebar-toggle"
+      aria-label="Список документов"
+      title="Список документов"
+      aria-expanded={sidebarOpen}
+      onClick={() => {
+        setSidebarOpen(true);
+      }}
+    >
+      <Icon name="list" />
+    </button>
+  );
+
   return (
-    <div className="docs-layout">
+    <div className={empty ? "docs-layout docs-layout-empty" : "docs-layout"}>
       <aside
         className={
           sidebarOpen ? "chat-sidebar docs-sidebar docs-sidebar-open" : "chat-sidebar docs-sidebar"
         }
       >
+        <div className="docs-sidebar-head">
+          Документы
+          <button
+            type="button"
+            className="button-icon"
+            aria-label="Закрыть список"
+            onClick={closeSidebar}
+          >
+            <Icon name="close" />
+          </button>
+        </div>
         <DocumentList
           activeId={current?.id ?? (loading.kind === "ready" ? null : documentId)}
           items={items}
@@ -587,19 +604,10 @@ export function DocumentsScreen({
           deps={{ listDocuments: api.listDocuments }}
         />
       </aside>
+      {sidebarOpen && <div className="docs-shade" onClick={closeSidebar} />}
 
       <div className="docs-main">
-        <button
-          type="button"
-          className="button-secondary docs-sidebar-toggle"
-          aria-expanded={sidebarOpen}
-          onClick={() => {
-            setSidebarOpen((value) => !value);
-          }}
-        >
-          Документы
-        </button>
-
+        {current === null && !empty && listToggle}
         {actionError !== null && <ErrorBanner message={actionError} />}
         {loading.kind === "loading" && <p className="muted">Загрузка…</p>}
         {loading.kind === "error" && (
@@ -621,9 +629,9 @@ export function DocumentsScreen({
           <div className="docs-empty">
             <p className="chat-empty-title">Документы</p>
             <p className="muted">
-              Загрузите .md, .txt, PDF или DOCX — по одному или архивом (или создайте новый),
-              читайте в красивом превью, правьте рядом с исходником и спрашивайте модель о
-              непонятных местах — выделите текст и нажмите «Спросить модель».
+              Загрузите .md, .txt, PDF или DOCX — по одному или архивом .zip, .tar.gz: кнопкой или
+              перетащив на список слева. Документ можно читать, править рядом с исходником и
+              спрашивать о нём модель — выделите непонятное место и нажмите «Спросить модель».
             </p>
           </div>
         )}
@@ -632,6 +640,7 @@ export function DocumentsScreen({
           <>
             <DocumentHeader
               title={current.title}
+              before={listToggle}
               access={
                 <>
                   <ProjectField kind="document" id={current.id} />

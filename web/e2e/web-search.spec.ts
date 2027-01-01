@@ -116,7 +116,7 @@ test("поиск в интернете: ответ со ссылками, ист
 
   expect(await searchAsAgent(api)).toContain("закрыт для агентов");
   await page.goto("/#connect");
-  await page.getByRole("button", { name: "Архив для агентов" }).click();
+  await page.getByRole("radio", { name: "Архив для агентов" }).check();
   const saved = page.waitForResponse(
     (r) => r.url().endsWith("/api/web/agents") && r.request().method() === "PUT",
   );

@@ -5,6 +5,7 @@ test("облачные модели: без ключа — форма и пре�
 }) => {
   await page.route("**/api/catalog?**", (route) => route.fulfill({ json: { data: [] } }));
   await page.goto("/#models");
+  await page.getByRole("radio", { name: "Облако и шлюзы" }).check();
   await expect(page.getByRole("heading", { name: "Облачные модели" })).toBeVisible();
   await page.getByLabel("Ключ OpenRouter").fill("коротко");
   await page.getByRole("button", { name: "Подключить" }).click();
@@ -104,6 +105,7 @@ test("вопрос к архиву: свой уровень рассуждени
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/#search");
   const panel = page.getByRole("tabpanel", { name: "Поиск" });
+  await panel.getByText(/^Ответ модели/).click();
   await panel.getByLabel("Модель для ответа").selectOption("claude");
   await panel.getByLabel("Рассуждения").selectOption("xhigh");
   const overflow = () =>

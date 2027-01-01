@@ -115,7 +115,9 @@ test("ход индексации обновляется, пока не зако
   const { deps } = setup({ status: () => Promise.resolve(status({ indexed: indexed++ })) });
   expect(await screen.findByText("Проиндексировано 94 из 96")).toBeVisible();
   await vi.advanceTimersByTimeAsync(20_500);
-  expect(await screen.findByText("Проиндексировано: 96")).toBeVisible();
+  await waitFor(() => {
+    expect(screen.queryByText(/Проиндексировано/)).not.toBeInTheDocument();
+  });
   const { length } = deps.getSearchStatus.mock.calls;
   await vi.advanceTimersByTimeAsync(30_000);
   expect(deps.getSearchStatus.mock.calls).toHaveLength(length);
@@ -154,4 +156,27 @@ test("вкладку показали снова: находки на месте
   await waitFor(() => {
     expect(deps.getSearchStatus).toHaveBeenCalledTimes(2);
   });
+});
+
+test("модель ответа — в раскрываемой строке: искать она не мешает", async () => {
+  const deps = {
+    searchArchive: () => Promise.resolve(FOUND),
+    getSearchStatus: () => Promise.resolve(status()),
+  };
+  const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+  render(
+    <SearchScreen
+      visible
+      models={[
+        { id: "gemma", kind: "chat" },
+        { id: "qwen", kind: "chat" },
+      ]}
+      deps={deps}
+    />,
+  );
+  const summary = screen.getByText("Ответ модели: gemma");
+  expect(screen.getByLabelText("Модель для ответа")).not.toBeVisible();
+  await user.click(summary);
+  await user.selectOptions(screen.getByLabelText("Модель для ответа"), "qwen");
+  expect(screen.getByText("Ответ модели: qwen")).toBeVisible();
 });

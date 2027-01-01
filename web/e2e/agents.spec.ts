@@ -27,7 +27,7 @@ test("архив для агентов: закрыт, открывается о�
   expect(await read()).toContain("не открыт агентам");
 
   await page.goto("/#connect");
-  await page.getByRole("button", { name: "Архив для агентов" }).click();
+  await page.getByRole("radio", { name: "Архив для агентов" }).check();
   await page.getByLabel("Название").fill(title);
   const opened = accessSaved(page);
   await page.getByRole("checkbox", { name: title }).check();
@@ -37,6 +37,7 @@ test("архив для агентов: закрыт, открывается о�
   await expect(page.locator(".connect-config")).toContainText(`${origin}/mcp`);
 
   await page.goto(`/#documents/${id}`);
+  await page.getByRole("button", { name: "Действия с документом" }).click();
   const toggle = page.getByRole("checkbox", { name: "Доступно агентам" });
   await expect(toggle).toBeChecked();
   const saved = accessSaved(page);
@@ -49,7 +50,7 @@ test("архив для агентов: закрыт, открывается о�
 test("страница помещается на экран телефона", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 800 });
   await page.goto("/#connect");
-  await page.getByRole("button", { name: "Архив для агентов" }).click();
+  await page.getByRole("radio", { name: "Архив для агентов" }).check();
   await expect(page.getByRole("heading", { name: "Если не работает" })).toBeVisible();
   const extra = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(extra).toBeLessThanOrEqual(0);

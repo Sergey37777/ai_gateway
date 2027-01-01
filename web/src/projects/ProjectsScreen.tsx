@@ -67,7 +67,7 @@ function ProjectList({ api }: { api: ProjectsDeps }) {
 
   return (
     <div className="history">
-      <form className="search-form" onSubmit={create}>
+      <form className="search-form search-form-short" onSubmit={create}>
         <div className="history-search">
           <input
             type="text"

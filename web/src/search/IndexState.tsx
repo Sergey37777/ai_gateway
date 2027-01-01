@@ -1,15 +1,14 @@
 import type { SearchStatus } from "../api/types";
 
-/** Сколько проиндексировано, что не удалось и чего не хватает для поиска по смыслу. */
+/** Чего не хватает поиску: не всё проиндексировано, что-то не вышло, нет модели. В порядке — ничего. */
 export function IndexState({ status }: { status: SearchStatus }) {
   const { enabled, available, model, total, indexed, failed } = status;
+  if (enabled && available && indexed >= total && failed.length === 0) return null;
   return (
     <div className="search-state muted small">
-      <p className="tabular">
-        {indexed < total
-          ? `Проиндексировано ${String(indexed)} из ${String(total)}`
-          : `Проиндексировано: ${String(total)}`}
-      </p>
+      {indexed < total && (
+        <p className="tabular">{`Проиндексировано ${String(indexed)} из ${String(total)}`}</p>
+      )}
       {!enabled && <p>Ищу только по словам: модель поиска не настроена</p>}
       {enabled && !available && model !== null && (
         <p>

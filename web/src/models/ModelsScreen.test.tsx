@@ -99,6 +99,10 @@ function setup(patch: Deps = {}) {
   return { deps, onModelsChange, user };
 }
 
+const openPart = async (user: ReturnType<typeof setup>["user"], name: string) => {
+  await user.click(screen.getByRole("radio", { name }));
+};
+
 beforeEach(() => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   window.localStorage.clear();
@@ -139,6 +143,7 @@ test("без запаса под распознавание окно больш�
 test("установка: окно, раскладка памяти, имя", async () => {
   const { user, deps } = setup();
   await screen.findByText("Поместится");
+  await openPart(user, "Каталог");
   await user.click(screen.getByRole("button", { name: "Выбрать Small-GGUF" }));
   expect(screen.getByText(/Нужно 8 ГБ: целиком на видеокарте/)).toBeInTheDocument();
   await user.selectOptions(screen.getByLabelText("Окно контекста"), "131072");
@@ -157,6 +162,10 @@ test("установка: окно, раскладка памяти, имя", as
     source: "hf.co/u/Small-GGUF:Q4_K_M",
     name: "small",
     context_length: 32768,
+  });
+  // ход установки — среди установленных
+  await waitFor(() => {
+    expect(screen.getByRole("radio", { name: "Установленные" })).toBeChecked();
   });
   // введённое имя теперь занято — поле не остаётся красным
   await waitFor(() => {
@@ -230,7 +239,7 @@ test("управление: окно, проверка, удаление с по
   expect(confirm).not.toHaveBeenCalled();
   // модель из Ollama открывается в каталоге сразу с формой
   await user.click(screen.getByRole("button", { name: "Добавить llama:8b" }));
-  expect(await screen.findByLabelText("Имя в шлюзе")).toBeInTheDocument();
+  expect(await screen.findByLabelText("Имя в шлюзе")).toBeVisible();
   expect(deps.getModelDetails).toHaveBeenLastCalledWith("llama:8b");
 });
 
@@ -240,6 +249,7 @@ test("поиск по имени Ollama не ходит в каталог; сб�
     .mockRejectedValueOnce(new Error("Hugging Face не отвечает"))
     .mockResolvedValue([item("u/Small-GGUF")]);
   const { user, deps } = setup({ searchCatalog });
+  await openPart(user, "Каталог");
   await user.click(await screen.findByRole("button", { name: "Повторить" }));
   expect(await screen.findByText("Small")).toBeInTheDocument();
   const calls = searchCatalog.mock.calls.length;

@@ -2,6 +2,7 @@ import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { TranscriptionPage } from "../api/types";
+import { NO_TARGETS, ProjectsContext, type ProjectsValue } from "../projects/context";
 import { job } from "./fixtures";
 import { HistoryScreen } from "./HistoryScreen";
 
@@ -91,7 +92,11 @@ test("активные записи опрашиваются раз в 3 сек�
   await act(async () => {
     await vi.advanceTimersByTimeAsync(3000);
   });
-  expect(await screen.findByText("Готово")).toBeInTheDocument();
+  await vi.waitFor(() => {
+    expect(screen.queryByText(/^Распознаётся/)).toBeNull();
+  });
+  // готовая запись — обычная: об этом не сообщается
+  expect(screen.queryByText("Готово")).toBeNull();
   const calls = list.mock.calls.length;
   await act(async () => {
     await vi.advanceTimersByTimeAsync(9000);
@@ -108,4 +113,57 @@ test("ошибка загрузки — сообщение и повтор", asy
   expect(await screen.findByRole("alert")).toHaveTextContent("База данных недоступна");
   await user.click(screen.getByRole("button", { name: "Повторить" }));
   expect(await screen.findByText("Здесь появятся ваши распознавания")).toBeInTheDocument();
+});
+
+const ONE_PROJECT: ProjectsValue = {
+  projects: [
+    {
+      id: "p",
+      name: "Сайт",
+      hint: "",
+      instructions: "",
+      model: null,
+      created_at: "2026-11-01T00:00:00Z",
+      items: [{ kind: "transcription", id: "b" }],
+    },
+  ],
+  status: "ready",
+  error: null,
+  reload: () => undefined,
+  put: () => undefined,
+  forget: () => undefined,
+  move: () => Promise.resolve(false),
+  failure: null,
+  targets: NO_TARGETS,
+  setTarget: () => undefined,
+};
+
+const at = (day: number, hour: number) => new Date(2026, 10, day, hour, 5).toISOString();
+
+test("записи сгруппированы по дням, у строки — время, проект и модель в подсказке", async () => {
+  vi.setSystemTime(new Date(2026, 10, 5, 12));
+  const list = vi.fn<ListFn>(() =>
+    Promise.resolve({
+      data: [
+        job({ id: "a", title: "Утро", created_at: at(5, 9) }),
+        job({ id: "b", title: "Вечер", created_at: at(4, 18) }),
+        job({ id: "c", title: "Обед", created_at: at(4, 13) }),
+      ],
+      next: null,
+    }),
+  );
+  render(
+    <ProjectsContext.Provider value={ONE_PROJECT}>
+      <HistoryScreen deps={{ listTranscriptions: list }} />
+    </ProjectsContext.Provider>,
+  );
+  const today = await screen.findByRole("region", { name: "Сегодня" });
+  expect(within(today).getAllByRole("link")).toHaveLength(1);
+  const yesterday = screen.getByRole("region", { name: "Вчера" });
+  expect(within(yesterday).getAllByRole("link")).toHaveLength(2);
+  const link = within(yesterday).getByRole("link", { name: /Вечер/ });
+  expect(link).toHaveTextContent("18:05");
+  expect(link).toHaveTextContent("Сайт");
+  expect(link).toHaveAttribute("title", "Модель: whisper-base");
+  expect(screen.getByRole("link", { name: "Новая запись" })).toHaveAttribute("href", "#transcribe");
 });

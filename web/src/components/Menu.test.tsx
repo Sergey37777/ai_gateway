@@ -52,3 +52,33 @@ test("открывается кнопкой, закрывается выборо
   await user.click(shade);
   expect(item()).toBeNull();
 });
+
+test("кнопка меню с подписью", () => {
+  render(
+    <Menu label="Добавить в проект" text="Добавить">
+      {() => null}
+    </Menu>,
+  );
+  expect(screen.getByRole("button", { name: "Добавить в проект" })).toHaveTextContent("Добавить");
+});
+
+test("нажатие мимо закрывает меню и не отнимает фокус", async () => {
+  const user = userEvent.setup();
+  render(
+    <>
+      <p>Текст страницы</p>
+      <input aria-label="Поле" />
+      <Menu label="Действия">{() => <p>Содержимое</p>}</Menu>
+    </>,
+  );
+  const button = screen.getByRole("button", { name: "Действия" });
+  await user.click(button);
+  await user.click(screen.getByText("Текст страницы"));
+  expect(screen.queryByText("Содержимое")).toBeNull();
+  await user.click(button);
+  await user.click(screen.getByText("Содержимое"));
+  expect(screen.getByText("Содержимое")).toBeInTheDocument();
+  await user.click(screen.getByRole("textbox", { name: "Поле" }));
+  expect(screen.queryByText("Содержимое")).toBeNull();
+  expect(screen.getByRole("textbox", { name: "Поле" })).toHaveFocus();
+});

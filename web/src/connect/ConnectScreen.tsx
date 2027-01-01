@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type * as agentsApi from "../api/agents";
 import type { UiConfig } from "../api/types";
+import { Segments } from "../components/Segments";
 import { ArchiveGuide } from "./ArchiveGuide";
 import { ModelsGuide } from "./ModelsGuide";
 
@@ -20,21 +21,7 @@ export function ConnectScreen({ config, deps }: Props) {
   const [part, setPart] = useState<(typeof PARTS)[number]["id"]>("models");
   return (
     <article className="connect">
-      <div className="connect-parts" role="group" aria-label="Что подключить">
-        {PARTS.map(({ id, label }) => (
-          <button
-            key={id}
-            type="button"
-            className={part === id ? "" : "button-secondary"}
-            aria-pressed={part === id}
-            onClick={() => {
-              setPart(id);
-            }}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
+      <Segments label="Что подключить" options={PARTS} value={part} onChange={setPart} />
       {part === "models" ? (
         <ModelsGuide config={config} />
       ) : (
