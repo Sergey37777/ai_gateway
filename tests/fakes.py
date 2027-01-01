@@ -128,6 +128,9 @@ from ai_gateway.store import (
     TranscriptionParams,
     TranscriptionRecord,
 )
+from ai_gateway.web_search.fetch import PageFetcher
+from ai_gateway.web_search.searx import SearxClient
+from ai_gateway.web_search.service import WebSearch
 
 
 class FakeClock:
@@ -2014,3 +2017,57 @@ class InMemoryKnowledgeStore:
 
     async def reject(self, pid: uuid.UUID) -> bool:
         return self._waiting.pop(pid, None) is not None
+
+
+def web_hit(
+    url: str, title: str = "Страница", snippet: str = "описание", **extra: str
+) -> JsonObject:
+    """Результат SearXNG; `date` — дата публикации."""
+    return {
+        "url": url,
+        "title": title,
+        "content": snippet,
+        "publishedDate": extra.get("date"),
+    }
+
+
+class FakeInternet:
+    """SearXNG и сайты: `results` — выдача по запросу, сайт без `page` отвечает 403."""
+
+    def __init__(self) -> None:
+        self.results: dict[str, list[JsonObject]] = {}
+        self.failed: list[list[str]] = []
+        self.asked: list[str] = []
+        self.opened: list[str] = []
+        self._pages: dict[str, str] = {}
+
+    def page(self, host: str, text: str) -> None:
+        self._pages[host] = f"<html><body><article><p>{text}</p></article></body></html>"
+
+    def _searx(self, request: httpx.Request) -> httpx.Response:
+        query = request.url.params["q"]
+        assert request.url.params["format"] == "json"
+        self.asked.append(query)
+        return httpx.Response(
+            200,
+            json={"results": self.results.get(query, []), "unresponsive_engines": self.failed},
+        )
+
+    def _site(self, request: httpx.Request) -> httpx.Response:
+        host = request.headers["host"]
+        self.opened.append(host)
+        page = self._pages.get(host)
+        if page is None:
+            return httpx.Response(403)
+        return httpx.Response(200, headers={"Content-Type": "text/html"}, text=page)
+
+    def fetcher(self) -> PageFetcher:
+        async def resolve(_host: str) -> list[str]:
+            return ["93.184.216.34"]
+
+        client = httpx.AsyncClient(transport=httpx.MockTransport(self._site))
+        return PageFetcher(client, resolve)
+
+    def search(self) -> WebSearch:
+        searx = SearxClient("http://searxng:8080", httpx.MockTransport(self._searx))
+        return WebSearch(searx, self.fetcher())
