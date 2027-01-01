@@ -495,3 +495,53 @@ async def test_0015_actions_and_downgrade(pg_engine, postgres_url):
         with pytest.raises(IntegrityError):
             async with pg_engine.begin() as connection:
                 await connection.execute(insert, good | bad | {"id": uuid.uuid4()})
+
+
+async def test_0016_knowledge_and_downgrade(pg_engine, postgres_url):
+    tables = {"knowledge_pages", "knowledge_versions", "knowledge_proposals"}
+    await asyncio.to_thread(downgrade, postgres_url, "0015")
+    assert not tables & await _tables(pg_engine)
+    source = text(
+        "INSERT INTO search_sources (document_id, fingerprint, indexed_at) "
+        "VALUES (:did, 'прежний', now()) RETURNING id"
+    )
+    async with pg_engine.begin() as connection:
+        did = await _insert_document(connection)
+        sid = (await connection.execute(source, {"did": did})).scalar_one()
+        await connection.execute(
+            text(
+                "INSERT INTO search_chunks (source_id, position, text, caption, speakers) "
+                "VALUES (:sid, 0, 'текст', 'подпись', '[]')"
+            ),
+            {"sid": sid},
+        )
+    await asyncio.to_thread(migrate, postgres_url)
+    assert tables <= await _tables(pg_engine)
+    pid = uuid.uuid4()
+    link = text(
+        "INSERT INTO search_sources (document_id, knowledge_id, fingerprint, indexed_at) "
+        "VALUES (:did, :pid, 'f', now())"
+    )
+    left = text("SELECT fingerprint, document_id FROM search_sources ORDER BY id")
+    async with pg_engine.begin() as connection:
+        await connection.execute(
+            text(
+                "INSERT INTO knowledge_pages (id, title, sections, revision) "
+                "VALUES (:id, 'Docker', '{}', 1)"
+            ),
+            {"id": pid},
+        )
+        await connection.execute(link, {"did": None, "pid": pid})
+    for bad in ({"did": did, "pid": pid}, {"did": None, "pid": pid}, {"did": None, "pid": None}):
+        with pytest.raises(IntegrityError):
+            async with pg_engine.begin() as connection:
+                await connection.execute(link, bad)
+    # индекс прежних материалов не пересчитывается, индекс страницы при откате уходит
+    async with pg_engine.connect() as connection:
+        assert len((await connection.execute(left)).all()) == 2
+    await asyncio.to_thread(downgrade, postgres_url, "0015")
+    async with pg_engine.connect() as connection:
+        assert [tuple(r) for r in await connection.execute(left)] == [("прежний", did)]
+        chunks = await connection.execute(text("SELECT count(*) FROM search_chunks"))
+        assert chunks.scalar_one() == 1
+    await asyncio.to_thread(migrate, postgres_url)

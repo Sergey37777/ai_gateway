@@ -314,12 +314,12 @@ CHUNK_SEARCH = "to_tsvector('russian'::regconfig, caption || ' ' || text)"
 
 
 class SearchSourceRow(Base):
-    """Проиндексированный источник (этап 11): ровно одна из трёх ссылок."""
+    """Проиндексированный источник (этап 11): ровно одна из четырёх ссылок."""
 
     __tablename__ = "search_sources"
     __table_args__ = (
         CheckConstraint(
-            "num_nonnulls(transcription_id, document_id, conversation_id) = 1",
+            "num_nonnulls(transcription_id, document_id, conversation_id, knowledge_id) = 1",
             name="ck_search_sources_one",
         ),
     )
@@ -333,6 +333,10 @@ class SearchSourceRow(Base):
     )
     conversation_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("conversations.id", ondelete="CASCADE"), unique=True
+    )
+    # принятая страница базы знаний (этап 18)
+    knowledge_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("knowledge_pages.id", ondelete="CASCADE"), unique=True
     )
     # состояние источника, по которому построен индекс; не совпало — источник изменился
     fingerprint: Mapped[str] = mapped_column(Text)
@@ -469,3 +473,56 @@ class ActionScanRow(Base):
         UUID(as_uuid=True), ForeignKey("transcriptions.id", ondelete="CASCADE"), primary_key=True
     )
     scanned_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class KnowledgePageRow(Base):
+    """Принятая страница базы знаний (этап 18)."""
+
+    __tablename__ = "knowledge_pages"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    title: Mapped[str] = mapped_column(Text)
+    sections: Mapped[dict[str, str]] = mapped_column(JSONB)
+    revision: Mapped[int] = mapped_column(Integer)
+    project_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("projects.id", ondelete="SET NULL"), index=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class KnowledgeVersionRow(Base):
+    """Текст страницы в каждой её версии, включая нынешнюю."""
+
+    __tablename__ = "knowledge_versions"
+
+    page_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("knowledge_pages.id", ondelete="CASCADE"), primary_key=True
+    )
+    revision: Mapped[int] = mapped_column(Integer, primary_key=True)
+    title: Mapped[str] = mapped_column(Text)
+    sections: Mapped[dict[str, str]] = mapped_column(JSONB)
+    # пусто — правил пользователь
+    author: Mapped[str] = mapped_column(Text, server_default="")
+    reason: Mapped[str] = mapped_column(Text, server_default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class KnowledgeProposalRow(Base):
+    """Предложение агента: новая страница (`page_id` пуст) или изменённые разделы прежней."""
+
+    __tablename__ = "knowledge_proposals"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    # порядок появления
+    number: Mapped[int] = mapped_column(BigInteger, Identity())
+    page_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("knowledge_pages.id", ondelete="CASCADE"), index=True
+    )
+    base_revision: Mapped[int | None] = mapped_column(Integer)
+    # NULL — название прежнее
+    title: Mapped[str | None] = mapped_column(Text)
+    sections: Mapped[dict[str, str]] = mapped_column(JSONB)
+    author: Mapped[str] = mapped_column(Text, server_default="")
+    reason: Mapped[str] = mapped_column(Text, server_default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

@@ -73,12 +73,26 @@ from ai_gateway.errors import (
     document_conflict,
     document_not_found,
     invalid_state,
+    knowledge_conflict,
+    knowledge_not_found,
+    knowledge_queue_full,
     linked_transcription_not_found,
+    project_not_found,
     transcription_conflict,
 )
 from ai_gateway.gateways import Gateway, GatewayModel
 from ai_gateway.gpu import Gpu
 from ai_gateway.installed import CheckResult, InstalledModel
+from ai_gateway.knowledge import (
+    MAX_PENDING,
+    SECTIONS,
+    NewProposal,
+    Proposal,
+    Sections,
+    Version,
+    by_title,
+)
+from ai_gateway.knowledge import Page as KnowledgePage
 from ai_gateway.projects import (
     ItemRef,
     Project,
@@ -1862,3 +1876,117 @@ class InMemoryActionStore:
             )
         self._scans[tid] = datetime.now(UTC)
         return len(found)
+
+
+class InMemoryKnowledgeStore:
+    """`KnowledgeStore` в памяти поверх фейка проектов (этап 18)."""
+
+    def __init__(self, projects: InMemoryProjectStore) -> None:
+        self._projects = projects
+        self._pages: dict[uuid.UUID, KnowledgePage] = {}
+        self._versions: dict[uuid.UUID, list[Version]] = {}
+        self._waiting: dict[uuid.UUID, Proposal] = {}
+
+    def _check(self) -> None:
+        self._projects._search._check()
+
+    def _view(self, page: KnowledgePage) -> KnowledgePage:
+        return page if page.project in self._projects._projects else replace(page, project=None)
+
+    async def pages(self) -> list[KnowledgePage]:
+        self._check()
+        return by_title([self._view(page) for page in self._pages.values()])
+
+    async def page(self, pid: uuid.UUID) -> KnowledgePage | None:
+        self._check()
+        page = self._pages.get(pid)
+        return None if page is None else self._view(page)
+
+    async def versions(self, pid: uuid.UUID) -> list[Version]:
+        return self._versions.get(pid, [])[::-1]
+
+    def _write(
+        self, page: KnowledgePage, title: str, sections: Sections, author: str, reason: str
+    ) -> KnowledgePage:
+        sections = {name: sections[name] for name in SECTIONS if name in sections}
+        if page.revision and (page.title, page.sections) == (title, sections):
+            return self._view(page)
+        now = datetime.now(UTC)
+        page = replace(
+            page, title=title, sections=sections, revision=page.revision + 1, updated_at=now
+        )
+        self._pages[page.id] = page
+        version = Version(page.revision, title, sections, author, reason, now)
+        self._versions.setdefault(page.id, []).append(version)
+        return self._view(page)
+
+    async def save(
+        self, pid: uuid.UUID, revision: int, title: str, sections: Sections, reason: str = ""
+    ) -> KnowledgePage | None:
+        page = self._pages.get(pid)
+        if page is None:
+            return None
+        if page.revision != revision:
+            raise knowledge_conflict()
+        return self._write(page, title, sections, "", reason)
+
+    async def set_project(self, pid: uuid.UUID, project: uuid.UUID | None) -> KnowledgePage | None:
+        if pid not in self._pages:
+            return None
+        self._check_project(project)
+        self._pages[pid] = replace(self._pages[pid], project=project)
+        return self._pages[pid]
+
+    def _check_project(self, project: uuid.UUID | None) -> None:
+        if project is not None and project not in self._projects._projects:
+            raise project_not_found()
+
+    async def delete(self, pid: uuid.UUID) -> bool:
+        self._versions.pop(pid, None)
+        self._waiting = {k: p for k, p in self._waiting.items() if p.content.page != pid}
+        return self._pages.pop(pid, None) is not None
+
+    async def proposals(self) -> list[Proposal]:
+        self._check()
+        return list(self._waiting.values())
+
+    async def proposal(self, pid: uuid.UUID) -> Proposal | None:
+        return self._waiting.get(pid)
+
+    async def propose(self, new: NewProposal) -> Proposal:
+        self._check()
+        if new.page is not None and new.page not in self._pages:
+            raise knowledge_not_found()
+        for waiting in self._waiting.values():
+            if waiting.content.same(new):
+                return waiting
+        if len(self._waiting) >= MAX_PENDING:
+            raise knowledge_queue_full(MAX_PENDING)
+        proposal = Proposal(uuid.uuid4(), new, datetime.now(UTC))
+        self._waiting[proposal.id] = proposal
+        return proposal
+
+    async def accept(
+        self,
+        pid: uuid.UUID,
+        revision: int | None,
+        title: str,
+        sections: Sections,
+        project: uuid.UUID | None,
+    ) -> KnowledgePage | None:
+        proposal = self._waiting.get(pid)
+        if proposal is None:
+            return None
+        new, now = proposal.content, datetime.now(UTC)
+        if new.page is None:
+            self._check_project(project)
+            page = KnowledgePage(uuid.uuid4(), "", {}, 0, project, now, now)
+        else:
+            page = self._pages[new.page]
+        if (None if new.page is None else page.revision) != revision:
+            raise knowledge_conflict()
+        del self._waiting[pid]
+        return self._write(page, title, sections, new.author, new.reason)
+
+    async def reject(self, pid: uuid.UUID) -> bool:
+        return self._waiting.pop(pid, None) is not None

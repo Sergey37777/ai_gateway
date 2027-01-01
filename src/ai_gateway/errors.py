@@ -89,6 +89,25 @@ def action_not_found() -> GatewayError:
     return GatewayError(404, "action_not_found", "Пункт не найден — возможно, его удалили")
 
 
+def knowledge_not_found() -> GatewayError:
+    return GatewayError(
+        404, "knowledge_not_found", "Страницы или предложения больше нет — возможно, их удалили"
+    )
+
+
+def knowledge_conflict() -> GatewayError:
+    """409: `revision` не совпал — страницу базы знаний изменили (этап 18)."""
+    return GatewayError(409, "knowledge_conflict", "Страница изменилась — загрузите её заново")
+
+
+def knowledge_queue_full(limit: int) -> GatewayError:
+    return GatewayError(
+        409,
+        "knowledge_queue_full",
+        f"Подтверждения ждут уже {limit} предложений: сначала разберите их в ai_gateway",
+    )
+
+
 def conversation_conflict() -> GatewayError:
     """409: `revision` не совпал — диалог изменили в другой вкладке или на другом устройстве."""
     return GatewayError(
