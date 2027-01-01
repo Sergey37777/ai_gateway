@@ -90,3 +90,28 @@ test("во время стрима — кнопка «Стоп»", async () => {
   await user.click(screen.getByRole("button", { name: "Стоп" }));
   expect(onStop).toHaveBeenCalledOnce();
 });
+
+test("черновик: начальный текст показан, правки сообщаются, отправка его очищает", async () => {
+  const onDraft = vi.fn<(draft: { text: string; images: ImageAttachment[] }) => void>();
+  const onSend = vi.fn<OnSend>();
+  const user = userEvent.setup();
+  const image = { name: "кот.png", dataUrl: "data:image/png;base64,AA==" };
+  render(
+    <Composer
+      disabled={false}
+      streaming={false}
+      onSend={onSend}
+      onStop={() => undefined}
+      draft={{ text: "недо", images: [image] }}
+      onDraft={onDraft}
+    />,
+  );
+  const input = screen.getByLabelText("Сообщение");
+  expect(input).toHaveValue("недо");
+  expect(screen.getByRole("img", { name: "кот.png" })).toBeInTheDocument();
+  await user.type(input, "!");
+  expect(onDraft).toHaveBeenLastCalledWith({ text: "недо!", images: [image] });
+  await user.keyboard("{Enter}");
+  expect(onSend).toHaveBeenCalledWith("недо!", [image]);
+  expect(onDraft).toHaveBeenLastCalledWith({ text: "", images: [] });
+});

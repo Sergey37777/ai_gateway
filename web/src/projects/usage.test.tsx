@@ -163,6 +163,7 @@ test("диалог проекта: указания, модель проекта
   });
   expect(api.moveItems.mock.calls[0]?.[0]).toMatchObject([{ kind: "conversation" }]);
   // сохранённый диалог показывает свой проект, следующий новый начнётся без него
+  await user.click(screen.getByRole("button", { name: "Действия с диалогом" }));
   await waitFor(() => {
     expect(screen.getByLabelText("Проект")).toHaveDisplayValue("Сайт");
   });

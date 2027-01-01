@@ -30,8 +30,16 @@ function scrollBox() {
   return { box, geometry };
 }
 
-function list(messages: ChatMessage[]) {
-  return <MessageList messages={messages} busy onEdit={() => {}} onRegenerate={() => {}} />;
+function list(messages: ChatMessage[], busy = true) {
+  return (
+    <MessageList
+      messages={messages}
+      busy={busy}
+      onEdit={() => {}}
+      onRegenerate={() => {}}
+      onVariant={() => {}}
+    />
+  );
 }
 
 describe("MessageList: прокрутка за стримом", () => {
@@ -74,6 +82,23 @@ describe("MessageList: прокрутка за стримом", () => {
     view.rerender(list(answer("начало и продолжение")));
 
     expect(box.scrollTop).toBe(2300);
+    box.remove();
+  });
+
+  it("переключили вариант внизу диалога — вид не прыгает в конец", () => {
+    const { box, geometry } = scrollBox();
+    box.scrollTop = 1500;
+    const shown = answer("короткий").map((m) =>
+      Object.assign({}, m, { variants: { index: 1, others: [] } }),
+    );
+    const view = render(list(shown, false), { container: box });
+    fireEvent.click(view.getAllByRole("button", { name: "Предыдущий вариант" })[0] ?? box);
+    const before = box.scrollTop;
+
+    geometry.scrollHeight = 2300;
+    view.rerender(list(answer("длинный")));
+
+    expect(box.scrollTop).toBe(before);
     box.remove();
   });
 });

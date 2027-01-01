@@ -144,7 +144,7 @@ test("рассуждения: в новом вопросе и в открыто�
     expect(effort).toBeEnabled();
   });
   await user.selectOptions(effort, "low");
-  await user.click(await screen.findByRole("button", { name: "Перегенерировать" }));
+  await user.click(await screen.findByRole("button", { name: "Ответить заново" }));
   await vi.waitFor(() => {
     expect(stream.calls).toHaveLength(2);
   });

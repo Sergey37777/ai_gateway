@@ -237,7 +237,7 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
       if (chosen === undefined) return state;
       const others = all.filter((_, i) => i !== target);
       // новые id: скрытая ветка могла прийти с сервера или уже показываться
-      const shown = chosen.map((m, i) => ({ ...m, id: state.nextId + i }));
+      const shown = chosen.map((m, i) => Object.assign({}, m, { id: state.nextId + i }));
       const head = shown[0];
       if (head !== undefined) head.variants = { index: target, others };
       return {

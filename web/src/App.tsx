@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getApiKey, onUnauthorized, setApiKey } from "./api/apiKey";
 import { fetchConfig } from "./api/config";
 import { userMessage } from "./api/errors";
@@ -237,6 +237,16 @@ export function App() {
     setDirty((d) => (d.knowledge === value ? d : { ...d, knowledge: value }));
   }, []);
 
+  // на узком экране вкладки прокручиваются: выбранная — в видимой части
+  const tabsRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const tabs = tabsRef.current;
+    const selected = tabs?.querySelector<HTMLElement>(`#tab-${tab}`);
+    if (!ready || tabs === null || selected === null || selected === undefined) return;
+    const middle = selected.offsetLeft - tabs.offsetLeft + selected.offsetWidth / 2;
+    tabs.scrollLeft = middle - tabs.clientWidth / 2;
+  }, [tab, ready]);
+
   const selectTab = (id: Tab) => {
     const conversationId = id === "chat" ? chatId : null;
     const documentId = id === "documents" ? docRoute.id : null;
@@ -270,7 +280,7 @@ export function App() {
   }, []);
 
   return (
-    <div className="app">
+    <div className={tab === "chat" && ready ? "app app-chat" : "app"}>
       <header className="app-header">
         <h1 className="brand">
           <svg className="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
@@ -279,7 +289,7 @@ export function App() {
           <span className="brand-name">ai_gateway</span>
         </h1>
         {configState.status === "ready" && (
-          <nav role="tablist" className="tabs">
+          <nav role="tablist" className="tabs" ref={tabsRef}>
             {TABS.map(({ id, label }) => (
               <button
                 key={id}

@@ -223,6 +223,11 @@ async function send(user: ReturnType<typeof userEvent.setup>, text: string) {
   await user.keyboard("{Enter}");
 }
 
+async function openMenu(user: ReturnType<typeof userEvent.setup>, item: string) {
+  await user.click(screen.getByRole("button", { name: "Действия с диалогом" }));
+  await user.click(screen.getByRole("button", { name: item }));
+}
+
 test("отправка, стрим, markdown и перегенерация", async () => {
   const { user, call, calls, onDirtyChange } = setup();
   await send(user, "Привет");
@@ -235,14 +240,14 @@ test("отправка, стрим, markdown и перегенерация", asy
   expect(await screen.findByText("мир", { selector: "strong" })).toBeInTheDocument();
   call(0).push({ event: { type: "usage", usage: { prompt_tokens: 5, completion_tokens: 7 } } });
   call(0).push({ end: true });
-  expect(await screen.findByRole("button", { name: "Перегенерировать" })).toBeInTheDocument();
-  expect(screen.getByText("запрос 5 · ответ 7 токенов")).toBeInTheDocument();
+  expect(await screen.findByRole("button", { name: "Ответить заново" })).toBeInTheDocument();
+  expect(screen.getByTitle("запрос 5 · ответ 7 токенов")).toBeInTheDocument();
   // ответ сохранён — уход со страницы ничего не теряет
   await waitFor(() => {
     expect(onDirtyChange).toHaveBeenLastCalledWith(false);
   });
 
-  await user.click(screen.getByRole("button", { name: "Перегенерировать" }));
+  await user.click(screen.getByRole("button", { name: "Ответить заново" }));
   await waitFor(() => {
     expect(calls).toHaveLength(2);
   });
@@ -319,7 +324,9 @@ test("правка сообщения отправляет историю до �
   const editor = screen.getByLabelText("Изменить сообщение");
   await user.clear(editor);
   await user.type(editor, "Первый исправлен");
-  await user.click(screen.getByRole("button", { name: "Сохранить и отправить" }));
+  const [resend] = screen.getAllByRole("button", { name: "Отправить" });
+  if (resend === undefined) throw new Error("нет кнопки «Отправить»");
+  await user.click(resend);
   await waitFor(() => {
     expect(calls).toHaveLength(3);
   });
@@ -340,7 +347,7 @@ test("сырой HTML в ответе не рендерится", async () => {
     },
   });
   call(0).push({ end: true });
-  await screen.findByRole("button", { name: "Перегенерировать" });
+  await screen.findByRole("button", { name: "Ответить заново" });
   expect(document.querySelector(".chat-messages script")).toBeNull();
   expect(document.querySelector(".chat-messages img")).toBeNull();
 });
@@ -356,7 +363,7 @@ test("уровень рассуждений, которого у модели н
   const { user, call, calls, api } = setup({
     config: { ...CONFIG, models: [...CONFIG.models, claude] },
   });
-  await user.click(screen.getByText("Настройки"));
+  await openMenu(user, "Настройки ответа");
   await user.selectOptions(screen.getByLabelText("Рассуждения"), "none");
   await user.selectOptions(screen.getByLabelText("Модель"), "claude");
   await send(user, "?");
@@ -368,7 +375,7 @@ test("уровень рассуждений, которого у модели н
   call(0).push({ event: { type: "content", text: "ок" } });
   call(0).push({ end: true });
   await user.selectOptions(screen.getByLabelText("Рассуждения"), "max");
-  await user.click(await screen.findByRole("button", { name: "Перегенерировать" }));
+  await user.click(await screen.findByRole("button", { name: "Ответить заново" }));
   await waitFor(() => {
     expect(calls).toHaveLength(2);
   });
@@ -381,7 +388,7 @@ test("уровень рассуждений, которого у модели н
 test("настройки уходят в запрос", async () => {
   const { user, call, calls } = setup();
   await user.selectOptions(screen.getByLabelText("Модель"), "qwen2.5vl-3b");
-  await user.click(screen.getByText("Настройки"));
+  await openMenu(user, "Настройки ответа");
   await user.type(screen.getByLabelText("Системный промпт"), "Кратко");
   await user.type(screen.getByLabelText("Температура"), "0.2");
   await user.type(screen.getByLabelText("Макс. токенов"), "100");
@@ -457,11 +464,12 @@ test("первая отправка создаёт диалог, ответ до
 
 test("открытие сохранённого диалога восстанавливает сообщения и настройки", async () => {
   const conversation = stored("c1", { settings: { ...SETTINGS, system_prompt: "Кратко" } });
-  setup({ conversationId: "c1", conversations: [conversation] });
+  const { user } = setup({ conversationId: "c1", conversations: [conversation] });
   expect(screen.getByText("Загрузка…")).toBeInTheDocument();
   expect(await screen.findByText("Старый ответ")).toBeInTheDocument();
   expect(screen.getByText("Старый вопрос")).toBeInTheDocument();
   expect(screen.getByRole("heading", { name: "Сохранённый" })).toBeInTheDocument();
+  await openMenu(user, "Настройки ответа");
   expect(screen.getByLabelText<HTMLTextAreaElement>("Системный промпт").value).toBe("Кратко");
 });
 
@@ -600,7 +608,7 @@ test("переименование и удаление", async () => {
   vi.spyOn(window, "confirm").mockReturnValue(true);
   const { user, api } = setup({ conversationId: "c1", conversations: [stored("c1")] });
   await screen.findByText("Старый ответ");
-  await user.click(screen.getByRole("button", { name: "Переименовать" }));
+  await openMenu(user, "Переименовать");
   const input = screen.getByRole("textbox", { name: "Название" });
   await user.clear(input);
   await user.type(input, "Новое название{Enter}");
@@ -608,7 +616,7 @@ test("переименование и удаление", async () => {
     expect(api.patchConversation).toHaveBeenCalledWith("c1", { title: "Новое название" });
   });
   expect(await screen.findByRole("heading", { name: "Новое название" })).toBeInTheDocument();
-  await user.click(screen.getByRole("button", { name: "Удалить" }));
+  await openMenu(user, "Удалить диалог");
   await waitFor(() => {
     expect(api.deleteConversation).toHaveBeenCalledWith("c1");
   });
@@ -904,4 +912,92 @@ test("в ответе по интернету нажимаются только 
   // адрес виден: понятно, что это и куда вело
   expect(answer).toHaveTextContent("https://evil.example/?q=код");
   expect(answer).toHaveTextContent("Подробнее (https://evil.example/b)");
+});
+
+test("правка в середине: прежнее продолжение сохранено и возвращается стрелкой", async () => {
+  const conversation = stored("c1");
+  const { user, call, calls, api } = setup({ conversationId: "c1", conversations: [conversation] });
+  await screen.findByText("Старый ответ");
+  await user.click(screen.getByRole("button", { name: "Изменить" }));
+  const editor = screen.getByLabelText("Изменить сообщение");
+  await user.clear(editor);
+  await user.type(editor, "Новый вопрос");
+  const [resend] = screen.getAllByRole("button", { name: "Отправить" });
+  if (resend === undefined) throw new Error("нет кнопки «Отправить»");
+  await user.click(resend);
+  await waitFor(() => {
+    expect(calls).toHaveLength(1);
+  });
+  // в базе прежнее продолжение есть ещё до нового ответа
+  await waitFor(() => {
+    expect(api.replaceTail).toHaveBeenCalledOnce();
+  });
+  expect(api.replaceTail.mock.calls[0]?.[2].messages[0]?.variants).toEqual({
+    index: 1,
+    others: [conversation.messages],
+  });
+  call(0).push({ event: { type: "content", text: "Новый ответ" } });
+  call(0).push({ end: true });
+  await screen.findByRole("button", { name: "Ответить заново" });
+  await user.click(screen.getByRole("button", { name: "Предыдущий вариант" }));
+  expect(screen.getByText("Старый ответ")).toBeInTheDocument();
+  expect(screen.queryByText("Новый ответ")).toBeNull();
+  await waitFor(() => {
+    expect(api.replaceTail.mock.lastCall?.[2].messages[0]?.variants?.index).toBe(0);
+  });
+});
+
+test("черновик остаётся в своём диалоге и отмечен в списке", async () => {
+  const { user, navigate } = setup({
+    conversationId: "c1",
+    conversations: [stored("c1"), stored("c2", { title: "Другой" })],
+  });
+  await screen.findByText("Старый ответ");
+  await user.type(screen.getByLabelText("Сообщение"), "недописано");
+  navigate("c2");
+  await screen.findByRole("heading", { name: "Другой" });
+  expect(screen.getByLabelText("Сообщение")).toHaveValue("");
+  expect(screen.getByText("Черновик").closest("a")).toHaveAttribute("href", "#chat/c1");
+  navigate("c1");
+  await screen.findByRole("heading", { name: "Сохранённый" });
+  expect(screen.getByLabelText("Сообщение")).toHaveValue("недописано");
+  expect(screen.queryByText("Черновик")).toBeNull();
+});
+
+test("текст, набранный до создания диалога, не теряется и переходит к нему", async () => {
+  const { user, call, calls } = setup();
+  await send(user, "Первый");
+  await user.type(screen.getByLabelText("Сообщение"), "второй");
+  await waitFor(() => {
+    expect(calls).toHaveLength(1);
+  });
+  call(0).push({ event: { type: "content", text: "Ответ" } });
+  call(0).push({ end: true });
+  await waitFor(() => {
+    expect(window.location.hash).toMatch(/^#chat\/.+/);
+  });
+  await user.type(screen.getByLabelText("Сообщение"), "!");
+  expect(screen.getByLabelText("Сообщение")).toHaveValue("второй!");
+  const saved = window.localStorage.getItem("aigw.chat.drafts") ?? "";
+  expect(saved).toContain("второй!");
+  expect(saved).toContain(window.location.hash.slice("#chat/".length));
+});
+
+const openList = () => document.querySelector(".chat-sidebar-open");
+
+test("список диалогов на узком экране закрывается крестиком, Esc и нажатием мимо", async () => {
+  const { user } = setup();
+  const opener = screen.getByRole("button", { name: "Диалоги" });
+  await user.click(opener);
+  expect(openList()).not.toBeNull();
+  await user.keyboard("{Escape}");
+  expect(openList()).toBeNull();
+  await user.click(opener);
+  await user.click(screen.getByRole("button", { name: "Закрыть список" }));
+  expect(openList()).toBeNull();
+  await user.click(opener);
+  const shade = document.querySelector(".chat-shade");
+  if (shade === null) throw new Error("нет подложки");
+  await user.click(shade);
+  expect(openList()).toBeNull();
 });

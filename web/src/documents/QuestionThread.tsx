@@ -321,6 +321,9 @@ export function QuestionThread({
             onRegenerate={() => {
               run({ type: "regenerate" });
             }}
+            onVariant={(id, step) => {
+              run({ type: "variant", id, step });
+            }}
             renderAssistant={(message) => (
               <EditableAnswer
                 content={message.content}

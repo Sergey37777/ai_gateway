@@ -1498,15 +1498,54 @@ a.record-question:hover {
   color: var(--signal);
 }
 
-/* чат с сохранёнными диалогами: панель слева, диалог справа; на узком экране панель — поверх */
+/* страница чата (этап 20) занимает окно целиком, прокручивается только переписка */
+
+.app-chat {
+  height: 100vh;
+  height: 100dvh;
+  min-height: 0;
+}
+
+.app-chat .app-header {
+  flex-wrap: nowrap;
+  gap: 20px;
+  padding: 8px 20px;
+}
+
+.app-chat .tabs {
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.app-chat .tabs [role="tab"] {
+  flex: none;
+}
+
+.app-chat .app-main {
+  display: flex;
+  flex-direction: column;
+  max-width: none;
+  min-height: 0;
+  padding: 0;
+}
+
+.app-chat #panel-chat {
+  flex: 1;
+  min-height: 0;
+}
+
+.chat-no-models {
+  margin: 24px;
+}
 
 .chat-layout {
   display: grid;
-  grid-template-columns: 260px minmax(0, 1fr);
-  gap: 32px;
-  align-items: start;
+  grid-template-columns: 284px minmax(0, 1fr);
+  height: 100%;
 }
 
+/* панель и список общие с документами: там они обычной высоты, здесь — во всё окно */
 .chat-sidebar {
   position: sticky;
   top: 16px;
@@ -1516,6 +1555,25 @@ a.record-question:hover {
   display: flex;
   flex-direction: column;
   gap: 12px;
+}
+
+.chat-layout > .chat-sidebar {
+  position: static;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: 16px 12px 0 20px;
+  border-right: 1px solid var(--line);
+}
+
+.chat-sidebar-head {
+  display: none;
+}
+
+.chat-layout .chat-sidebar-inner {
+  flex: 1;
+  min-height: 0;
+  gap: 10px;
 }
 
 .chat-new-button {
@@ -1557,6 +1615,13 @@ a.record-question:hover {
   list-style: none;
   max-height: calc(100vh - 220px);
   overflow-y: auto;
+}
+
+.chat-layout .chat-list {
+  flex: 1;
+  min-height: 0;
+  max-height: none;
+  padding: 2px 0 16px;
 }
 
 .chat-list-item {
@@ -1601,15 +1666,108 @@ a.record-question:hover {
   align-self: flex-start;
 }
 
+.chat-list-draft {
+  color: var(--signal);
+}
+
 .chat-sidebar-toggle {
   display: none;
 }
 
-.chat-header {
+/* название, переписка и поле ввода — в одной колонке */
+.chat-column {
+  width: 100%;
+  max-width: 808px;
+  margin: 0 auto;
+  padding-left: 24px;
+  padding-right: 24px;
+}
+
+.chat-bar {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 8px 16px;
+  gap: 6px;
+  min-height: 56px;
+}
+
+.chat-bar-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.chat-bar .chat-title {
+  margin-right: auto;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 16px;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chat-bar .title-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.chat-saving {
+  flex: none;
+}
+
+.chat-model {
+  flex: none;
+  max-width: 260px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  font-size: 14px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  field-sizing: content;
+}
+
+.chat-scroll {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable both-edges;
+  border-top: 1px solid transparent;
+}
+
+.chat-scroll-moved {
+  border-top-color: var(--line);
+}
+
+.chat-flow {
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+  padding-top: 12px;
+  padding-bottom: 28px;
+}
+
+.chat-foot {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-bottom: 16px;
+}
+
+.chat-down {
+  position: absolute;
+  top: -50px;
+  left: 50%;
+  z-index: 2;
+  width: 40px;
+  height: 40px;
+  margin-left: -20px;
+  background: var(--sheet);
+  color: var(--ink);
+  border-color: var(--line);
+  box-shadow: var(--shadow-float);
 }
 
 .chat-title {
@@ -1619,17 +1777,6 @@ a.record-question:hover {
   font-weight: 500;
   letter-spacing: -0.015em;
   overflow-wrap: anywhere;
-}
-
-.chat-header .title-input {
-  flex: 1;
-  min-width: 0;
-}
-
-.chat-header-actions {
-  display: flex;
-  gap: 8px;
-  margin-left: auto;
 }
 
 .chat-notice {
@@ -1652,82 +1799,263 @@ a.record-question:hover {
   font-size: 14px;
 }
 
+/* переписка и ответ модели — прямо на фоне, реплика пользователя — плашкой */
+
+.chat {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) auto;
+}
+
+@media (width < 1160px) {
+  .app-chat .brand-name {
+    display: none;
+  }
+}
+
 @media (width < 800px) {
+  .app-chat .app-header {
+    gap: 10px;
+    padding: 6px 12px;
+  }
+
   .chat-layout {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .chat-sidebar {
-    display: none;
-  }
-
-  .chat-sidebar.chat-sidebar-open {
-    display: block;
+  .chat-layout > .chat-sidebar {
     position: fixed;
     inset: 0 auto 0 0;
     z-index: 20;
-    width: min(320px, 88vw);
-    padding: 20px 16px;
-    overflow-y: auto;
-    background: var(--sheet);
+    width: min(320px, 86vw);
+    padding: 12px 12px 0;
+    background: var(--ground);
+    border-right: none;
+    visibility: hidden;
+    translate: -100% 0;
+    transition:
+      translate 200ms,
+      visibility 200ms;
+  }
+
+  .chat-layout > .chat-sidebar-open {
+    visibility: visible;
+    translate: none;
     box-shadow: var(--shadow-float);
   }
 
+  .chat-sidebar-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 0 8px 6px;
+    font-family: var(--font-display);
+    font-size: 16px;
+    font-weight: 500;
+  }
+
+  .chat-shade {
+    position: fixed;
+    inset: 0;
+    z-index: 19;
+    background: rgb(10 12 22 / 42%);
+  }
+
   .chat-sidebar-toggle {
-    display: inline-flex;
-    align-self: flex-start;
+    display: grid;
+  }
+
+  .chat-column {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+
+  .chat-bar {
+    min-height: 54px;
+    gap: 2px;
+    padding-left: 6px;
+    padding-right: 6px;
+  }
+
+  .chat-bar .button-icon,
+  .chat-sidebar-head .button-icon {
+    flex: none;
+    width: 42px;
+    height: 42px;
+  }
+
+  /* модель — под названием: рядом они не помещаются */
+  .chat-bar-main {
+    flex-wrap: wrap;
+    gap: 0 10px;
+  }
+
+  .chat-bar .chat-title,
+  .chat-bar .title-input {
+    flex: 1 0 100%;
+    max-width: 100%;
+    font-size: 14px;
+  }
+
+  .chat-bar .chat-model {
+    order: 1;
+    min-width: 0;
+    max-width: 70%;
+    margin-left: -4px;
+    padding: 2px 4px 2px 0;
+    border: none;
+    background: transparent;
+    color: var(--graphite);
+    font-size: 13px;
+  }
+
+  .chat-saving {
+    order: 2;
+  }
+
+  .chat-scroll {
+    scrollbar-gutter: auto;
+  }
+
+  .chat-foot {
+    padding-left: 10px;
+    padding-right: 10px;
+    padding-bottom: 10px;
   }
 }
 
-/* чат: колонка для чтения, ответ модели — прямо на фоне, реплика пользователя — плашкой */
+@media (width >= 800px) {
+  .chat-shade {
+    display: none;
+  }
+}
 
-.chat {
+/* меню «⋯» и окна */
+
+.menu {
+  position: relative;
+  flex: none;
+}
+
+.menu-shade {
+  position: fixed;
+  inset: 0;
+  z-index: 29;
+}
+
+.menu-panel {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 30;
+  width: 288px;
+  padding: 6px;
   display: flex;
   flex-direction: column;
-  gap: 24px;
-  max-width: 800px;
-  margin: 0 auto;
+  background: var(--sheet);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  box-shadow: var(--shadow-float);
 }
 
-.chat-toolbar {
+.menu-panel:focus {
+  outline: none;
+}
+
+.menu-item,
+.menu-panel .agent-access label {
   display: flex;
-  flex-direction: column;
-  gap: 12px;
+  align-items: center;
+  width: 100%;
+  min-height: 40px;
+  padding: 7px 12px;
+  border: none;
+  border-radius: 10px;
+  background: none;
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 400;
+  text-align: left;
 }
 
-.chat-toolbar .row {
-  align-items: flex-end;
+.menu-item:hover:not(:disabled),
+.menu-panel .agent-access label:hover {
+  background: var(--sheet-2);
 }
 
-.chat-new {
+.menu-panel .menu-item-danger {
+  color: var(--danger);
+}
+
+.menu-panel .project-field {
+  display: block;
+  padding: 6px 12px;
+}
+
+.menu-panel .project-select {
+  width: 100%;
+  max-width: none;
+}
+
+.menu-panel .agent-access input {
+  order: 1;
+  width: 18px;
+  height: 18px;
   margin-left: auto;
 }
 
-.chat-settings summary {
-  cursor: pointer;
-  color: var(--graphite);
-  width: fit-content;
-  border-radius: 6px;
-  font-size: 14px;
+@media (width < 800px) {
+  .menu-shade {
+    background: rgb(10 12 22 / 42%);
+  }
+
+  .menu-panel {
+    position: fixed;
+    inset: auto 0 0;
+    width: auto;
+    padding: 12px 10px calc(16px + env(safe-area-inset-bottom));
+    border-radius: var(--r-l) var(--r-l) 0 0;
+  }
+
+  .menu-item,
+  .menu-panel .agent-access label {
+    min-height: 48px;
+  }
 }
 
-.chat-settings summary:hover {
+.dialog-modal {
+  display: block;
+  width: min(480px, calc(100vw - 32px));
+  padding: 0;
   color: var(--ink);
 }
 
-.chat-settings[open] summary {
-  margin-bottom: 12px;
+.dialog-modal::backdrop {
+  background: rgb(10 12 22 / 50%);
+  backdrop-filter: blur(4px);
 }
 
-.chat-settings > .stack {
-  padding: 16px 20px;
-  border-radius: var(--r-m);
-  background: var(--sheet);
-  border: 1px solid var(--line);
+.dialog-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 24px;
+}
+
+.dialog-body .field > * {
+  width: 100%;
 }
 
 .chat-empty {
-  padding: 56px 0 32px;
+  margin: auto 0;
+  padding: 24px 0;
+}
+
+.chat-empty .field {
+  margin-top: 18px;
 }
 
 .chat-empty p {
@@ -1757,16 +2085,56 @@ a.record-question:hover {
   min-width: 0;
 }
 
-.message-user {
+.message-question {
   align-self: flex-end;
+  align-items: flex-end;
+  gap: 0;
   max-width: min(85%, 600px);
-  background: var(--signal-soft);
-  border-radius: var(--r-l) var(--r-l) 6px var(--r-l);
-  padding: 12px 18px 8px;
 }
 
-.message-user textarea {
-  width: min(560px, 75vw);
+.message-user {
+  max-width: 100%;
+  background: var(--signal-soft);
+  border-radius: var(--r-l) var(--r-l) 6px var(--r-l);
+  padding: 11px 18px;
+}
+
+.message-editing {
+  align-self: flex-end;
+  width: min(600px, 100%);
+  padding: 12px;
+  border-radius: 18px;
+}
+
+.message-editing textarea {
+  width: 100%;
+  max-height: 50vh;
+  padding: 2px 6px;
+  border: none;
+  background: transparent;
+  resize: none;
+  field-sizing: content;
+}
+
+.message-editing textarea:focus-visible {
+  outline: none;
+}
+
+.message-edit-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.message-edit-actions > span {
+  margin-right: auto;
+  padding-left: 6px;
+}
+
+.message-edit-actions button {
+  padding: 6px 16px;
 }
 
 .message-assistant {
@@ -1779,27 +2147,104 @@ a.record-question:hover {
   overflow-wrap: anywhere;
 }
 
-.message-actions,
 .message-meta {
   display: flex;
   align-items: center;
-  gap: 8px;
   flex-wrap: wrap;
+  min-height: 32px;
+  color: var(--graphite);
   font-size: 13px;
   line-height: 1.5;
 }
 
-.message-actions {
-  justify-content: flex-end;
+.message-meta .button-icon {
+  width: 34px;
+  height: 32px;
 }
 
-.message-meta button {
-  padding: 3px 12px;
-  font-size: 13px;
+.message-meta .button-icon svg {
+  width: 17px;
+  height: 17px;
 }
 
-.message-meta .muted {
+.message-meta .button-icon:disabled {
+  opacity: 0.35;
+}
+
+.message-meta > span {
+  margin-right: 8px;
+}
+
+.message-model {
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.variants {
+  display: inline-flex;
+  align-items: center;
   font-variant-numeric: tabular-nums;
+}
+
+.message-question .variants {
+  margin-right: 0;
+}
+
+@media (width < 800px) {
+  .message-meta .button-icon {
+    width: 36px;
+    height: 40px;
+  }
+}
+
+.answer-wave {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 32px;
+  margin: 0;
+}
+
+.answer-wave svg {
+  width: 32px;
+  height: 26px;
+  flex: none;
+  fill: none;
+  stroke: var(--signal);
+  stroke-width: 2.6;
+  stroke-linecap: round;
+}
+
+.answer-wave path {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: answer-wave 1s ease-in-out infinite alternate;
+}
+
+.answer-wave path:nth-child(2) {
+  animation-delay: -700ms;
+}
+
+.answer-wave path:nth-child(3) {
+  animation-delay: -300ms;
+}
+
+.answer-wave path:nth-child(4) {
+  animation-delay: -900ms;
+}
+
+.answer-wave path:nth-child(5) {
+  animation-delay: -500ms;
+}
+
+@keyframes answer-wave {
+  from {
+    transform: scaleY(0.35);
+  }
+
+  to {
+    transform: scaleY(1);
+  }
 }
 
 .reasoning {
@@ -1818,10 +2263,6 @@ a.record-question:hover {
   margin: 6px 0 0;
   white-space: pre-wrap;
   font-size: 14px;
-}
-
-.typing {
-  margin: 0;
 }
 
 .markdown {
@@ -1926,45 +2367,146 @@ a.record-question:hover {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  padding: 10px 10px 8px;
+  padding: 6px;
   background: var(--sheet);
   border: 1px solid var(--line);
-  border-radius: var(--r-l);
+  border-radius: 26px;
   box-shadow: var(--shadow-float);
+}
+
+.chat-foot .composer {
+  position: static;
 }
 
 .composer:focus-within {
   border-color: var(--signal-quiet);
 }
 
+.composer-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+}
+
+.composer-row .button-icon,
+.composer-send {
+  flex: none;
+  width: 38px;
+  height: 38px;
+}
+
+.composer-send {
+  display: grid;
+  place-items: center;
+  margin-left: 4px;
+  padding: 0;
+}
+
+.composer-send .icon {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
 .composer textarea {
-  width: 100%;
-  min-height: 56px;
+  flex: 1;
+  min-width: 0;
+  min-height: 38px;
+  max-height: 38vh;
+  padding: 8px;
   border: none;
   background: transparent;
   resize: none;
-  padding: 6px 8px;
   font-size: 15px;
+  line-height: 22px;
+  field-sizing: content;
 }
 
 .composer textarea:focus-visible {
   outline: none;
 }
 
-.web-toggle {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 2px 10px;
-  padding: 0 8px 4px;
+.composer-note {
+  margin: 0 12px 4px;
+  color: var(--graphite);
   font-size: 13px;
 }
 
-.web-toggle label {
+.web-toggle {
+  position: relative;
+  flex: none;
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  height: 38px;
+  padding: 0 10px;
+  border-radius: 999px;
+  color: var(--graphite);
+  font-size: 14px;
+  font-weight: 500;
   cursor: pointer;
+}
+
+/* галочка невидима, но занимает всю кнопку */
+.web-toggle input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.web-toggle:hover {
+  background: var(--sheet-2);
+}
+
+.web-toggle:has(:checked) {
+  background: var(--signal-soft);
+  color: var(--signal);
+}
+
+.web-toggle:has(:focus-visible) {
+  outline: 2px solid var(--signal);
+  outline-offset: 2px;
+}
+
+.web-toggle .icon {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 1.7;
+}
+
+@media (width < 800px) {
+  .composer-row .button-icon,
+  .composer-send,
+  .web-toggle {
+    width: 42px;
+    height: 42px;
+  }
+
+  .web-toggle {
+    justify-content: center;
+    padding: 0;
+  }
+
+  .web-toggle-text {
+    display: none;
+  }
+
+  /* меньше 16px — iOS приближает страницу при вводе */
+  .composer textarea {
+    min-height: 42px;
+    padding: 10px 4px;
+    font-size: 16px;
+  }
 }
 
 .web-access {
@@ -1988,28 +2530,6 @@ a.record-question:hover {
 .web-sources ol {
   margin: 0;
   padding-left: 22px;
-}
-
-.composer-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.composer-hint {
-  margin-right: auto;
-  font-size: 12px;
-  color: var(--graphite);
-}
-
-@media (width < 560px) {
-  .composer-hint {
-    display: none;
-  }
-
-  .composer-actions > button:last-child {
-    margin-left: auto;
-  }
 }
 
 .composer-error {

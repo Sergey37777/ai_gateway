@@ -23,14 +23,18 @@ function item(id: string, title: string, extra: Partial<ConversationItem> = {}):
 
 type List = typeof listConversations;
 
+const NO_DRAFTS: ReadonlySet<string> = new Set();
+
 function Harness({
   list,
   activeId = null,
   reloadKey = 0,
+  drafts = NO_DRAFTS,
 }: {
   list: List;
   activeId?: string | null;
   reloadKey?: number;
+  drafts?: ReadonlySet<string>;
 }) {
   const [items, setItems] = useState<ConversationItem[] | null>(null);
   return (
@@ -40,6 +44,7 @@ function Harness({
       onItemsChange={setItems}
       onNew={() => undefined}
       reloadKey={reloadKey}
+      drafts={drafts}
       deps={{ listConversations: list }}
     />
   );
@@ -119,4 +124,11 @@ test("ошибка — баннер, «Повторить» перечитыва
     await Promise.resolve();
   });
   expect(list).toHaveBeenCalledTimes(3);
+});
+
+test("черновик отмечен у диалога, но не у открытого", async () => {
+  const list = vi.fn<List>(() => Promise.resolve(page([item("a", "Коты"), item("b", "Псы")])));
+  render(<Harness list={list} activeId="a" drafts={new Set(["a", "b"])} />);
+  expect(await screen.findByRole("link", { name: /Псы/ })).toHaveTextContent("Черновик");
+  expect(screen.getByRole("link", { name: /Коты/ })).not.toHaveTextContent("Черновик");
 });

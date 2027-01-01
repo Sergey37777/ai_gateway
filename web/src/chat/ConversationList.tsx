@@ -26,6 +26,8 @@ interface Props {
   onNew: () => void;
   /** Смена значения перечитывает список с сервера (показ вкладки, создание, удаление). */
   reloadKey: number;
+  /** Диалоги с недописанным сообщением. */
+  drafts?: ReadonlySet<string>;
   /** Под кнопкой «Новый чат»: импорт диалогов (этап 6.3). */
   actions?: ReactNode;
   /** Подмена API в тестах. */
@@ -41,6 +43,7 @@ export function ConversationList({
   onItemsChange,
   onNew,
   reloadKey,
+  drafts,
   actions,
   deps,
 }: Props) {
@@ -144,7 +147,12 @@ export function ConversationList({
                 aria-current={conversation.id === activeId ? "page" : undefined}
               >
                 <span className="chat-list-title">{conversation.title}</span>
-                <span className="chat-list-meta">{formatDate(conversation.updated_at, now)}</span>
+                <span className="chat-list-meta">
+                  {conversation.id !== activeId && drafts?.has(conversation.id) === true && (
+                    <span className="chat-list-draft">Черновик </span>
+                  )}
+                  {formatDate(conversation.updated_at, now)}
+                </span>
                 {conversation.snippet !== undefined && (
                   <span className="chat-list-snippet">{conversation.snippet}</span>
                 )}

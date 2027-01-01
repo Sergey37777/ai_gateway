@@ -13,7 +13,7 @@ test("диалоги: сохранение, перезагрузка, поиск
   await input.press("Enter");
   await expect(page).toHaveURL(/#chat\/[0-9a-f-]+$/);
   // ответ (или ошибка без Ollama) завершён и сохранён
-  await expect(panel.getByRole("button", { name: /Перегенерировать|Повторить/ })).toBeVisible({
+  await expect(panel.getByRole("button", { name: /Ответить заново|Повторить/ })).toBeVisible({
     timeout: 120_000,
   });
   await expect(panel.getByText("Сохранение…")).toHaveCount(0);
@@ -26,6 +26,7 @@ test("диалоги: сохранение, перезагрузка, поиск
   await panel.getByRole("searchbox", { name: "Поиск по диалогам" }).fill("котик");
   await expect(panel.getByRole("link", { name: /Проверка котиков/ })).toBeVisible();
 
+  await panel.getByRole("button", { name: "Действия с диалогом" }).click();
   await panel.getByRole("button", { name: "Переименовать" }).click();
   const title = panel.getByRole("textbox", { name: "Название" });
   await title.fill("Диалог e2e");
@@ -36,7 +37,8 @@ test("диалоги: сохранение, перезагрузка, поиск
   page.once("dialog", (dialog) => {
     void dialog.accept();
   });
-  await panel.getByRole("button", { name: "Удалить" }).click();
+  await panel.getByRole("button", { name: "Действия с диалогом" }).click();
+  await panel.getByRole("button", { name: "Удалить диалог" }).click();
   await expect(page).toHaveURL(/#chat$/);
   const search = panel.getByRole("searchbox", { name: "Поиск по диалогам" });
   await search.fill("");

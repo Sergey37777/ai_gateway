@@ -1,4 +1,4 @@
-import { useEffect, useRef, type RefObject } from "react";
+import { useCallback, useEffect, useRef, type RefObject } from "react";
 
 /** Ближе к низу, чем столько пикселей, — считаем, что пользователь «внизу» и следит за ответом. */
 const FOLLOW_GAP = 80;
@@ -26,7 +26,10 @@ function distanceToEnd(box: HTMLElement): number {
  * Докручивается именно контейнер, а не элемент списка: под списком бывает sticky-композер,
  * и `scrollIntoView` у конца списка откатывал страницу вверх на его высоту.
  */
-export function useFollowEnd(anchor: RefObject<HTMLElement | null>): void {
+export function useFollowEnd(anchor: RefObject<HTMLElement | null>): {
+  /** Сдвинуть прокрутку и не следовать за концом, пока пользователь сам к нему не вернётся. */
+  shift: (by: number) => void;
+} {
   const box = useRef<HTMLElement | null>(null);
   const follow = useRef(false);
 
@@ -45,7 +48,16 @@ export function useFollowEnd(anchor: RefObject<HTMLElement | null>): void {
         ? window
         : container;
     target.addEventListener("scroll", update, { passive: true });
+    // окно переписки сжалось (выросло поле ввода, открылась клавиатура): конец остаётся виден
+    const resized =
+      target === window || typeof ResizeObserver === "undefined"
+        ? null
+        : new ResizeObserver(() => {
+            if (follow.current) container.scrollTop = container.scrollHeight;
+          });
+    resized?.observe(container);
     return () => {
+      resized?.disconnect();
       target.removeEventListener("scroll", update);
       box.current = null;
     };
@@ -55,4 +67,10 @@ export function useFollowEnd(anchor: RefObject<HTMLElement | null>): void {
     const container = box.current;
     if (container !== null && follow.current) container.scrollTop = container.scrollHeight;
   });
+
+  const shift = useCallback((by: number) => {
+    follow.current = false;
+    if (box.current !== null) box.current.scrollTop += by;
+  }, []);
+  return { shift };
 }

@@ -60,7 +60,7 @@ test("документы: превью, правка с автосохранен
   await form.getByRole("button", { name: "Спросить" }).click();
   await expect(page).toHaveURL(/#documents\/[0-9a-f-]+\/[0-9a-f-]+$/);
   const questions = panel.getByRole("complementary", { name: "Вопросы к документу" });
-  await expect(questions.getByRole("button", { name: /Перегенерировать|Повторить/ })).toBeVisible({
+  await expect(questions.getByRole("button", { name: /Ответить заново|Повторить/ })).toBeVisible({
     timeout: 120_000,
   });
   await page.reload();
@@ -152,4 +152,14 @@ test("документы: PDF и DOCX становятся Markdown", async ({ p
   await expect(
     preview.getByText("The first paragraph of the article is split across two lines in the PDF."),
   ).toBeVisible();
+});
+
+test("панель документов: кнопки не выходят за её край", async ({ page }) => {
+  await page.goto("/#documents");
+  const side = page.locator(".docs-sidebar");
+  const load = side.getByRole("button", { name: "Загрузить" });
+  await expect(load).toBeVisible();
+  const [panel, button] = await Promise.all([side.boundingBox(), load.boundingBox()]);
+  const edge = (box: typeof panel) => (box?.x ?? 0) + (box?.width ?? 0);
+  expect(edge(button)).toBeLessThanOrEqual(edge(panel) + 1);
 });

@@ -12,12 +12,14 @@ test("чат: ответ стримом и перегенерация", async ({
   // обе вкладки смонтированы — ищем внутри панели чата
   const panel = page.getByRole("tabpanel", { name: "Чат" });
   await panel.getByLabel("Модель").selectOption(MODEL);
-  await panel.getByText("Настройки").click();
+  await panel.getByRole("button", { name: "Действия с диалогом" }).click();
+  await panel.getByRole("button", { name: "Настройки ответа" }).click();
   await panel.getByLabel("Рассуждения").selectOption("none");
+  await panel.getByRole("button", { name: "Готово" }).click();
   const input = panel.getByLabel("Сообщение");
   await input.fill("Ответь одним словом: столица Франции?");
   await input.press("Enter");
-  await expect(panel.getByRole("button", { name: "Перегенерировать" })).toBeVisible({
+  await expect(panel.getByRole("button", { name: "Ответить заново" })).toBeVisible({
     timeout: 120_000,
   });
   await expect(panel.locator(".message-assistant .markdown")).not.toBeEmpty();

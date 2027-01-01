@@ -41,16 +41,23 @@ async function fakeCloud(page: Page): Promise<unknown[]> {
   return bodies;
 }
 
+async function openSettings(page: Page) {
+  await page.getByRole("button", { name: "Действия с диалогом" }).click();
+  await page.getByRole("button", { name: "Настройки ответа" }).click();
+}
+
 test("уровни рассуждений — от модели: выбранный уходит в запрос", async ({ page }) => {
   const bodies = await fakeCloud(page);
   await page.goto("/#chat");
   // такое же поле есть на скрытой вкладке распознавания
   const model = page.getByRole("tabpanel", { name: "Чат" }).getByLabel("Модель", { exact: true });
   await model.selectOption("gpt-4o");
-  await page.locator(".chat-settings summary").click();
+  await openSettings(page);
   await expect(page.getByLabel("Температура")).toBeVisible();
   await expect(page.getByLabel("Рассуждения")).toHaveCount(0);
+  await page.keyboard.press("Escape");
   await model.selectOption("claude");
+  await openSettings(page);
   const effort = page.getByLabel("Рассуждения");
   await expect(effort.locator("option")).toHaveText([
     "по умолчанию (medium)",
@@ -61,6 +68,7 @@ test("уровни рассуждений — от модели: выбранн�
     "max",
   ]);
   await effort.selectOption("max");
+  await page.getByRole("button", { name: "Готово" }).click();
   await page.getByLabel("Сообщение").fill("Привет");
   await page.keyboard.press("Enter");
   await expect(page.getByText("Готово")).toBeVisible();
@@ -68,7 +76,7 @@ test("уровни рассуждений — от модели: выбранн�
   // уровень сохранён вместе с диалогом
   await expect(page).toHaveURL(/#chat\/.+/);
   await page.reload();
-  await page.locator(".chat-settings summary").click();
+  await openSettings(page);
   await expect(page.getByLabel("Рассуждения")).toHaveValue("max");
 });
 

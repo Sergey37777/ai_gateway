@@ -1,12 +1,15 @@
 import { useEffect, useState } from "react";
 import { copyText } from "./copyText";
+import { Icon } from "./Icon";
 
 interface Props {
   text: string;
   label?: string;
+  /** Значок вместо подписи. */
+  icon?: boolean;
 }
 
-export function CopyButton({ text, label = "Копировать" }: Props) {
+export function CopyButton({ text, label = "Копировать", icon = false }: Props) {
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
@@ -19,17 +22,19 @@ export function CopyButton({ text, label = "Копировать" }: Props) {
     };
   }, [copied]);
 
+  const name = copied ? "Скопировано" : label;
   return (
     <button
       type="button"
-      className="button-secondary"
+      className={icon ? "button-icon" : "button-secondary"}
+      {...(icon && { "aria-label": name, title: name })}
       onClick={() => {
         void copyText(text).then(() => {
           setCopied(true);
         });
       }}
     >
-      {copied ? "Скопировано" : label}
+      {icon ? <Icon name={copied ? "done" : "copy"} /> : name}
     </button>
   );
 }

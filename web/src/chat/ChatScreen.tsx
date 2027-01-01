@@ -1,11 +1,13 @@
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { streamChat as defaultStreamChat } from "../api/chat";
 import * as conversationsApi from "../api/conversations";
 import { ApiError, userMessage } from "../api/errors";
 import { searchWeb as defaultSearchWeb } from "../api/web";
 import { useModelLabel } from "../cloud/label";
 import type { ApiChatSettings, Conversation, ConversationItem } from "../api/types";
+import { Dialog } from "../components/Dialog";
 import { ErrorBanner } from "../components/ErrorBanner";
+import { Icon } from "../components/Icon";
 import { reveal } from "../components/reveal";
 import { conversationHash } from "../route";
 import type { ScreenProps } from "../screen";
@@ -13,10 +15,11 @@ import { AgentAccess } from "../connect/AgentAccess";
 import { projectById, projectOf, useProjects } from "../projects/context";
 import { ProjectField } from "../projects/ProjectField";
 import { ProjectSelect } from "../projects/ProjectSelect";
+import { ChatBar } from "./ChatBar";
 import { ChatSettings } from "./ChatSettings";
 import { Composer } from "./Composer";
-import { ConversationHeader } from "./ConversationHeader";
 import { ConversationList } from "./ConversationList";
+import { DraftStore } from "./drafts";
 import { ImportButton } from "./ImportButton";
 import { MessageList } from "./MessageList";
 import { fromApiMessages, fromApiSettings, toApiSettings } from "./persist";
@@ -26,8 +29,9 @@ import { readStoredSettings, storeSettings } from "./storedSettings";
 import type { ChatAction } from "./state";
 import { useChatSession } from "./useChatSession";
 import { useConversationSaver } from "./useConversationSaver";
+import { useScrollEdges } from "./useScrollEdges";
 import { webLookup } from "./web/lookup";
-import { WebToggle } from "./web/WebToggle";
+import { WebNote, WebToggle } from "./web/WebToggle";
 
 interface Deps {
   streamChat?: typeof defaultStreamChat;
@@ -103,6 +107,14 @@ export function ChatScreen({
   const [items, setItems] = useState<ConversationItem[] | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [drafts] = useState(() => new DraftStore());
+  // черновик поля ввода и отметки в списке; `key` меняется с каждым открытым диалогом
+  const [composer, setComposer] = useState(() => ({
+    key: 0,
+    draft: drafts.get(null),
+    marked: drafts.marked(),
+  }));
   // какой диалог сейчас на экране (null — новый); смена пропа сравнивается с ним
   const openIdRef = useRef<string | null>(null);
   const settingsRef = useRef<RequestSettings>({
@@ -116,6 +128,8 @@ export function ChatScreen({
   const saver = useConversationSaver({
     api,
     onCreated: (conversation) => {
+      // пока диалог создавался, могли набирать следующее сообщение
+      drafts.move(null, conversation.id);
       openIdRef.current = conversation.id;
       setTitle(conversation.title);
       setItems((current) => [
@@ -231,6 +245,11 @@ export function ChatScreen({
   /** Показать диалог: сообщения, настройки, снимок для сохранения. */
   const show = (conversation: Conversation | null) => {
     openIdRef.current = conversation?.id ?? null;
+    setComposer(({ key }) => ({
+      key: key + 1,
+      draft: drafts.get(openIdRef.current),
+      marked: drafts.marked(),
+    }));
     saver.reset(conversation);
     setTitle(conversation?.title ?? null);
     setActionError(null);
@@ -320,12 +339,25 @@ export function ChatScreen({
 
   // сообщение из поиска: диалог загружен и показан именно тот
   const chatRef = useRef<HTMLDivElement>(null);
+  const edges = useScrollEdges(chatRef);
   const shown = loading.kind === "ready" && state.messages.length > 0;
   useEffect(() => {
     if (messageAt === null || !shown || openIdRef.current !== conversationId) return;
     const message = chatRef.current?.querySelectorAll(".message")[messageAt];
     if (message !== undefined) reveal(message);
   }, [conversationId, messageAt, shown]);
+
+  // диалог открывается с конца: там, где остановились
+  const openAtEnd = useEffectEvent(() => {
+    const box = chatRef.current;
+    if (box !== null && messageAt === null) box.scrollTop = box.scrollHeight;
+  });
+  const openedKey = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    if (openedKey.current === composer.key) return;
+    openedKey.current = composer.key;
+    openAtEnd();
+  }, [composer.key]);
 
   /** Перечитать открытый диалог (после 409 или ошибки загрузки); несохранённое теряется. */
   const reload = () => {
@@ -359,6 +391,7 @@ export function ChatScreen({
     session.abort();
     api.deleteConversation(id).then(
       () => {
+        drafts.remove(id);
         show(null);
         setItems((current) => current?.filter((item) => item.id !== id) ?? current);
         setReloadKey((key) => key + 1);
@@ -372,7 +405,7 @@ export function ChatScreen({
 
   if (models.length === 0) {
     return (
-      <p className="sheet muted">
+      <p className="sheet muted chat-no-models">
         Чат-моделей пока нет. Выберите и установите подходящую на вкладке{" "}
         <a href="#models">«Модели»</a>.
       </p>
@@ -381,12 +414,33 @@ export function ChatScreen({
 
   const ready = loading.kind === "ready";
   const status = saver.status;
+  const current = models.find((m) => m.id === available(model));
+  const closeSidebar = () => {
+    setSidebarOpen(false);
+    document.querySelector<HTMLElement>(".chat-sidebar-toggle")?.focus();
+  };
 
   return (
-    <div className="chat-layout">
+    <div
+      className="chat-layout"
+      onKeyDown={(event) => {
+        if (event.key === "Escape" && sidebarOpen) closeSidebar();
+      }}
+    >
       <aside className={sidebarOpen ? "chat-sidebar chat-sidebar-open" : "chat-sidebar"}>
+        <div className="chat-sidebar-head">
+          <span>Диалоги</span>
+          <button
+            type="button"
+            className="button-icon"
+            aria-label="Закрыть список"
+            onClick={closeSidebar}
+          >
+            <Icon name="close" />
+          </button>
+        </div>
         <ConversationList
-          activeId={saver.conversationId ?? (loading.kind === "ready" ? null : conversationId)}
+          activeId={saver.conversationId ?? (ready ? null : conversationId)}
           items={items}
           onItemsChange={setItems}
           onNew={() => {
@@ -394,6 +448,7 @@ export function ChatScreen({
             window.location.hash = "chat";
           }}
           reloadKey={reloadKey}
+          drafts={composer.marked}
           actions={
             <ImportButton
               settings={() => toApiSettings({ ...currentSettings(), webSearch: false })}
@@ -406,143 +461,176 @@ export function ChatScreen({
           deps={{ listConversations: api.listConversations }}
         />
       </aside>
+      {sidebarOpen && <div className="chat-shade" onClick={closeSidebar} />}
 
-      <div className="chat" ref={chatRef}>
-        <div className="toolbar chat-toolbar">
-          <div className="row">
-            <button
-              type="button"
-              className="button-secondary chat-sidebar-toggle"
-              aria-expanded={sidebarOpen}
-              onClick={() => {
-                setSidebarOpen((open) => !open);
+      <div className="chat">
+        <ChatBar
+          key={composer.key}
+          title={ready ? title : null}
+          saving={status.kind === "saving"}
+          listOpen={sidebarOpen}
+          onOpenList={() => {
+            setSidebarOpen(true);
+          }}
+          onRename={rename}
+          onSettings={() => {
+            setSettingsOpen(true);
+          }}
+          onDelete={remove}
+          model={
+            <select
+              id="chat-model"
+              className="chat-model"
+              aria-label="Модель"
+              value={available(model)}
+              onChange={(event) => {
+                setNotice(null);
+                changeSettings(event.target.value, draft);
               }}
             >
-              Диалоги
-            </button>
-            <div className="field">
-              <label htmlFor="chat-model">Модель</label>
-              <select
-                id="chat-model"
-                value={available(model)}
-                onChange={(event) => {
-                  setNotice(null);
-                  changeSettings(event.target.value, draft);
-                }}
-              >
-                {models.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {modelLabel(m.id, m.cloud === true)}
-                  </option>
-                ))}
-              </select>
-            </div>
+              {models.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {modelLabel(m.id, m.cloud === true)}
+                </option>
+              ))}
+            </select>
+          }
+          access={
+            saver.conversationId !== null && (
+              <>
+                <ProjectField kind="conversation" id={saver.conversationId} />
+                <AgentAccess kind="conversation" id={saver.conversationId} />
+              </>
+            )
+          }
+        />
+
+        <div
+          className={edges.moved ? "chat-scroll chat-scroll-moved" : "chat-scroll"}
+          ref={chatRef}
+        >
+          <div className="chat-column chat-flow">
+            {loading.kind === "loading" && <p className="muted">Загрузка…</p>}
+            {loading.kind === "error" && <ErrorBanner message={loading.message} onRetry={reload} />}
+            {loading.kind === "missing" && (
+              <div className="record-missing">
+                <p>Диалог не найден — возможно, его удалили</p>
+                <a href="#chat">Новый чат</a>
+              </div>
+            )}
+
+            {ready &&
+              (state.messages.length === 0 ? (
+                <div className="chat-empty">
+                  <p className="chat-empty-title">О чём спросить {available(model)}?</p>
+                  <p className="muted">
+                    Картинку можно вставить из буфера или перетащить в поле ввода.
+                  </p>
+                  {title === null && (
+                    <ProjectSelect
+                      id="chat-project"
+                      value={newProject}
+                      onChange={(project) => {
+                        setTarget("conversation", project);
+                      }}
+                    />
+                  )}
+                </div>
+              ) : (
+                <MessageList
+                  messages={state.messages}
+                  busy={busy || conflict}
+                  onEdit={(id, text) => {
+                    run({ type: "edit", id, text });
+                  }}
+                  onRegenerate={() => {
+                    run({ type: "regenerate" });
+                  }}
+                  onVariant={(id, step) => {
+                    run({ type: "variant", id, step });
+                  }}
+                />
+              ))}
           </div>
+        </div>
+
+        <div className="chat-foot chat-column">
+          {edges.away && ready && (
+            <button
+              type="button"
+              className="button-icon chat-down"
+              aria-label="Вниз"
+              title="Вниз, к последнему ответу"
+              onClick={() => {
+                const box = chatRef.current;
+                if (box !== null) box.scrollTop = box.scrollHeight;
+              }}
+            >
+              <Icon name="down" />
+            </button>
+          )}
+          {notice !== null && <p className="chat-notice">{notice}</p>}
+          {actionError !== null && <ErrorBanner message={actionError} />}
+          {status.kind === "error" && (
+            <div className="chat-save-error" role="status">
+              <span>Не сохранено: {status.message}</span>
+              <button type="button" className="button-secondary" onClick={saver.retry}>
+                Повторить сохранение
+              </button>
+            </div>
+          )}
+          {conflict && (
+            <div className="chat-save-error" role="status">
+              <span>Диалог изменён в другой вкладке</span>
+              <button type="button" className="button-secondary" onClick={reload}>
+                Загрузить заново
+              </button>
+            </div>
+          )}
+
+          {ready && (
+            <Composer
+              key={composer.key}
+              disabled={conflict}
+              streaming={busy}
+              draft={composer.draft}
+              onDraft={(value) => {
+                drafts.set(openIdRef.current, value);
+              }}
+              onSend={(text, images) => {
+                run({ type: "send", text, images });
+              }}
+              onStop={stop}
+              option={
+                config.web_search === true && (
+                  <WebToggle checked={webSearch} disabled={conflict} onChange={changeWebSearch} />
+                )
+              }
+              note={
+                config.web_search === true &&
+                webSearch && <WebNote cloud={current?.cloud === true} />
+              }
+            />
+          )}
+        </div>
+      </div>
+
+      {settingsOpen && (
+        <Dialog
+          title="Настройки ответа"
+          onClose={() => {
+            setSettingsOpen(false);
+          }}
+        >
           <ChatSettings
             value={draft}
-            model={models.find((m) => m.id === available(model))}
+            model={current}
             onChange={(value) => {
               changeSettings(available(model), value);
             }}
           />
-        </div>
-
-        {notice !== null && <p className="chat-notice">{notice}</p>}
-        {actionError !== null && <ErrorBanner message={actionError} />}
-
-        {ready && title !== null && (
-          <ConversationHeader
-            title={title}
-            saving={status.kind === "saving"}
-            onRename={rename}
-            onDelete={remove}
-            access={
-              saver.conversationId !== null && (
-                <>
-                  <ProjectField kind="conversation" id={saver.conversationId} />
-                  <AgentAccess kind="conversation" id={saver.conversationId} />
-                </>
-              )
-            }
-          />
-        )}
-
-        {loading.kind === "loading" && <p className="muted">Загрузка…</p>}
-        {loading.kind === "error" && <ErrorBanner message={loading.message} onRetry={reload} />}
-        {loading.kind === "missing" && (
-          <div className="record-missing">
-            <p>Диалог не найден — возможно, его удалили</p>
-            <a href="#chat">Новый чат</a>
-          </div>
-        )}
-
-        {ready &&
-          (state.messages.length === 0 ? (
-            <div className="chat-empty">
-              <p className="chat-empty-title">О чём спросить {model}?</p>
-              <p className="muted">
-                Картинку можно вставить из буфера или перетащить в поле ввода. Диалог сохраняется в
-                историю — он появится в списке слева.
-              </p>
-              <ProjectSelect
-                id="chat-project"
-                value={newProject}
-                onChange={(project) => {
-                  setTarget("conversation", project);
-                }}
-              />
-            </div>
-          ) : (
-            <MessageList
-              messages={state.messages}
-              busy={busy || conflict}
-              onEdit={(id, text) => {
-                run({ type: "edit", id, text });
-              }}
-              onRegenerate={() => {
-                run({ type: "regenerate" });
-              }}
-            />
-          ))}
-
-        {status.kind === "error" && (
-          <div className="chat-save-error" role="status">
-            <span>Не сохранено: {status.message}</span>
-            <button type="button" className="button-secondary" onClick={saver.retry}>
-              Повторить сохранение
-            </button>
-          </div>
-        )}
-        {conflict && (
-          <div className="chat-save-error" role="status">
-            <span>Диалог изменён в другой вкладке</span>
-            <button type="button" className="button-secondary" onClick={reload}>
-              Загрузить заново
-            </button>
-          </div>
-        )}
-
-        {ready && (
-          <Composer
-            disabled={conflict}
-            streaming={busy}
-            onSend={(text, images) => {
-              run({ type: "send", text, images });
-            }}
-            onStop={stop}
-            option={
-              config.web_search === true && (
-                <WebToggle
-                  checked={webSearch}
-                  cloud={models.find((m) => m.id === available(model))?.cloud === true}
-                  disabled={conflict}
-                  onChange={changeWebSearch}
-                />
-              )
-            }
-          />
-        )}
-      </div>
+        </Dialog>
+      )}
     </div>
   );
 }

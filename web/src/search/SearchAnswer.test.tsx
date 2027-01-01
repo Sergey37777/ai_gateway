@@ -303,7 +303,7 @@ test("рассуждения: сначала — как в чате, свой в
   });
   // «по умолчанию» тоже выбор: к уровню из чата не возвращаемся
   await user.selectOptions(effort(), "");
-  await user.click(await screen.findByRole("button", { name: "Перегенерировать" }));
+  await user.click(await screen.findByRole("button", { name: "Ответить заново" }));
   await waitFor(() => {
     expect(stream.calls).toHaveLength(2);
   });

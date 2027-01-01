@@ -1,32 +1,36 @@
+import { Icon } from "../../components/Icon";
+
 interface Props {
   checked: boolean;
-  /** Модель облачная: найденное уйдёт её провайдеру. */
-  cloud: boolean;
   disabled: boolean;
   onChange: (checked: boolean) => void;
 }
 
-/** «Искать в интернете» под полем ввода (этап 19). */
-export function WebToggle({ checked, cloud, disabled, onChange }: Props) {
+/** «Интернет» рядом с полем ввода (этап 19). */
+export function WebToggle({ checked, disabled, onChange }: Props) {
   return (
-    <div className="web-toggle">
-      <label>
-        <input
-          type="checkbox"
-          checked={checked}
-          disabled={disabled}
-          onChange={(event) => {
-            onChange(event.target.checked);
-          }}
-        />
-        Искать в интернете
-      </label>
-      {checked && (
-        <span className="muted">
-          Запрос уйдёт в поисковые системы
-          {cloud && ", а найденное и ваш вопрос — провайдеру модели"}
-        </span>
-      )}
-    </div>
+    <label className="web-toggle" title="Искать в интернете">
+      <input
+        type="checkbox"
+        aria-label="Искать в интернете"
+        checked={checked}
+        disabled={disabled}
+        onChange={(event) => {
+          onChange(event.target.checked);
+        }}
+      />
+      <Icon name="globe" />
+      <span className="web-toggle-text">Интернет</span>
+    </label>
+  );
+}
+
+/** Куда уйдёт запрос; `cloud` — найденное получит и провайдер модели. */
+export function WebNote({ cloud }: { cloud: boolean }) {
+  return (
+    <p className="composer-note">
+      Запрос уйдёт в поисковые системы
+      {cloud && ", а найденное и ваш вопрос — провайдеру модели"}
+    </p>
   );
 }

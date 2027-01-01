@@ -289,6 +289,9 @@ export function AnswerThread({
             onRegenerate={() => {
               run({ type: "regenerate" });
             }}
+            onVariant={(id, step) => {
+              run({ type: "variant", id, step });
+            }}
             renderAssistant={(message) => renderAnswer(message.content)}
           />
           {current?.cloud === true && <CloudNotice model={current.id} what={labels.cloud} />}
