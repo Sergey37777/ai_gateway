@@ -10,6 +10,7 @@ from ai_gateway.backends.base import EmbeddingBackend
 from ai_gateway.conversations import ConversationStore
 from ai_gateway.documents import DocumentStore
 from ai_gateway.errors import GatewayError
+from ai_gateway.knowledge import KnowledgeStore, render
 from ai_gateway.registry import EmbeddingSpec
 from ai_gateway.search.chunks import (
     Chunk,
@@ -38,6 +39,7 @@ class Indexer:
         embedder: EmbeddingBackend,
         spec: EmbeddingSpec | None,
         *,
+        knowledge: KnowledgeStore,
         now: Callable[[], datetime] = lambda: datetime.now(UTC),
         interval: float = INTERVAL,
     ) -> None:
@@ -45,6 +47,7 @@ class Indexer:
         self._records = records
         self._documents = documents
         self._conversations = conversations
+        self._knowledge = knowledge
         self._embedder = embedder
         self._spec = spec
         self._now = now
@@ -145,6 +148,12 @@ class Indexer:
             return await asyncio.to_thread(
                 document_chunks, source.title, document.meta.format, document.text
             )
+        if source.kind == "knowledge":
+            page = await self._knowledge.page(source.id)
+            if page is None:
+                return []
+            text = render(page.title, page.sections)
+            return await asyncio.to_thread(document_chunks, source.title, "markdown", text)
         dialog = await self._conversations.get(source.id)
         if dialog is None:
             return []

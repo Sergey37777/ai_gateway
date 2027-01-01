@@ -17,7 +17,7 @@ from starlette.types import Receive, Scope, Send
 
 from ai_gateway.agents.tools import ArchiveTools
 from ai_gateway.errors import GatewayError
-from ai_gateway.search.store import SourceKind
+from ai_gateway.search.store import MaterialKind
 
 INSTRUCTIONS = (
     "Личный архив пользователя: расшифровки встреч, документы и диалоги с моделями. "
@@ -56,7 +56,7 @@ def build_server(tools: ArchiveTools) -> MCPServer:
             str, Field(min_length=1, max_length=1000, description="Вопрос или слова для поиска")
         ],
         kinds: Annotated[
-            list[SourceKind] | None,
+            list[MaterialKind] | None,
             Field(description=f"Где искать: {KIND_HINT}; без параметра — везде"),
         ] = None,
         limit: Annotated[int, Field(ge=1, le=20, description="Сколько фрагментов вернуть")] = 8,
@@ -84,7 +84,7 @@ def build_server(tools: ArchiveTools) -> MCPServer:
     @server.tool(title="Список материалов", annotations=READ_ONLY, structured_output=False)
     async def list_materials(
         kind: Annotated[
-            SourceKind | None,
+            MaterialKind | None,
             Field(description=f"Одно из: {KIND_HINT}; без параметра — всё"),
         ] = None,
         title: Annotated[str | None, Field(description="Часть названия")] = None,

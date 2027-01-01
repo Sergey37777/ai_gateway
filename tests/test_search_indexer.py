@@ -19,6 +19,8 @@ from tests.fakes import (
     FakeOllama,
     InMemoryConversationStore,
     InMemoryDocumentStore,
+    InMemoryKnowledgeStore,
+    InMemoryProjectStore,
     InMemorySearchStore,
     InMemoryTranscriptionStore,
     make_result,
@@ -56,6 +58,7 @@ class Rig:
             self.spec,
             now=lambda: START + timedelta(seconds=self.clock()),
             interval=0.001,
+            knowledge=InMemoryKnowledgeStore(InMemoryProjectStore(self.search)),
         )
 
     async def record(self, title: str = "Планёрка", status: Any = "done") -> uuid.UUID:

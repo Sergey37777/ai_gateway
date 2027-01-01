@@ -16,12 +16,14 @@ from ai_gateway.gateways import GatewayService
 from ai_gateway.hub import ModelHub
 from ai_gateway.installer import ModelInstaller
 from ai_gateway.jobs import TranscriptionService
+from ai_gateway.knowledge import KnowledgeStore
 from ai_gateway.lifecycle import ModelManager
 from ai_gateway.local_efforts import LocalEfforts
 from ai_gateway.projects import ProjectStore
 from ai_gateway.registry import ModelRegistry
 from ai_gateway.search.indexer import Indexer
 from ai_gateway.search.service import SearchService
+from ai_gateway.search.store import SearchStore
 from ai_gateway.store import TranscriptionStore
 
 
@@ -118,6 +120,16 @@ def get_projects(request: Request) -> ProjectStore:
 def get_actions(request: Request) -> ActionStore:
     actions: ActionStore = request.app.state.actions
     return actions
+
+
+def get_knowledge(request: Request) -> KnowledgeStore:
+    knowledge: KnowledgeStore = request.app.state.knowledge
+    return knowledge
+
+
+def get_search_store(request: Request) -> SearchStore:
+    search_store: SearchStore = request.app.state.search_store
+    return search_store
 
 
 def api_key_valid(authorization: str, expected: str) -> bool:

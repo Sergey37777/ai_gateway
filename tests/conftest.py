@@ -38,6 +38,7 @@ from tests.fakes import (
     InMemoryConversationStore,
     InMemoryDocumentStore,
     InMemoryGatewayStore,
+    InMemoryKnowledgeStore,
     InMemoryModelStore,
     InMemoryProjectStore,
     InMemorySearchStore,
@@ -180,6 +181,7 @@ async def make_client(tmp_path: Path) -> AsyncIterator[MakeClient]:
             agent_store=InMemoryAgentAccessStore(search),
             project_store=projects,
             action_store=InMemoryActionStore(store, projects),
+            knowledge_store=InMemoryKnowledgeStore(projects),
             hub=ModelHub(transport=hub.transport),
             ollama_admin=OllamaAdmin(
                 "http://ollama", transport=server.transport, sleep=lambda _s: asyncio.sleep(0)

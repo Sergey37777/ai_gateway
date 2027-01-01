@@ -65,6 +65,7 @@ from ai_gateway.hub import ModelHub
 from ai_gateway.installed import ModelStore, SqlModelStore
 from ai_gateway.installer import ModelInstaller
 from ai_gateway.jobs import TranscriptionService, Worker
+from ai_gateway.knowledge import KnowledgeStore, SqlKnowledgeStore
 from ai_gateway.lifecycle import ModelManager
 from ai_gateway.local_efforts import LocalEfforts
 from ai_gateway.projects import ProjectStore, SqlProjectStore
@@ -293,6 +294,7 @@ def create_app(
     agent_store: AgentAccessStore | None = None,
     project_store: ProjectStore | None = None,
     action_store: ActionStore | None = None,
+    knowledge_store: KnowledgeStore | None = None,
 ) -> FastAPI:
     """Фабрика приложения; реестр, менеджер, чат-бэкенд и хранилища можно внедрить (тесты)."""
     settings = settings if settings is not None else Settings()
@@ -344,8 +346,9 @@ def create_app(
         access: AgentAccessStore | None = agent_store
         projects: ProjectStore | None = project_store
         actions: ActionStore | None = action_store
+        knowledge: KnowledgeStore | None = knowledge_store
         stores = (jobs_store, chats, docs, installed, cloud_models, custom, index, access)
-        if None in (*stores, projects, actions):
+        if None in (*stores, projects, actions, knowledge):
             engine = create_engine(settings.database_url)
             await asyncio.to_thread(migrate, settings.database_url)
             sessions = make_sessions(engine)
@@ -359,11 +362,14 @@ def create_app(
             access = access or SqlAgentAccessStore(sessions)
             projects = projects or SqlProjectStore(sessions)
             actions = actions or SqlActionStore(sessions)
+            knowledge = knowledge or SqlKnowledgeStore(sessions)
         assert jobs_store is not None and chats is not None and docs is not None
         assert installed is not None and cloud_models is not None and index is not None
         assert custom is not None and access is not None and projects is not None
-        assert actions is not None
+        assert actions is not None and knowledge is not None
         app.state.actions = actions
+        app.state.knowledge = knowledge
+        app.state.search_store = index
         app.state.agent_access = access
         app.state.projects = projects
         app.state.conversations = chats
@@ -433,7 +439,15 @@ def create_app(
             if reg.default_embedding is None
             else reg.resolve(reg.default_embedding, "embedding")
         )
-        indexer = Indexer(index, jobs_store, docs, chats, app.state.embedder, search_spec)
+        indexer = Indexer(
+            index,
+            jobs_store,
+            docs,
+            chats,
+            app.state.embedder,
+            search_spec,
+            knowledge=knowledge,
+        )
         app.state.indexer = indexer
         app.state.search = SearchService(index, app.state.embedder, search_spec)
         indexing = asyncio.create_task(indexer.run())

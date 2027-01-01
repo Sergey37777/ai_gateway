@@ -8,7 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from ai_gateway.agents.store import AgentAccessStore
 from ai_gateway.api.deps import get_agent_access
-from ai_gateway.search.store import SourceKind
+from ai_gateway.search.store import MaterialKind
 
 router = APIRouter(prefix="/agents")
 
@@ -16,7 +16,7 @@ router = APIRouter(prefix="/agents")
 class MaterialRef(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    kind: SourceKind
+    kind: MaterialKind
     id: uuid.UUID
 
 

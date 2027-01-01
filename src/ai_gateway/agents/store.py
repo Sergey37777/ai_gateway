@@ -20,17 +20,17 @@ from ai_gateway.db.models import (
     TranscriptionRow,
 )
 from ai_gateway.db.session import session_scope
-from ai_gateway.search.store import SourceKind
+from ai_gateway.search.store import MaterialKind
 
-MaterialSelect = Select[SourceKind, uuid.UUID, str, datetime, bool]
-KINDS: tuple[SourceKind, ...] = ("transcription", "document", "conversation")
+MaterialSelect = Select[MaterialKind, uuid.UUID, str, datetime, bool]
+KINDS: tuple[MaterialKind, ...] = ("transcription", "document", "conversation")
 
 
 @dataclass(frozen=True, slots=True)
 class Material:
     """Готовая запись, документ или обычный диалог."""
 
-    kind: SourceKind
+    kind: MaterialKind
     id: uuid.UUID
     title: str
     created_at: datetime
@@ -44,12 +44,12 @@ class AgentAccessStore(Protocol):
         """Все материалы, новые первыми."""
         ...
 
-    async def find(self, kind: SourceKind, sid: uuid.UUID) -> Material | None:
+    async def find(self, kind: MaterialKind, sid: uuid.UUID) -> Material | None:
         """Открытый материал; закрытый и несуществующий — одинаково `None`."""
         ...
 
     async def set_allowed(
-        self, items: Collection[tuple[SourceKind, uuid.UUID]], allowed: bool
+        self, items: Collection[tuple[MaterialKind, uuid.UUID]], allowed: bool
     ) -> int:
         """Открывает или закрывает; возвращает, сколько из `items` существует."""
         ...
@@ -60,7 +60,7 @@ class AgentAccessStore(Protocol):
 
 
 def _select(
-    kind: SourceKind,
+    kind: MaterialKind,
     row: type[TranscriptionRow] | type[DocumentRow] | type[ConversationRow],
     link: InstrumentedAttribute[uuid.UUID | None],
 ) -> MaterialSelect:
@@ -73,7 +73,7 @@ def _select(
     ).outerjoin(AgentAccessRow, link == row.id)
 
 
-def _kind_select(kind: SourceKind) -> MaterialSelect:
+def _kind_select(kind: MaterialKind) -> MaterialSelect:
     access = AgentAccessRow
     if kind == "transcription":
         return _select(kind, TranscriptionRow, access.transcription_id).where(
@@ -109,7 +109,7 @@ class SqlAgentAccessStore:
         async with self._session() as session:
             return [Material(*row) for row in await session.execute(statement)]
 
-    async def find(self, kind: SourceKind, sid: uuid.UUID) -> Material | None:
+    async def find(self, kind: MaterialKind, sid: uuid.UUID) -> Material | None:
         one = _kind_select(kind).subquery("one")
         statement = select(one).where(one.c.id == sid, one.c.allowed)
         async with self._session() as session:
@@ -117,7 +117,7 @@ class SqlAgentAccessStore:
             return None if row is None else Material(*row)
 
     async def set_allowed(
-        self, items: Collection[tuple[SourceKind, uuid.UUID]], allowed: bool
+        self, items: Collection[tuple[MaterialKind, uuid.UUID]], allowed: bool
     ) -> int:
         total = 0
         async with self._session() as session:

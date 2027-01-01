@@ -23,6 +23,7 @@ from ai_gateway.db.models import (
     ConversationMessageRow,
     ConversationRow,
     DocumentRow,
+    KnowledgePageRow,
     TranscriptionRow,
 )
 from ai_gateway.db.session import SNIPPET_OPTIONS, session_scope
@@ -331,7 +332,7 @@ async def _deleted(
         union_all(
             *(
                 select(row.id).where(row.id.in_(ids))
-                for row in (TranscriptionRow, DocumentRow, ConversationRow)
+                for row in (TranscriptionRow, DocumentRow, ConversationRow, KnowledgePageRow)
             )
         )
     )

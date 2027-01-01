@@ -40,6 +40,7 @@ from sqlalchemy.orm import defer
 from ai_gateway.db.models import (
     ConversationRow,
     DocumentRow,
+    KnowledgePageRow,
     SearchChunkRow,
     SearchSourceRow,
     TranscriptionResultRow,
@@ -50,7 +51,10 @@ from ai_gateway.search.chunks import Chunk
 from ai_gateway.search.ranking import ChunkKey
 from ai_gateway.search.vectors import pack
 
-SourceKind = Literal["transcription", "document", "conversation"]
+# материалы архива: их раскладывают по проектам и открывают агентам
+MaterialKind = Literal["transcription", "document", "conversation"]
+# ещё и принятые страницы базы знаний (этап 18)
+SourceKind = Literal["transcription", "document", "conversation", "knowledge"]
 # изменилось деление на фрагменты — увеличить: весь архив проиндексируется заново
 INDEX_VERSION = 1
 
@@ -134,6 +138,10 @@ class SearchStore(Protocol):
 
     async def status(self, model: str | None) -> IndexStatus: ...
 
+    async def is_current(self, kind: SourceKind, sid: uuid.UUID) -> bool:
+        """Нынешний текст источника уже находится поиском, хотя бы по словам."""
+        ...
+
     async def words(
         self,
         query: str,
@@ -152,10 +160,14 @@ class SearchStore(Protocol):
     async def chunks(self, keys: Sequence[ChunkKey]) -> dict[ChunkKey, FoundChunk]: ...
 
 
+KINDS: tuple[SourceKind, ...] = ("transcription", "document", "conversation", "knowledge")
+
+
 def _kind(value: object) -> SourceKind:
-    if value == "transcription":
-        return "transcription"
-    return "document" if value == "document" else "conversation"
+    for kind in KINDS:
+        if kind == value:
+            return kind
+    raise ValueError(f"неизвестный вид источника: {value}")
 
 
 def _fingerprint(*parts: SQLColumnExpression[str]) -> ColumnElement[str]:
@@ -193,7 +205,14 @@ def _sources() -> Select[tuple[str, uuid.UUID, str, str, datetime]]:
         _fingerprint(cast(ConversationRow.revision, Text), ConversationRow.title),
         ConversationRow.updated_at,
     ).where(ConversationRow.context.is_(None))
-    every = union_all(records, documents, dialogs).subquery("every")
+    pages = select(
+        literal("knowledge"),
+        KnowledgePageRow.id,
+        KnowledgePageRow.title,
+        _fingerprint(cast(KnowledgePageRow.revision, Text), KnowledgePageRow.title),
+        KnowledgePageRow.updated_at,
+    )
+    every = union_all(records, documents, dialogs, pages).subquery("every")
     return select(every.c.kind, every.c.id, every.c.title, every.c.fingerprint, every.c.at)
 
 
@@ -223,7 +242,8 @@ class SqlSearchStore:
             .outerjoin(row, _own(row) == every.c.id)
             .where(
                 or_(*conditions),
-                or_(every.c.kind == "transcription", every.c.at <= quiet_before),
+                # автосохранение — только у документов и диалогов
+                or_(every.c.kind.in_(("transcription", "knowledge")), every.c.at <= quiet_before),
             )
             .order_by((every.c.kind == "transcription").desc(), every.c.at.desc(), every.c.id)
             .limit(limit)
@@ -256,6 +276,7 @@ class SqlSearchStore:
                         transcription_id=source.id if source.kind == "transcription" else None,
                         document_id=source.id if source.kind == "document" else None,
                         conversation_id=source.id if source.kind == "conversation" else None,
+                        knowledge_id=source.id if source.kind == "knowledge" else None,
                     )
                     session.add(row)
                 row.fingerprint, row.model = source.fingerprint, model
@@ -310,6 +331,21 @@ class SqlSearchStore:
                 failed=[FailedSource(_kind(k), sid, t, str(e)) for k, sid, t, e in failed],
             )
 
+    async def is_current(self, kind: SourceKind, sid: uuid.UUID) -> bool:
+        every, row = _sources().subquery("e"), SearchSourceRow
+        statement = (
+            select(row.id)
+            .join(every, _own(row) == every.c.id)
+            .where(
+                every.c.kind == kind,
+                every.c.id == sid,
+                row.fingerprint == every.c.fingerprint,
+                row.error.is_(None),
+            )
+        )
+        async with self._session() as session:
+            return await session.scalar(statement) is not None
+
     async def words(
         self,
         query: str,
@@ -363,15 +399,24 @@ class SqlSearchStore:
                 row,
                 _source_kind(),
                 _own(source),
-                func.coalesce(TranscriptionRow.title, DocumentRow.title, ConversationRow.title),
                 func.coalesce(
-                    TranscriptionRow.created_at, DocumentRow.created_at, ConversationRow.created_at
+                    TranscriptionRow.title,
+                    DocumentRow.title,
+                    ConversationRow.title,
+                    KnowledgePageRow.title,
+                ),
+                func.coalesce(
+                    TranscriptionRow.created_at,
+                    DocumentRow.created_at,
+                    ConversationRow.created_at,
+                    KnowledgePageRow.created_at,
                 ),
             )
             .join(source, source.id == row.source_id)
             .outerjoin(TranscriptionRow, TranscriptionRow.id == source.transcription_id)
             .outerjoin(DocumentRow, DocumentRow.id == source.document_id)
             .outerjoin(ConversationRow, ConversationRow.id == source.conversation_id)
+            .outerjoin(KnowledgePageRow, KnowledgePageRow.id == source.knowledge_id)
             .where(tuple_(row.source_id, row.position).in_(list(keys)))
             .options(defer(row.vector), defer(row.search))
         )
@@ -403,10 +448,13 @@ def _source_kind() -> ColumnElement[str]:
     return case(
         (row.transcription_id.is_not(None), "transcription"),
         (row.document_id.is_not(None), "document"),
+        (row.knowledge_id.is_not(None), "knowledge"),
         else_="conversation",
     )
 
 
 def _own(row: type[SearchSourceRow]) -> ColumnElement[uuid.UUID]:
-    """Чей это индекс: заполнено ровно одно из трёх (`ck_search_sources_one`)."""
-    return func.coalesce(row.transcription_id, row.document_id, row.conversation_id)
+    """Чей это индекс: заполнено ровно одно из четырёх (`ck_search_sources_one`)."""
+    return func.coalesce(
+        row.transcription_id, row.document_id, row.conversation_id, row.knowledge_id
+    )

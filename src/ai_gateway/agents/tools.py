@@ -22,13 +22,14 @@ from ai_gateway.conversations import ConversationStore
 from ai_gateway.documents import DocumentStore
 from ai_gateway.errors import GatewayError
 from ai_gateway.search.service import Hit, SearchService
-from ai_gateway.search.store import SourceKind
+from ai_gateway.search.store import MaterialKind, SourceKind
 from ai_gateway.store import TranscriptionStore
 
 NAMES: dict[SourceKind, str] = {
     "transcription": "Запись",
     "document": "Документ",
     "conversation": "Диалог",
+    "knowledge": "Решение",
 }
 NOTHING_OPEN = (
     "Владелец архива пока не открыл агентам ни одного материала. "
@@ -58,7 +59,7 @@ def _reference(kind: SourceKind, sid: uuid.UUID) -> str:
     return f"{kind}:{sid}"
 
 
-def _parse_reference(value: str) -> tuple[SourceKind, uuid.UUID]:
+def _parse_reference(value: str) -> tuple[MaterialKind, uuid.UUID]:
     name, _, raw = value.strip().partition(":")
     try:
         return next(kind for kind in KINDS if kind == name), uuid.UUID(raw)
@@ -98,7 +99,7 @@ class ArchiveTools:
         self._documents = documents
         self._conversations = conversations
 
-    async def search(self, query: str, kinds: Collection[SourceKind] | None, limit: int) -> str:
+    async def search(self, query: str, kinds: Collection[MaterialKind] | None, limit: int) -> str:
         sources = await self._access.sources()
         if not sources:
             if not any(m.allowed for m in await self._access.materials()):
@@ -159,7 +160,7 @@ class ArchiveTools:
         return conversation_page(dialog.messages, int(place[1]) or 1, int(place[2] or 0))
 
     async def list(
-        self, kind: SourceKind | None, title: str | None, limit: int, offset: int
+        self, kind: MaterialKind | None, title: str | None, limit: int, offset: int
     ) -> str:
         opened = [m for m in await self._access.materials() if m.allowed]
         if not opened:

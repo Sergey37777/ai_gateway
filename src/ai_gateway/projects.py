@@ -20,17 +20,18 @@ from sqlalchemy.orm import InstrumentedAttribute
 from ai_gateway.db.models import (
     ConversationRow,
     DocumentRow,
+    KnowledgePageRow,
     ProjectItemRow,
     ProjectRow,
     SearchSourceRow,
     TranscriptionRow,
 )
 from ai_gateway.db.session import session_scope
-from ai_gateway.search.store import SourceKind
+from ai_gateway.search.store import MaterialKind
 
-ItemRef = tuple[SourceKind, uuid.UUID]
-MaterialSelect = Select[SourceKind, uuid.UUID, str, datetime, bool, uuid.UUID | None]
-KINDS: tuple[SourceKind, ...] = ("transcription", "document", "conversation")
+ItemRef = tuple[MaterialKind, uuid.UUID]
+MaterialSelect = Select[MaterialKind, uuid.UUID, str, datetime, bool, uuid.UUID | None]
+KINDS: tuple[MaterialKind, ...] = ("transcription", "document", "conversation")
 
 MAX_NAME = 200
 # предел подсказки Whisper: термины проекта дополняют её (`MAX_HOTWORDS`)
@@ -70,7 +71,7 @@ class Project:
 class ProjectMaterial:
     """Запись в любом состоянии, документ, диалог чата или ответ по архиву (`answer`)."""
 
-    kind: SourceKind
+    kind: MaterialKind
     id: uuid.UUID
     title: str
     created_at: datetime
@@ -109,12 +110,12 @@ class ProjectStore(Protocol):
         ...
 
     async def sources(self, pid: uuid.UUID) -> set[int] | None:
-        """Номера материалов проекта в индексе поиска; `None` — нет такого проекта."""
+        """Номера материалов и страниц проекта в индексе поиска; `None` — нет такого проекта."""
         ...
 
 
 def _select(
-    kind: SourceKind,
+    kind: MaterialKind,
     row: type[TranscriptionRow] | type[DocumentRow] | type[ConversationRow],
     link: InstrumentedAttribute[uuid.UUID | None],
 ) -> MaterialSelect:
@@ -129,7 +130,7 @@ def _select(
     ).outerjoin(ProjectItemRow, link == row.id)
 
 
-def _kind_select(kind: SourceKind) -> MaterialSelect:
+def _kind_select(kind: MaterialKind) -> MaterialSelect:
     if kind == "transcription":
         return _select(kind, TranscriptionRow, ProjectItemRow.transcription_id)
     if kind == "document":
@@ -250,7 +251,13 @@ class SqlProjectStore:
             )
             .where(item.project_id == pid)
         )
+        page = KnowledgePageRow
+        pages = (
+            select(source.id)
+            .join(page, page.id == source.knowledge_id)
+            .where(page.project_id == pid)
+        )
         async with self._session() as session:
             if await session.get(ProjectRow, pid) is None:
                 return None
-            return set(await session.scalars(statement))
+            return {*await session.scalars(statement), *await session.scalars(pages)}

@@ -109,6 +109,7 @@ from ai_gateway.search.store import (
     FailedSource,
     FoundChunk,
     IndexStatus,
+    MaterialKind,
     SourceKind,
     StaleSource,
     VectorRow,
@@ -837,6 +838,8 @@ class InMemoryConversationStore:
         self.transcriptions = transcriptions
         # документы для проверки привязки вопросов (этап 6)
         self.documents = documents
+        # страницы — источники ответов (этап 18)
+        self.knowledge: InMemoryKnowledgeStore | None = None
         self.conversations: dict[uuid.UUID, Conversation] = {}
         # (source, id) импортированного диалога (этап 6.3) → его id; удаление пару освобождает
         self.imported: dict[tuple[str, str], uuid.UUID] = {}
@@ -904,6 +907,7 @@ class InMemoryConversationStore:
         alive = {*self.conversations}
         alive |= set() if self.documents is None else {*self.documents.documents}
         alive |= set() if self.transcriptions is None else {*self.transcriptions.records}
+        alive |= set() if self.knowledge is None else {*self.knowledge._pages}
         return replace(conversation, deleted=source_ids(conversation.meta.sources) - alive)
 
     async def list(self, query: ConversationListQuery) -> ConversationPage:
@@ -1514,6 +1518,8 @@ class InMemorySearchStore:
         self._sources: dict[uuid.UUID, IndexedSource] = {}
         self._numbers = 0
         self.available = True
+        # страницы базы знаний (этап 18): ссылку ставит `InMemoryKnowledgeStore`
+        self.knowledge: InMemoryKnowledgeStore | None = None
 
     def _check(self) -> None:
         if not self.available:
@@ -1533,6 +1539,9 @@ class InMemorySearchStore:
             if c.meta.context is None:
                 state = repr((c.meta.title, c.meta.revision))
                 found.append(("conversation", cid, c.meta.title, state, c.meta.updated_at))
+        for pid, page in {} if self.knowledge is None else self.knowledge._pages.items():
+            state = repr((page.title, page.revision))
+            found.append(("knowledge", pid, page.title, state, page.updated_at))
         return found
 
     @property
@@ -1556,7 +1565,7 @@ class InMemorySearchStore:
                 and (model is None or row.model == model)
                 and not (row.error is not None and row.at < retry_before)
             )
-            if not fresh and (kind == "transcription" or at <= quiet_before):
+            if not fresh and (kind in ("transcription", "knowledge") or at <= quiet_before):
                 source = StaleSource(kind, sid, title, state, known)
                 found.append((kind == "transcription", at, source))
         found.sort(key=lambda item: (item[0], item[1]), reverse=True)
@@ -1641,7 +1650,17 @@ class InMemorySearchStore:
             return self._records.records[sid].created_at
         if sid in self._documents.documents:
             return self._documents.documents[sid].meta.created_at
+        if self.knowledge is not None and sid in self.knowledge._pages:
+            return self.knowledge._pages[sid].created_at
         return self._conversations.conversations[sid].meta.created_at
+
+    async def is_current(self, kind: SourceKind, sid: uuid.UUID) -> bool:
+        states = {(k, i): state for k, i, _, state, _ in self._every()}
+        row = self.sources.get(sid)
+        return row is not None and (row.error, row.source.fingerprint) == (
+            None,
+            states.get((kind, sid)),
+        )
 
     async def status(self, model: str | None) -> IndexStatus:
         self._check()
@@ -1675,22 +1694,23 @@ class InMemoryAgentAccessStore:
 
     def __init__(self, search: InMemorySearchStore) -> None:
         self._search = search
-        self._open: set[tuple[SourceKind, uuid.UUID]] = set()
+        self._open: set[tuple[MaterialKind, uuid.UUID]] = set()
 
     async def materials(self) -> list[Material]:
         self._search._check()
         found = [
             Material(kind, sid, title, self._search._created_at(sid), (kind, sid) in self._open)
             for kind, sid, title, *_ in self._search._every()
+            if kind != "knowledge"
         ]
         return sorted(found, key=lambda m: (m.created_at, m.id), reverse=True)
 
-    async def find(self, kind: SourceKind, sid: uuid.UUID) -> Material | None:
+    async def find(self, kind: MaterialKind, sid: uuid.UUID) -> Material | None:
         every = await self.materials()
         return next((m for m in every if (m.kind, m.id) == (kind, sid) and m.allowed), None)
 
     async def set_allowed(
-        self, items: Collection[tuple[SourceKind, uuid.UUID]], allowed: bool
+        self, items: Collection[tuple[MaterialKind, uuid.UUID]], allowed: bool
     ) -> int:
         known = {(m.kind, m.id) for m in await self.materials()} & set(items)
         self._open = self._open | known if allowed else self._open - known
@@ -1722,7 +1742,7 @@ class InMemoryProjectStore:
         self._search._check()
         search, found = self._search, []
 
-        def add(kind: SourceKind, sid: uuid.UUID, title: str, at: datetime, answer: bool) -> None:
+        def add(kind: MaterialKind, sid: uuid.UUID, title: str, at: datetime, answer: bool) -> None:
             owner = self._owner.get((kind, sid))
             found.append(ProjectMaterial(kind, sid, title, at, answer, owner))
 
@@ -1774,6 +1794,8 @@ class InMemoryProjectStore:
         if pid not in self._projects:
             return None
         own = {sid for (_, sid), owner in self._owner.items() if owner == pid}
+        if self._search.knowledge is not None:
+            own |= {p.id for p in self._search.knowledge._pages.values() if p.project == pid}
         return {s.number for sid, s in self._search.sources.items() if sid in own}
 
 
@@ -1886,6 +1908,8 @@ class InMemoryKnowledgeStore:
         self._pages: dict[uuid.UUID, KnowledgePage] = {}
         self._versions: dict[uuid.UUID, list[Version]] = {}
         self._waiting: dict[uuid.UUID, Proposal] = {}
+        projects._search.knowledge = self
+        projects._search._conversations.knowledge = self
 
     def _check(self) -> None:
         self._projects._search._check()
