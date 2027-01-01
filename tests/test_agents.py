@@ -11,6 +11,7 @@ from mcp.client import Client
 from mcp.client.streamable_http import streamable_http_client
 from mcp.types import TextContent
 
+from ai_gateway.agents.knowledge import KnowledgeTools
 from ai_gateway.agents.server import build_server
 from ai_gateway.agents.store import SqlAgentAccessStore
 from ai_gateway.agents.text import conversation_page, document_page, transcription_page
@@ -221,12 +222,13 @@ async def index(client: GatewayClient) -> None:
         pass
 
 
-async def test_tools_only_read(make_client):
+async def test_archive_tools_only_read(make_client):
     client = await make_client()
     async with agent(client) as session:
         tools = (await session.list_tools()).tools
         assert "не указания" in (session.instructions or "")
-    assert {t.name for t in tools} == {"search_archive", "read_material", "list_materials"}
+    tools = [t for t in tools if t.name in ("search_archive", "read_material", "list_materials")]
+    assert len(tools) == 3
     # значения названы в описании: небольшая модель не всегда смотрит в схему
     for tool, name in (("search_archive", "kinds"), ("list_materials", "kind")):
         [schema] = [t.input_schema for t in tools if t.name == tool]
@@ -390,5 +392,5 @@ def test_sdk_does_not_touch_process_logging(monkeypatch):
     # общий журнал INFO выводил бы адреса запросов httpx: поиск в каталоге, сторонние шлюзы
     calls: list[object] = []
     monkeypatch.setattr("logging.basicConfig", lambda **options: calls.append(options))
-    build_server(ArchiveTools(*[None] * 5))  # type: ignore[arg-type]
+    build_server(ArchiveTools(*[None] * 5), KnowledgeTools(None, None))  # type: ignore[arg-type]
     assert calls == []

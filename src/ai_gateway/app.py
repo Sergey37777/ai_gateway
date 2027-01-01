@@ -14,6 +14,7 @@ from starlette.routing import Route
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from ai_gateway.actions import ActionStore, SqlActionStore
+from ai_gateway.agents.knowledge import KnowledgeTools
 from ai_gateway.agents.server import McpEndpoint
 from ai_gateway.agents.store import AgentAccessStore, SqlAgentAccessStore
 from ai_gateway.agents.tools import ArchiveTools
@@ -33,6 +34,7 @@ from ai_gateway.api import (
 )
 from ai_gateway.api import conversations as conversations_api
 from ai_gateway.api import documents as documents_api
+from ai_gateway.api import knowledge as knowledge_api
 from ai_gateway.api import projects as projects_api
 from ai_gateway.api import search as search_api
 from ai_gateway.api.deps import api_key_valid, invalid_api_key
@@ -454,7 +456,7 @@ def create_app(
         app.state.indexing = indexing
         tools = ArchiveTools(access, app.state.search, jobs_store, docs, chats)
         try:
-            async with mcp.serve(tools):
+            async with mcp.serve(tools, KnowledgeTools(knowledge, app.state.search)):
                 yield
         finally:
             # прерванная задача останется running и при следующем старте вернётся в очередь
@@ -508,6 +510,7 @@ def create_app(
     app.include_router(agents.router, prefix="/api")
     app.include_router(projects_api.router, prefix="/api")
     app.include_router(actions_api.router, prefix="/api")
+    app.include_router(knowledge_api.router, prefix="/api")
     app.router.routes.append(Route(MCP_PATH, mcp))
     app.include_router(health.router)
     app.include_router(ui.router)
