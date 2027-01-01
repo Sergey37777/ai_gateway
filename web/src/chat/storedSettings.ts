@@ -22,7 +22,9 @@ export function readStoredSettings(): { model: string; draft: SettingsDraft } | 
 
 export function storeSettings(settings: ApiChatSettings): void {
   try {
-    window.localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+    // поиск в интернете каждый новый диалог включает заново
+    const { web_search: _web, ...kept } = settings;
+    window.localStorage.setItem(SETTINGS_KEY, JSON.stringify(kept));
   } catch {
     // приватный режим или запрет хранилища — настройки просто не запомнятся
   }

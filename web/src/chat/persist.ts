@@ -30,6 +30,7 @@ export function toApiMessage(message: ChatMessage): ApiMessage | null {
     error: message.error,
     usage: message.usage,
     model: message.model,
+    ...(message.web !== undefined && { web: message.web }),
   };
 }
 
@@ -54,6 +55,7 @@ export function fromApiMessages(list: ApiMessage[], firstId: number): ChatMessag
       usage: message.usage,
       error: message.error,
       model: message.model,
+      ...(message.web !== undefined && { web: message.web }),
     };
   });
 }
@@ -86,7 +88,8 @@ function same(a: ApiMessage, b: ApiMessage): boolean {
     a.error === b.error &&
     a.model === b.model &&
     a.usage?.prompt_tokens === b.usage?.prompt_tokens &&
-    a.usage?.completion_tokens === b.usage?.completion_tokens
+    a.usage?.completion_tokens === b.usage?.completion_tokens &&
+    JSON.stringify(a.web) === JSON.stringify(b.web)
   );
 }
 
@@ -149,6 +152,7 @@ export function toApiSettings(settings: RequestSettings): ApiChatSettings {
     temperature: settings.temperature,
     max_tokens: settings.maxTokens,
     reasoning_effort: settings.reasoningEffort,
+    ...(settings.webSearch === true && { web_search: true }),
   };
 }
 

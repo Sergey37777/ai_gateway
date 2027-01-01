@@ -19,6 +19,7 @@ import {
   type ChatAction,
   type ChatState,
 } from "./state";
+import type { LookupJob } from "./web/lookup";
 
 export interface ChatSessionOptions {
   streamChat: typeof defaultStreamChat;
@@ -31,6 +32,8 @@ export interface ChatSessionOptions {
   settings: () => RequestSettings;
   /** Указания проекта на момент запроса (этап 16); пусто — без них. */
   instructions?: () => string;
+  /** Поиск в интернете перед ответом (этап 19); `null` — отвечать сразу. */
+  lookup?: () => ((job: LookupJob) => Promise<ChatCompletionCreateParamsStreaming>) | null;
   /** После каждого действия, включая дельты стрима: что сохранять, решает вызывающий. */
   onApply: (next: ChatState, action: ChatAction) => void;
 }
@@ -70,16 +73,20 @@ export function useChatSession(options: ChatSessionOptions) {
     const controller = new AbortController();
     controllerRef.current = controller;
     const { streamChat, buildBody, settings: current, instructions } = optionsRef.current;
-    const settings = current();
-    const model = modelsRef.current.find((m) => m.id === settings.model);
-    const own = buildBody(historyBefore(next, id), {
-      ...settings,
-      reasoningEffort: effortFor(model, settings.reasoningEffort),
-    });
-    const body = withInstructions(own, instructions?.() ?? "");
+    const chosen = current();
+    const model = modelsRef.current.find((m) => m.id === chosen.model);
+    const settings = { ...chosen, reasoningEffort: effortFor(model, chosen.reasoningEffort) };
+    const history = historyBefore(next, id);
+    const lookup = optionsRef.current.lookup?.() ?? null;
+    const extra = instructions?.() ?? "";
+    const { signal } = controller;
     void (async () => {
       try {
-        for await (const event of streamChat(body, controller.signal)) {
+        const own =
+          lookup === null
+            ? buildBody(history, settings)
+            : await lookup({ id, history, settings, model, signal, apply });
+        for await (const event of streamChat(withInstructions(own, extra), signal)) {
           switch (event.type) {
             case "content":
               apply({ type: "delta", id, content: event.text });

@@ -1,4 +1,4 @@
-import { useRef, useState, type ClipboardEvent, type DragEvent } from "react";
+import { useRef, useState, type ClipboardEvent, type DragEvent, type ReactNode } from "react";
 import { readImage as defaultReadImage } from "./images";
 import type { ImageAttachment } from "./state";
 
@@ -7,6 +7,8 @@ interface Props {
   streaming: boolean;
   onSend: (text: string, images: ImageAttachment[]) => void;
   onStop: () => void;
+  /** Настройка вопроса под полем ввода. */
+  option?: ReactNode;
   /** Подмена в тестах (в jsdom нет createImageBitmap). */
   readImage?: (file: File) => Promise<ImageAttachment>;
 }
@@ -20,6 +22,7 @@ export function Composer({
   streaming,
   onSend,
   onStop,
+  option,
   readImage = defaultReadImage,
 }: Props) {
   const [text, setText] = useState("");
@@ -125,6 +128,7 @@ export function Composer({
           }
         }}
       />
+      {option}
       <div className="composer-actions">
         <input
           ref={fileRef}

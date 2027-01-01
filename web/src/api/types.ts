@@ -35,6 +35,8 @@ export interface UiConfig {
   default_diarization: string | null;
   models: UiModel[];
   languages: UiLanguage[];
+  /** Поиск в интернете настроен (этап 19). */
+  web_search?: boolean;
 }
 
 /** Сегмент `verbose_json` (прочие поля ответа UI не нужны). */
@@ -145,6 +147,26 @@ export interface ApiChatSettings {
   temperature: number | null;
   max_tokens: number | null;
   reasoning_effort: ReasoningEffort | null;
+  /** Искать в интернете на каждый вопрос (этап 19); нет поля — не искать. */
+  web_search?: boolean;
+}
+
+/** Страница из интернета, на которую опирается ответ. */
+export interface WebSource {
+  url: string;
+  title: string;
+  site: string;
+  /** ГГГГ-ММ-ДД */
+  date: string | null;
+  text: string;
+  /** Иначе страница не открылась, и `text` — описание из поисковика. */
+  full: boolean;
+}
+
+/** Что искали для ответа и что нашли. */
+export interface WebAnswer {
+  queries: string[];
+  sources: WebSource[];
 }
 
 export interface ApiUsage {
@@ -166,6 +188,7 @@ export interface ApiAssistantMessage {
   error: string | null;
   usage: ApiUsage | null;
   model: string | null;
+  web?: WebAnswer;
 }
 
 export type ApiMessage = ApiUserMessage | ApiAssistantMessage;

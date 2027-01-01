@@ -1,5 +1,7 @@
 /** Состояние чата: сообщения, текущий стрим, правка и перегенерация. Сохранение — `persist.ts`. */
 
+import type { WebAnswer } from "../api/types";
+
 export interface ImageAttachment {
   name: string;
   dataUrl: string;
@@ -27,7 +29,14 @@ export interface AssistantMessage {
   error: string | null;
   /** Какая модель ответила; `null` — пока ответ стримится. */
   model: string | null;
+  /** Ответ по интернету (этап 19): что искали и нашли. */
+  web?: WebAnswer;
+  /** Идёт поиск; у готового ответа — нет. */
+  lookup?: Lookup;
 }
+
+/** Шаг поиска до ответа: модель составляет запрос, портал ищет. */
+export type Lookup = { step: "query" } | { step: "search"; queries: string[] };
 
 export type ChatMessage = UserMessage | AssistantMessage;
 
@@ -45,6 +54,8 @@ export type ChatAction =
   | { type: "started"; id: number }
   | { type: "delta"; id: number; content?: string; reasoning?: string }
   | { type: "usage"; id: number; usage: Usage }
+  | { type: "lookup"; id: number; lookup: Lookup }
+  | { type: "found"; id: number; web: WebAnswer }
   | { type: "finish"; id: number; model?: string }
   | { type: "fail"; id: number; message: string; model?: string }
   | { type: "stop"; id: number; model?: string }
@@ -84,9 +95,13 @@ function updateAnswer(
 ): ChatState {
   // события не текущего стрима (после stop/clear/regenerate) — запоздавшие, игнорируем
   if (id !== state.streamingId) return state;
+  const change = (message: AssistantMessage): AssistantMessage => {
+    const { lookup, ...settled } = update(message);
+    return finished || lookup === undefined ? settled : { ...settled, lookup };
+  };
   return {
     ...state,
-    messages: state.messages.map((m) => (m.id === id && m.role === "assistant" ? update(m) : m)),
+    messages: state.messages.map((m) => (m.id === id && m.role === "assistant" ? change(m) : m)),
     ...(finished && { streamingId: null, pending: null }),
   };
 }
@@ -118,6 +133,15 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
       );
     case "usage":
       return updateAnswer(state, action.id, (m) => ({ ...m, usage: action.usage }), false);
+    case "lookup":
+      return updateAnswer(state, action.id, (m) => ({ ...m, lookup: action.lookup }), false);
+    case "found":
+      return updateAnswer(
+        state,
+        action.id,
+        ({ lookup: _done, ...m }) => ({ ...m, web: action.web }),
+        false,
+      );
     case "finish":
       return updateAnswer(
         state,

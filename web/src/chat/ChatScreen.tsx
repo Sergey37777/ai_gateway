@@ -2,6 +2,7 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { streamChat as defaultStreamChat } from "../api/chat";
 import * as conversationsApi from "../api/conversations";
 import { ApiError, userMessage } from "../api/errors";
+import { searchWeb as defaultSearchWeb } from "../api/web";
 import { useModelLabel } from "../cloud/label";
 import type { ApiChatSettings, Conversation, ConversationItem } from "../api/types";
 import { ErrorBanner } from "../components/ErrorBanner";
@@ -22,11 +23,15 @@ import { fromApiMessages, fromApiSettings, toApiSettings } from "./persist";
 import { buildRequest, type ChatSettings as RequestSettings } from "./request";
 import { EMPTY_SETTINGS, parseMaxTokens, parseTemperature, type SettingsDraft } from "./settings";
 import { readStoredSettings, storeSettings } from "./storedSettings";
+import type { ChatAction } from "./state";
 import { useChatSession } from "./useChatSession";
 import { useConversationSaver } from "./useConversationSaver";
+import { webLookup } from "./web/lookup";
+import { WebToggle } from "./web/WebToggle";
 
 interface Deps {
   streamChat?: typeof defaultStreamChat;
+  searchWeb?: typeof defaultSearchWeb;
   listConversations?: typeof conversationsApi.listConversations;
   getConversation?: typeof conversationsApi.getConversation;
   createConversation?: typeof conversationsApi.createConversation;
@@ -52,6 +57,15 @@ type Loading =
   | { kind: "missing" }
   | { kind: "error"; message: string };
 
+/** Меняют только ответ, который ещё не готов. */
+const TRANSIENT: ReadonlySet<ChatAction["type"]> = new Set([
+  "delta",
+  "usage",
+  "started",
+  "lookup",
+  "found",
+]);
+
 function hashFor(id: string | null): string {
   return id === null ? "#chat" : conversationHash(id);
 }
@@ -64,7 +78,12 @@ export function ChatScreen({
   visible,
   deps,
 }: Props) {
-  const api = { ...conversationsApi, streamChat: defaultStreamChat, ...deps };
+  const api = {
+    ...conversationsApi,
+    streamChat: defaultStreamChat,
+    searchWeb: defaultSearchWeb,
+    ...deps,
+  };
   const models = config.models.filter((m) => m.kind === "chat");
   const firstModel = models[0]?.id ?? "";
   const modelLabel = useModelLabel();
@@ -75,6 +94,8 @@ export function ChatScreen({
     initial !== null && models.some((m) => m.id === initial.model) ? initial.model : firstModel,
   );
   const [draft, setDraft] = useState<SettingsDraft>(initial?.draft ?? EMPTY_SETTINGS);
+  // в новом диалоге выключено: в интернет портал ходит только по явной просьбе
+  const [webSearch, setWebSearch] = useState(false);
   const [title, setTitle] = useState<string | null>(null);
   const [loading, setLoading] = useState<Loading>({ kind: "ready" });
   const [notice, setNotice] = useState<string | null>(null);
@@ -146,9 +167,13 @@ export function ChatScreen({
         id === null ? projectById(projects, newProject) : projectOf(projects, "conversation", id);
       return project?.instructions ?? "";
     },
+    lookup: () =>
+      config.web_search === true && settingsRef.current.webSearch === true
+        ? webLookup(api.streamChat, api.searchWeb)
+        : null,
     onApply: (next, action) => {
       // дельты стрима не меняют сохраняемое (стримящийся ответ не пишется) — не пересчитываем план
-      if (action.type !== "delta" && action.type !== "usage" && action.type !== "started") {
+      if (!TRANSIENT.has(action.type)) {
         saver.sync(next.messages, apiSettings());
       }
     },
@@ -170,6 +195,7 @@ export function ChatScreen({
 
   const changeSettings = (nextModel: string, nextDraft: SettingsDraft) => {
     settingsRef.current = {
+      ...settingsRef.current,
       model: nextModel,
       systemPrompt: nextDraft.systemPrompt,
       temperature: parseTemperature(nextDraft.temperature),
@@ -179,6 +205,12 @@ export function ChatScreen({
     setModel(nextModel);
     setDraft(nextDraft);
     storeSettings(apiSettings());
+    saver.syncSettings(apiSettings());
+  };
+
+  const changeWebSearch = (value: boolean) => {
+    settingsRef.current = { ...settingsRef.current, webSearch: value };
+    setWebSearch(value);
     saver.syncSettings(apiSettings());
   };
 
@@ -205,6 +237,8 @@ export function ChatScreen({
     setSidebarOpen(false);
     if (conversation === null) {
       setNotice(null);
+      settingsRef.current = { ...settingsRef.current, webSearch: false };
+      setWebSearch(false);
       applyProjectModel();
       apply({ type: "load", messages: [] });
       return;
@@ -220,7 +254,9 @@ export function ChatScreen({
       maxTokens: parseMaxTokens(restored.draft.maxTokens),
       reasoningEffort:
         restored.draft.reasoningEffort === "" ? null : restored.draft.reasoningEffort,
+      webSearch: conversation.settings.web_search === true,
     };
+    setWebSearch(conversation.settings.web_search === true);
     setModel(nextModel);
     setDraft(restored.draft);
     apply({ type: "load", messages: fromApiMessages(conversation.messages, 0) });
@@ -360,7 +396,7 @@ export function ChatScreen({
           reloadKey={reloadKey}
           actions={
             <ImportButton
-              settings={apiSettings}
+              settings={() => toApiSettings({ ...currentSettings(), webSearch: false })}
               create={api.createConversation}
               onDone={() => {
                 setReloadKey((key) => key + 1);
@@ -494,6 +530,16 @@ export function ChatScreen({
               run({ type: "send", text, images });
             }}
             onStop={stop}
+            option={
+              config.web_search === true && (
+                <WebToggle
+                  checked={webSearch}
+                  cloud={models.find((m) => m.id === available(model))?.cloud === true}
+                  disabled={conflict}
+                  onChange={changeWebSearch}
+                />
+              )
+            }
           />
         )}
       </div>

@@ -183,6 +183,7 @@ function fakeConversations(initial: Conversation[] = []) {
 type Api = Required<NonNullable<ComponentProps<typeof ChatScreen>["deps"]>>;
 
 interface SetupOptions {
+  searchWeb?: Api["searchWeb"];
   conversationId?: string | null;
   conversations?: Conversation[];
   config?: UiConfig;
@@ -202,7 +203,11 @@ function setup(options: SetupOptions = {}) {
         conversationId={conversationId}
         messageAt={messageAt}
         visible
-        deps={{ streamChat: fake.streamChat, ...conversations.api }}
+        deps={{
+          streamChat: fake.streamChat,
+          ...conversations.api,
+          ...(options.searchWeb !== undefined && { searchWeb: options.searchWeb }),
+        }}
       />
     </ModelList.Provider>
   );
@@ -699,4 +704,164 @@ test("переход из поиска показывает найденное �
   navigate("c1", null);
   navigate("c1", 1);
   expect(scroll.mock.contexts).toEqual([answer, answer]);
+});
+
+const WEB_CONFIG: UiConfig = {
+  ...CONFIG,
+  web_search: true,
+  models: [
+    { id: "qwen3-0.6b", kind: "chat", context_length: 32_768 },
+    { id: "cloudy", kind: "chat", cloud: true },
+  ],
+};
+const PAGE = {
+  url: "https://site.example/news",
+  title: "PostgreSQL 19 вышел",
+  site: "site.example",
+  date: "2026-11-19",
+  text: "Полный текст новости. ".repeat(60),
+  full: true,
+};
+const toggle = () => screen.getByRole("checkbox", { name: "Искать в интернете" });
+
+test("поиск в интернете выключен или не настроен — запрос идёт сразу", async () => {
+  const searchWeb = vi.fn<Api["searchWeb"]>();
+  const { user, call } = setup({ config: WEB_CONFIG, searchWeb });
+  expect(toggle()).not.toBeChecked();
+  await send(user, "Привет");
+  expect(call(0).body.messages).toEqual([{ role: "user", content: "Привет" }]);
+  expect(searchWeb).not.toHaveBeenCalled();
+});
+
+test("поиск не настроен на сервере — переключателя нет", () => {
+  setup();
+  expect(screen.queryByRole("checkbox", { name: "Искать в интернете" })).toBeNull();
+});
+
+test("поиск в интернете: запрос, страницы, ответ со ссылками, источники сохраняются", async () => {
+  const waiting: ((pages: (typeof PAGE)[]) => void)[] = [];
+  const searchWeb = vi.fn<Api["searchWeb"]>(
+    () =>
+      new Promise((resolve) => {
+        waiting.push(resolve);
+      }),
+  );
+  const { user, call, calls, store, api } = setup({ config: WEB_CONFIG, searchWeb });
+  await user.click(toggle());
+  expect(screen.getByText(/Запрос уйдёт в поисковые системы/)).toBeVisible();
+  await send(user, "Что нового в PostgreSQL?");
+  expect(screen.getByText("Составляет запрос…")).toBeVisible();
+  call(0).push({ event: { type: "content", text: "postgresql 19 новости" } });
+  call(0).push({ end: true });
+  expect(await screen.findByText("Ищет: «postgresql 19 новости»…")).toBeVisible();
+  expect(searchWeb.mock.calls[0]?.[0]).toEqual(["postgresql 19 новости"]);
+  waiting[0]?.([PAGE, { ...PAGE, url: "https://b.example/", title: "Вторая", full: false }]);
+  await waitFor(() => {
+    expect(calls).toHaveLength(2);
+  });
+  expect(JSON.stringify(call(1).body.messages)).toContain("Полный текст новости. Полный");
+  call(1).push({ event: { type: "content", text: "Вышла версия 19 [1]." } });
+  call(1).push({ end: true });
+  const link = await screen.findByRole("link", { name: "[1]" });
+  expect(link).toHaveAttribute("href", PAGE.url);
+  expect(link).toHaveAttribute("target", "_blank");
+  const sources = screen.getByRole("region", { name: "Источники" });
+  expect(sources).toHaveTextContent("Искали: «postgresql 19 новости»");
+  expect(within(sources).getByRole("link", { name: PAGE.title })).toHaveAttribute("href", PAGE.url);
+  expect(sources).toHaveTextContent("19 ноября 2026");
+  expect(sources).toHaveTextContent("только описание");
+  await waitFor(() => {
+    expect(store.get("new-1")?.messages).toHaveLength(2);
+  });
+  const saved = store.get("new-1")?.messages[1];
+  expect(saved?.role === "assistant" && saved.web?.queries).toEqual(["postgresql 19 новости"]);
+  expect(saved?.role === "assistant" && saved.web?.sources[0]?.text.length).toBe(500);
+  expect(api.createConversation.mock.calls[0]?.[0].settings.web_search).toBe(true);
+});
+
+test("ошибка поиска — ответа нет, «Повторить» ищет заново", async () => {
+  const searchWeb = vi
+    .fn<Api["searchWeb"]>()
+    .mockRejectedValueOnce(new ApiError("В интернете ничего не нашлось.", 404))
+    .mockResolvedValueOnce([PAGE]);
+  const { user, call, calls } = setup({ config: WEB_CONFIG, searchWeb });
+  await user.click(toggle());
+  await send(user, "Вопрос");
+  call(0).push({ end: true });
+  expect(await screen.findByRole("alert")).toHaveTextContent("ничего не нашлось");
+  expect(calls).toHaveLength(1);
+  // модель не составила запрос — искали сам вопрос
+  expect(searchWeb.mock.calls[0]?.[0]).toEqual(["Вопрос"]);
+  await user.click(screen.getByRole("button", { name: "Повторить" }));
+  call(1).push({ event: { type: "content", text: "другой запрос" } });
+  call(1).push({ end: true });
+  await waitFor(() => {
+    expect(calls).toHaveLength(3);
+  });
+  expect(searchWeb.mock.calls[1]?.[0]).toEqual(["другой запрос"]);
+});
+
+test("«Стоп» во время поиска: запоздавшие страницы ничего не меняют", async () => {
+  const waiting: ((pages: (typeof PAGE)[]) => void)[] = [];
+  let signal: AbortSignal | undefined;
+  const searchWeb: Api["searchWeb"] = (_queries, given) => {
+    signal = given;
+    return new Promise((resolve) => {
+      waiting.push(resolve);
+    });
+  };
+  const { user, call, calls } = setup({ config: WEB_CONFIG, searchWeb });
+  await user.click(toggle());
+  await send(user, "Вопрос");
+  call(0).push({ end: true });
+  await screen.findByText(/^Ищет:/);
+  await user.click(screen.getByRole("button", { name: "Стоп" }));
+  expect(signal?.aborted).toBe(true);
+  waiting[0]?.([PAGE]);
+  expect(await screen.findByText("остановлено")).toBeVisible();
+  await new Promise((resolve) => {
+    setTimeout(resolve, 20);
+  });
+  expect(calls).toHaveLength(1);
+  expect(screen.queryByText(/^Ищет:/)).toBeNull();
+  expect(screen.queryByRole("region", { name: "Источники" })).toBeNull();
+});
+
+test("облачная модель — предупреждение, что найденное уйдёт провайдеру", async () => {
+  const { user } = setup({ config: WEB_CONFIG });
+  await user.click(toggle());
+  expect(screen.queryByText(/провайдеру модели/)).toBeNull();
+  await user.selectOptions(screen.getByLabelText("Модель"), "cloudy");
+  expect(screen.getByText(/провайдеру модели/)).toBeVisible();
+});
+
+test("переключатель помнит сохранённый диалог, а в новом — выключен", async () => {
+  const web = { queries: ["старый запрос"], sources: [{ ...PAGE, text: "Начало" }] };
+  const conversation = stored("c-1", { settings: { ...SETTINGS, web_search: true } });
+  const [question, reply] = conversation.messages;
+  if (question === undefined || reply?.role !== "assistant") throw new Error("нет сообщений");
+  const messages = [question, { ...reply, text: "Ответ [1]", web }];
+  const { navigate } = setup({
+    config: WEB_CONFIG,
+    conversationId: "c-1",
+    conversations: [{ ...conversation, messages }],
+  });
+  expect(await screen.findByRole("link", { name: "[1]" })).toHaveAttribute("href", PAGE.url);
+  expect(screen.getByText(/старый запрос/)).toBeVisible();
+  expect(toggle()).toBeChecked();
+  navigate(null);
+  await screen.findByText(/О чём спросить/);
+  expect(toggle()).not.toBeChecked();
+});
+
+test("внешняя картинка в ответе не загружается — вместо неё ссылка", async () => {
+  const { user, call } = setup();
+  await send(user, "Вопрос");
+  const text = "![схема](https://evil.example/x.png?d=тайна) и ![](https://b.example/y.png)";
+  call(0).push({ event: { type: "content", text } });
+  call(0).push({ end: true });
+  const link = await screen.findByRole("link", { name: /схема/ });
+  expect(link.getAttribute("href")).toContain("https://evil.example/x.png");
+  expect(screen.getByRole("link", { name: /b\.example/ })).toBeVisible();
+  expect(document.querySelector(".markdown img")).toBeNull();
 });

@@ -1,7 +1,9 @@
 import { useState, type ReactNode } from "react";
 import { CopyButton } from "../components/CopyButton";
 import { Markdown } from "./Markdown";
-import type { AssistantMessage, ChatMessage, UserMessage } from "./state";
+import type { AssistantMessage, ChatMessage, Lookup, UserMessage } from "./state";
+import { quoted } from "./web/text";
+import { WebMarkdown, WebSources } from "./web/WebSources";
 
 /** Содержимое ответа модели (непустое `content`); по умолчанию — Markdown. */
 export type RenderAssistant = (message: AssistantMessage) => ReactNode;
@@ -89,6 +91,11 @@ function UserBubble({
   );
 }
 
+function waiting(lookup: Lookup | undefined): string {
+  if (lookup === undefined) return "Генерация…";
+  return lookup.step === "query" ? "Составляет запрос…" : `Ищет: ${quoted(lookup.queries)}…`;
+}
+
 function AssistantBubble({
   message,
   isLast,
@@ -115,14 +122,17 @@ function AssistantBubble({
         </details>
       )}
       {message.content !== "" &&
-        (renderAssistant === undefined ? (
-          <Markdown text={message.content} />
-        ) : (
+        (renderAssistant !== undefined ? (
           renderAssistant(message)
+        ) : message.web !== undefined ? (
+          <WebMarkdown text={message.content} web={message.web} />
+        ) : (
+          <Markdown text={message.content} />
         ))}
       {streaming && message.content === "" && message.reasoning === "" && (
-        <p className="muted typing">Генерация…</p>
+        <p className="muted typing">{waiting(message.lookup)}</p>
       )}
+      {message.web !== undefined && <WebSources web={message.web} />}
       {message.status === "error" && message.error !== null && (
         <div className="error-banner" role="alert">
           <span>{message.error}</span>

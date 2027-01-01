@@ -1,0 +1,34 @@
+import type { WebAnswer } from "../../api/types";
+import { linkCitations } from "../../search/citations";
+import { Markdown } from "../Markdown";
+import { webLinks } from "./request";
+import { pageDay, quoted } from "./text";
+
+/** Ответ по интернету: номера страниц — ссылки на них. */
+export function WebMarkdown({ text, web }: { text: string; web: WebAnswer }) {
+  return <Markdown text={linkCitations(text, webLinks(web.sources))} />;
+}
+
+/** Что искали и какие страницы нашли (этап 19). */
+export function WebSources({ web }: { web: WebAnswer }) {
+  return (
+    <section className="web-sources" aria-label="Источники">
+      <p className="muted">Искали: {quoted(web.queries)}</p>
+      <ol>
+        {web.sources.map((source) => (
+          <li key={source.url}>
+            <a href={source.url} target="_blank" rel="noreferrer">
+              {source.title}
+            </a>
+            <span className="muted">
+              {" "}
+              {source.site}
+              {source.date !== null && ` · ${pageDay(source.date)}`}
+              {!source.full && " · только описание"}
+            </span>
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
+}

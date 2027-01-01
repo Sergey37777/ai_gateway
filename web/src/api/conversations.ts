@@ -4,7 +4,9 @@ import { ApiError } from "./errors";
 import { jsonInit, request } from "./http";
 import { isRecord } from "./json";
 import { parseHit } from "./search";
+import { parseWebSource } from "./web";
 import type {
+  WebAnswer,
   AnswerSource,
   ApiAssistantMessage,
   ApiChatSettings,
@@ -68,6 +70,7 @@ export function parseSettings(value: unknown): ApiChatSettings | null {
     temperature,
     max_tokens: maxTokens,
     reasoning_effort: effort,
+    ...(value["web_search"] === true && { web_search: true }),
   };
 }
 
@@ -96,6 +99,17 @@ function parseUser(value: Record<string, unknown>): ApiUserMessage | null {
   return { role: "user", text, images: parsed };
 }
 
+/** Источники ответа; битые — как будто их нет: сам ответ важнее. */
+function parseWeb(value: unknown): WebAnswer | null {
+  if (!isRecord(value) || !Array.isArray(value["queries"]) || !Array.isArray(value["sources"])) {
+    return null;
+  }
+  const queries = value["queries"].filter((query) => typeof query === "string");
+  const sources = value["sources"].map(parseWebSource);
+  const known = sources.filter((source) => source !== null);
+  return known.length === 0 || known.length < sources.length ? null : { queries, sources: known };
+}
+
 function parseAssistant(value: Record<string, unknown>): ApiAssistantMessage | null {
   const { text, reasoning, error, model } = value;
   const status = STATUSES.find((s) => s === value["status"]);
@@ -110,7 +124,17 @@ function parseAssistant(value: Record<string, unknown>): ApiAssistantMessage | n
   ) {
     return null;
   }
-  return { role: "assistant", text, reasoning, status, error, usage, model };
+  const web = parseWeb(value["web"]);
+  return {
+    role: "assistant",
+    text,
+    reasoning,
+    status,
+    error,
+    usage,
+    model,
+    ...(web !== null && { web }),
+  };
 }
 
 export function parseMessage(value: unknown): ApiMessage | null {

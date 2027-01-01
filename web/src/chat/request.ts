@@ -15,6 +15,8 @@ export interface ChatSettings {
   maxTokens: number | null;
   /** `null` — не отправлять, решает модель. */
   reasoningEffort: ReasoningEffort | null;
+  /** Искать в интернете на каждый вопрос (этап 19). */
+  webSearch?: boolean;
 }
 
 function toParam(message: ChatMessage): ChatCompletionMessageParam | null {

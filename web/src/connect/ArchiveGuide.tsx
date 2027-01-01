@@ -5,14 +5,17 @@ import { KeyCommands, LocalAddressWarning, Step } from "./Command";
 import { KnowledgeStep } from "./KnowledgeStep";
 import { MaterialsPicker } from "./MaterialsPicker";
 import { MCP_CLIENTS } from "./mcpClients";
+import { WebAccess } from "./WebAccess";
 
 interface Props {
   authRequired: boolean;
+  /** Поиск в интернете настроен на сервере. */
+  webSearch: boolean;
   deps?: Partial<typeof agentsApi>;
 }
 
 /** Подключение агента к архиву по MCP: что открыть и как настроить программу (этап 15). */
-export function ArchiveGuide({ authRequired, deps }: Props) {
+export function ArchiveGuide({ authRequired, webSearch, deps }: Props) {
   const [picked, setPicked] = useState("opencode");
   const client = MCP_CLIENTS.find(({ id }) => id === picked);
   if (client === undefined) return null;
@@ -86,6 +89,7 @@ export function ArchiveGuide({ authRequired, deps }: Props) {
         </Step>
 
         <KnowledgeStep authRequired={authRequired} />
+        {webSearch && <WebAccess authRequired={authRequired} />}
       </ol>
 
       <section className="sheet" aria-labelledby="archive-problems">

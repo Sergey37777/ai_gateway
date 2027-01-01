@@ -31,6 +31,14 @@ export function CodeBlock(props: ComponentPropsWithoutRef<"pre">) {
 const COMPONENTS: Components = {
   pre: ({ node: _node, ...props }) => <CodeBlock {...props} />,
   a: ({ node: _node, ...props }) => <a {...props} target="_blank" rel="noreferrer" />,
+  // сама не загружается: адрес картинки придумала модель, и чужая страница могла подсказать ей
+  // адрес, который унесёт текст диалога
+  img: ({ src, alt }) =>
+    typeof src === "string" && src !== "" ? (
+      <a href={src} target="_blank" rel="noreferrer">
+        Картинка: {alt === undefined || alt === "" ? src : alt}
+      </a>
+    ) : null,
 };
 
 /** Markdown ответа модели; сырой HTML не рендерится (нет rehype-raw). */

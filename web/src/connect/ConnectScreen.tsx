@@ -38,7 +38,11 @@ export function ConnectScreen({ config, deps }: Props) {
       {part === "models" ? (
         <ModelsGuide config={config} />
       ) : (
-        <ArchiveGuide authRequired={config.auth_required} {...(deps !== undefined && { deps })} />
+        <ArchiveGuide
+          authRequired={config.auth_required}
+          webSearch={config.web_search === true}
+          {...(deps !== undefined && { deps })}
+        />
       )}
     </article>
   );

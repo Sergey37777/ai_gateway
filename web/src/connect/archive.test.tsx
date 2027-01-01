@@ -70,7 +70,7 @@ test("материал открывается отметкой, показанн
   const user = userEvent.setup();
   const api = fakeApi();
   const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
-  render(<ArchiveGuide authRequired={false} deps={api} />);
+  render(<ArchiveGuide authRequired={false} webSearch={false} deps={api} />);
   expect(await screen.findByText("Агентам открыто: 1 из 3.")).toBeInTheDocument();
   await user.click(screen.getByRole("checkbox", { name: /Планёрка/ }));
   expect(await screen.findByText("Агентам открыто: 2 из 3.")).toBeInTheDocument();
@@ -94,7 +94,7 @@ test("отметка не сохранилась — возвращается, �
   const user = userEvent.setup();
   const api = fakeApi();
   api.setAccess.mockRejectedValueOnce(new Error("нет связи"));
-  render(<ArchiveGuide authRequired={false} deps={api} />);
+  render(<ArchiveGuide authRequired={false} webSearch={false} deps={api} />);
   await user.click(await screen.findByRole("checkbox", { name: /Планёрка/ }));
   expect(await screen.findByRole("alert")).toBeInTheDocument();
   expect(screen.getByRole("checkbox", { name: /Планёрка/ })).not.toBeChecked();
@@ -103,7 +103,7 @@ test("отметка не сохранилась — возвращается, �
 test("выбор программы: своя настройка, честная пометка о проверке, ключа в тексте нет", async () => {
   const user = userEvent.setup();
   window.localStorage.setItem("aigw.apiKey", "secret-key");
-  render(<ArchiveGuide authRequired deps={fakeApi()} />);
+  render(<ArchiveGuide authRequired webSearch={false} deps={fakeApi()} />);
   expect(screen.getByText(/^Проверено с OpenCode 1\.19\.5 и 2\.6\.7/)).toBeInTheDocument();
   expect(screen.getByText(/export AIGW_API_KEY/)).toBeInTheDocument();
   await user.selectOptions(screen.getByLabelText("Программа"), "Hermes");
@@ -148,7 +148,7 @@ test("база знаний: текст для агента копируется
     return true;
   };
   Object.defineProperty(document, "execCommand", { value: exec, configurable: true });
-  render(<ArchiveGuide authRequired deps={fakeApi()} />);
+  render(<ArchiveGuide authRequired webSearch={false} deps={fakeApi()} />);
   const step = screen
     .getByRole("heading", { name: /Научите агента пользоваться базой знаний/ })
     .closest("li");
@@ -163,6 +163,6 @@ test("база знаний: текст для агента копируется
 });
 
 test("без ключа шлюза — предупреждение: предложить страницу может любой в сети", () => {
-  render(<ArchiveGuide authRequired={false} deps={fakeApi()} />);
+  render(<ArchiveGuide authRequired={false} webSearch={false} deps={fakeApi()} />);
   expect(screen.getByText(/открыт без ключа/)).toBeInTheDocument();
 });

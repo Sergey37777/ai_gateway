@@ -1951,6 +1951,45 @@ a.record-question:hover {
   outline: none;
 }
 
+.web-toggle {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 10px;
+  padding: 0 8px 4px;
+  font-size: 13px;
+}
+
+.web-toggle label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.web-access {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.web-sources {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.web-sources p {
+  margin: 0 0 4px;
+}
+
+.web-sources ol {
+  margin: 0;
+  padding-left: 22px;
+}
+
 .composer-actions {
   display: flex;
   align-items: center;
