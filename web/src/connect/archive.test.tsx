@@ -156,6 +156,7 @@ test("база знаний: текст для агента копируется
   expect(within(step).getByText(/search_knowledge/)).toHaveTextContent("save_solution");
   await user.click(within(step).getByRole("button", { name: "Копировать текст" }));
   expect(copied).toBe(AGENT_RULES);
+  expect(within(step).getByText(/Надёжнее попросить прямо/)).toBeInTheDocument();
   expect(AGENT_RULES.split("\n")).toHaveLength(6);
   expect(screen.getByText(/только предлагать страницы для базы знаний/)).toBeInTheDocument();
   expect(screen.queryByText(/открыт без ключа/)).not.toBeInTheDocument();

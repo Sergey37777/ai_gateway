@@ -1,7 +1,7 @@
 import { CopyButton } from "../components/CopyButton";
 import { Step } from "./Command";
 
-/** Текст для файла с указаниями агенту: без него модель про базу знаний не вспоминает. */
+/** Текст для файла с указаниями агенту. Небольшие модели следуют ему не всегда. */
 export const AGENT_RULES = `База знаний ai_gateway (MCP-сервер ai_gateway):
 - Перед разбором ошибки или настройки вызови search_knowledge; подходящее прочитай через read_solution.
 - Когда нетривиальная проблема решена и решение проверено, предложи сохранить его. После согласия ещё раз
@@ -26,6 +26,11 @@ export function KnowledgeStep({ authRequired }: { authRequired: boolean }) {
         <CopyButton text={AGENT_RULES} label="Копировать текст" />
       </div>
       <pre className="connect-code connect-rules">{AGENT_RULES}</pre>
+      <p>
+        Небольшая локальная модель вспоминает о базе знаний не всегда, даже с этим текстом: в нашей
+        проверке gemma4:12b сама искала в половине случаев. Надёжнее попросить прямо: «Посмотри в
+        базе знаний».
+      </p>
       {!authRequired && (
         <p className="install-bad">
           Портал открыт без ключа: предложить страницу может любой в вашей сети. Ключ задаётся в
